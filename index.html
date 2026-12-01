@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#f7f0e3">
+  <meta name="description" content="围棋第一步：讲一段、练一手。从吃子到征子、打劫、双活、官子，7 章 31 个练习，手机打开即玩。">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="围棋第一步">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <title>围棋第一步 · 初学者教学</title>
+</head>
+<body>
+  <div id="app-shell">
+    <main id="app" aria-live="polite"></main>
+    <nav id="tabbar" class="tabbar" hidden></nav>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+  <div id="dialog-root"></div>
+  <script src="js/engine.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/lessons.js"></script>
+  <script src="js/levels.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').catch(function () {});
+      });
+    }
+  </script>
+</body>
+</html>

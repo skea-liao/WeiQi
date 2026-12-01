@@ -1,0 +1,1791 @@
+(function () {
+  'use strict';
+
+  var STORAGE_KEY = 'weiqi-first-step:v1';
+  var BLACK = 1, WHITE = 2;
+
+  var ICONS = {
+    back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
+    home: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-6.5 8 6.5v8.2c0 .7-.6 1.3-1.3 1.3H5.3c-.7 0-1.3-.6-1.3-1.3z"/><path d="M9.5 20v-5.5h5V20"/></svg>',
+    book: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v15H5.5C4.7 19 4 18.3 4 17.5z"/><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H13v15h5.5c.8 0 1.5-.7 1.5-1.5z"/></svg>',
+    board: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M9 3.8v16.4M15 3.8v16.4M3.8 9h16.4M3.8 15h16.4"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>',
+    path: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M7.5 16.2c1.6-1.6 1.4-3.4 3.2-4.6 1.8-1.2 3.5-.3 4.6-2.1"/></svg>',
+    user: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20c.8-3.4 3.8-5.4 7.2-5.4s6.4 2 7.2 5.4"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2.4"/><path d="M8.2 10V7.6a3.8 3.8 0 0 1 7.6 0V10"/></svg>',
+    check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    bulb: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 18h5M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2h5c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4.5h-4.5"/></svg>'
+  };
+
+  var $ = function (sel, root) { return (root || document).querySelector(sel); };
+
+  /* ---------------- 数据与路径 ---------------- */
+
+  var LESSON_MAP = {};
+  LESSONS.forEach(function (l) { LESSON_MAP[l.id] = l; });
+
+  var PATH = [];
+  var PRACTICE_IDS = [];
+  CHAPTERS.forEach(function (ch) {
+    ch.units.forEach(function (u) {
+      u.teach.forEach(function (id) { PATH.push({ kind: 'teach', id: id, chapter: ch.id }); });
+      u.practice.forEach(function (id) {
+        PATH.push({ kind: 'practice', id: id, chapter: ch.id });
+        PRACTICE_IDS.push(id);
+      });
+    });
+  });
+
+  var LEGACY_LEVEL_MAP = {
+    '1': 'p-capture-one', '2': 'p-edge-two', '3': 'p-escape', '4': 'p-capture-two',
+    '5': 'p-connect', '6': 'p-cut', '7': 'p-suicide-trap', '8': 'p-corner-capture',
+    '9': 'p-edge-three', '10': 'p-two-groups', '11': 'p-rescue', '12': 'p-hunt-three'
+  };
+  var LEGACY_LESSON_MAP = {
+    basics: 't-board', qi: 't-qi', capture: 't-capture', escape: 't-escape',
+    connect: 't-connect', suicide: 't-suicide', corner: 't-corner', territory: 't-count'
+  };
+
+  /* ---------------- 状态与存储（含旧版迁移） ---------------- */
+
+  function defaultState() {
+    return {
+      v: 2,
+      name: '',
+      createdAt: Date.now(),
+      lessons: {},
+      levels: {},
+      stats: { moves: 0, captures: 0 },
+      last: { screen: 'home' }
+    };
+  }
+
+  function normalizeLevelRecord(rec) {
+    if (!rec || typeof rec !== 'object') return { passed: false, stars: 0, bestMoves: 99 };
+    return {
+      passed: !!rec.passed,
+      stars: rec.stars || 0,
+      bestMoves: rec.bestMoves || 99,
+      at: rec.at || Date.now()
+    };
+  }
+
+  var state = loadState();
+
+  function loadState() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return defaultState();
+      var obj = JSON.parse(raw);
+      if (!obj || typeof obj !== 'object') return defaultState();
+
+      var out = defaultState();
+      out.name = typeof obj.name === 'string' ? obj.name : '';
+      out.createdAt = obj.createdAt || Date.now();
+      out.stats = {
+        moves: (obj.stats && obj.stats.moves) || 0,
+        captures: (obj.stats && obj.stats.captures) || 0
+      };
+
+      var lessons = {};
+      var srcLessons = obj.lessons && typeof obj.lessons === 'object' ? obj.lessons : {};
+      Object.keys(srcLessons).forEach(function (k) {
+        var id = LEGACY_LESSON_MAP[k] || k;
+        if (LESSON_MAP[id] && srcLessons[k]) lessons[id] = true;
+      });
+      out.lessons = lessons;
+
+      var levels = {};
+      var srcLevels = obj.levels && typeof obj.levels === 'object' ? obj.levels : {};
+      Object.keys(srcLevels).forEach(function (k) {
+        var id = LEGACY_LEVEL_MAP[k] || k;
+        if (LEVEL_MAP[id]) levels[id] = normalizeLevelRecord(srcLevels[k]);
+      });
+      var anyPassed = Object.keys(levels).some(function (k) { return levels[k].passed; });
+      var addedPlace = false;
+      if (anyPassed && !(levels['p-place'] && levels['p-place'].passed)) {
+        levels['p-place'] = { passed: true, stars: 3, bestMoves: 1, at: Date.now() };
+        addedPlace = true;
+      }
+      out.levels = levels;
+
+      var last = obj.last && typeof obj.last === 'object' ? obj.last : null;
+      var migrated = obj.v !== 2 || addedPlace;
+      if (last) {
+        if ((last.screen === 'play' || last.screen === 'levels') && last.levelId) {
+          var lid = LEGACY_LEVEL_MAP[String(last.levelId)] || last.levelId;
+          if (LEVEL_MAP[lid] && LevelUnlockedIn(out, lid)) {
+            if (last.session && last.session.board && last.screen === 'play') {
+              out.last = { screen: 'play', levelId: lid, session: last.session };
+            } else {
+              out.last = { screen: 'levels' };
+            }
+          }
+        } else if (last.screen === 'lesson' && last.lessonId) {
+          var lessonId = LEGACY_LESSON_MAP[last.lessonId] || last.lessonId;
+          if (LESSON_MAP[lessonId]) {
+            out.last = { screen: 'lesson', lessonId: lessonId, step: last.step || 0 };
+          }
+        }
+      }
+      if (out.last.screen === 'levels') out.last = { screen: 'path' };
+      if (out.last.screen === 'lessons') out.last = { screen: 'path' };
+
+      if (migrated) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(out)); } catch (e) {}
+      }
+      return out;
+    } catch (e) {
+      return defaultState();
+    }
+  }
+
+  function saveState() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  /* ---------------- 对局模式（独立存储，不改动学习进度） ---------------- */
+
+  var GAME_KEY = 'weiqi-game:v1';
+  var GAME_SIZES = [5, 7, 9, 13, 19];
+  var GAME_LEVELS = [
+    { id: 'easy', name: '入门', desc: '刚学棋，偶尔漏招' },
+    { id: 'normal', name: '进阶', desc: '会吃子，会自救' },
+    { id: 'hard', name: '挑战', desc: '少犯错，会算一步' }
+  ];
+
+  function defaultGameStore() {
+    return { v: 1, settings: { size: 5, difficulty: 'easy' }, records: [], current: null };
+  }
+
+  function loadGameStore() {
+    try {
+      var raw = localStorage.getItem(GAME_KEY);
+      if (!raw) return defaultGameStore();
+      var obj = JSON.parse(raw);
+      if (!obj || typeof obj !== 'object') return defaultGameStore();
+      var out = defaultGameStore();
+      var st = obj.settings && typeof obj.settings === 'object' ? obj.settings : {};
+      out.settings.size = GAME_SIZES.indexOf(st.size) >= 0 ? st.size : 5;
+      out.settings.difficulty = GAME_LEVELS.some(function (l) { return l.id === st.difficulty; })
+        ? st.difficulty : 'easy';
+      out.records = Array.isArray(obj.records)
+        ? obj.records.filter(function (r) { return r && typeof r === 'object'; }).slice(0, 50) : [];
+      out.current = obj.current && typeof obj.current === 'object' ? obj.current : null;
+      return out;
+    } catch (e) {
+      return defaultGameStore();
+    }
+  }
+
+  function saveGameStore() {
+    try { localStorage.setItem(GAME_KEY, JSON.stringify(gameStore)); } catch (e) {}
+  }
+
+  var gameStore = loadGameStore();
+  var game = restoreGame(gameStore.current);
+  var aiTimer = null;
+  var aiToken = 0;
+
+  function rebuildGame(g) {
+    var board = Go.createBoard(g.size);
+    var caps = { b: 0, w: 0 }, ko = null, last = null;
+    for (var i = 0; i < g.moves.length; i++) {
+      var m = g.moves[i];
+      var color = i % 2 === 0 ? BLACK : WHITE;
+      if (!m) { ko = null; continue; }
+      var r = Go.play(board, m[0], m[1], color, { koPoint: ko });
+      if (r.ok) {
+        board = r.board;
+        caps[color === BLACK ? 'b' : 'w'] += r.captured.length;
+        ko = r.ko || null;
+        last = [m[0], m[1]];
+      } else {
+        ko = null;
+      }
+    }
+    g.board = board;
+    g.captures = caps;
+    g.koPoint = ko;
+    g.lastMove = last;
+    g.turn = g.moves.length % 2 === 0 ? BLACK : WHITE;
+  }
+
+  function restoreGame(cur) {
+    if (!cur || !Array.isArray(cur.moves) || GAME_SIZES.indexOf(cur.size) < 0) return null;
+    if (cur.over) return null;
+    var g = {
+      size: cur.size,
+      difficulty: cur.difficulty || 'easy',
+      moves: cur.moves.slice(),
+      board: null,
+      captures: { b: 0, w: 0 },
+      lastMove: null,
+      koPoint: null,
+      turn: BLACK,
+      over: false,
+      thinking: false,
+      passStreak: 0
+    };
+    rebuildGame(g);
+    return g;
+  }
+
+  function persistGame() {
+    if (!game || game.over) {
+      gameStore.current = null;
+    } else {
+      gameStore.current = { size: game.size, difficulty: game.difficulty, moves: game.moves };
+    }
+    saveGameStore();
+  }
+
+  function cancelAI() {
+    aiToken += 1;
+    if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+    if (game) game.thinking = false;
+  }
+
+  /* ---------------- 进度计算 ---------------- */
+
+  function lessonDone(id) { return !!state.lessons[id]; }
+  function levelDone(id) { var r = state.levels[id]; return !!(r && r.passed); }
+
+  /* 已连续通过到第几关：用于顺序解锁，避免旧版映射到后段关卡时把整条路都解开 */
+  function frontierPracticeIndex(st) {
+    var s = st || state;
+    var last = -1;
+    for (var i = 0; i < PRACTICE_IDS.length; i++) {
+      var r = s.levels[PRACTICE_IDS[i]];
+      if (r && r.passed) last = i;
+      else break;
+    }
+    return last;
+  }
+
+  function LevelUnlockedIn(st, id) {
+    var idx = PRACTICE_IDS.indexOf(id);
+    if (idx < 0) return false;
+    var rec = st.levels[id];
+    if (rec && rec.passed) return true;
+    return idx <= frontierPracticeIndex(st) + 1;
+  }
+
+  function isPracticeUnlocked(id) { return LevelUnlockedIn(state, id); }
+
+  function lessonsDoneCount() {
+    var n = 0;
+    LESSONS.forEach(function (l) { if (state.lessons[l.id]) n++; });
+    return n;
+  }
+
+  function levelsDoneCount() {
+    var n = 0;
+    LEVELS.forEach(function (l) { if (levelDone(l.id)) n++; });
+    return n;
+  }
+
+  function totalStars() {
+    var n = 0;
+    LEVELS.forEach(function (l) {
+      var r = state.levels[l.id];
+      if (r && r.passed) n += r.stars || 1;
+    });
+    return n;
+  }
+
+  function practiceNo(id) { return PRACTICE_IDS.indexOf(id) + 1; }
+
+  function nextUnfinishedStep() {
+    for (var i = 0; i < PATH.length; i++) {
+      var s = PATH[i];
+      if (s.kind === 'teach') {
+        if (!lessonDone(s.id)) return s;
+      } else {
+        if (!levelDone(s.id)) return s;
+      }
+    }
+    return null;
+  }
+
+  function stepIndexOf(kind, id) {
+    for (var i = 0; i < PATH.length; i++) {
+      if (PATH[i].kind === kind && PATH[i].id === id) return i;
+    }
+    return -1;
+  }
+
+  function nextStepAfter(kind, id) {
+    var i = stepIndexOf(kind, id);
+    if (i < 0 || i + 1 >= PATH.length) return null;
+    return PATH[i + 1];
+  }
+
+  /* ---------------- 路由 ---------------- */
+
+  var route = { screen: 'welcome' };
+  var playSession = null;
+  var lastRenderedScreen = null;
+
+  var TAB_SCREENS = { home: 1, path: 1, game: 1, me: 1 };
+
+  function go(screen, extra) {
+    route = Object.assign({ screen: screen }, extra || {});
+    render();
+  }
+
+  function markLast(last) {
+    state.last = last;
+    saveState();
+  }
+
+  /* ---------------- 通用 UI ---------------- */
+
+  function toast(msg, ms) {
+    var el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.classList.remove('show'); }, ms || 2100);
+  }
+
+  function vibrate(pattern) {
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
+  }
+
+  function showDialog(html) {
+    $('#dialog-root').innerHTML = '<div class="overlay">' + html + '</div>';
+  }
+
+  function closeDialog() {
+    $('#dialog-root').innerHTML = '';
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function starsHTML(n, cls) {
+    var out = '';
+    for (var i = 1; i <= 3; i++) {
+      out += '<span class="' + (i <= n ? 'on' : '') + '">★</span>';
+    }
+    return '<span class="' + (cls || 'stars') + '">' + out + '</span>';
+  }
+
+  function progressBar(pct, jade) {
+    return '<div class="progress-track"><div class="progress-fill' + (jade ? ' jade' : '') + '" style="width:' + pct + '%"></div></div>';
+  }
+
+  /* ---------------- 棋盘渲染 ---------------- */
+
+  function cellPct(size, factor) {
+    return (100 / size * factor).toFixed(4) + '%';
+  }
+  function posPct(size, i) {
+    return ((i + 0.5) / size * 100).toFixed(4) + '%';
+  }
+
+  function gridSVG(size) {
+    var s = '<svg class="grid" viewBox="0 0 ' + size + ' ' + size + '" preserveAspectRatio="none" aria-hidden="true">';
+    for (var i = 0; i < size; i++) {
+      var p = i + 0.5;
+      s += '<line x1="0.5" y1="' + p + '" x2="' + (size - 0.5) + '" y2="' + p + '" stroke="#4a3724" stroke-width="0.035" stroke-opacity="0.7"/>';
+      s += '<line x1="' + p + '" y1="0.5" x2="' + p + '" y2="' + (size - 0.5) + '" stroke="#4a3724" stroke-width="0.035" stroke-opacity="0.7"/>';
+    }
+    var hoshi = [];
+    if (size === 19) {
+      [3, 9, 15].forEach(function (a) {
+        [3, 9, 15].forEach(function (b) { hoshi.push([a, b]); });
+      });
+    } else if (size === 13) {
+      [3, 6, 9].forEach(function (a) {
+        [3, 6, 9].forEach(function (b) { hoshi.push([a, b]); });
+      });
+    } else if (size === 9) {
+      hoshi = [[2, 2], [6, 2], [4, 4], [2, 6], [6, 6]];
+    } else if (size === 7) {
+      hoshi = [[2, 2], [4, 2], [3, 3], [2, 4], [4, 4]];
+    } else if (size === 5) {
+      hoshi = [[2, 2]];
+    }
+    hoshi.forEach(function (p) {
+      s += '<circle cx="' + (p[0] + 0.5) + '" cy="' + (p[1] + 0.5) + '" r="0.075" fill="#4a3724" fill-opacity="0.82"/>';
+    });
+    s += '</svg>';
+    return s;
+  }
+
+  var MARK_FACTOR = { ring: 0.68, dot: 0.2, num: 0.38, cross: 0.52, letter: 0.52, target: 1.06 };
+
+  function boardHTML(opts) {
+    opts = opts || {};
+    var size = opts.size || 9;
+    var black = opts.black || [];
+    var white = opts.white || [];
+    var marks = opts.marks || [];
+    var targets = opts.targets || [];
+    var lastMove = opts.lastMove || null;
+    var animate = opts.animate !== false;
+
+    var html = '<div class="board' + (opts.mini ? ' mini' : '') + (opts.fig ? ' fig' : '') + '"' +
+      (opts.play ? ' data-play="1" data-size="' + size + '"' : '') +
+      ' role="img" aria-label="围棋棋盘">' + gridSVG(size);
+
+    function stone(a, cls) {
+      var isLast = !!lastMove && a[0] === lastMove[0] && a[1] === lastMove[1];
+      return '<span class="stone ' + cls + (isLast ? ' last' : ' still') + '" style="left:' +
+        posPct(size, a[0]) + ';top:' + posPct(size, a[1]) + ';width:' + cellPct(size, 0.92) + ';height:' + cellPct(size, 0.92) + '"></span>';
+    }
+    black.forEach(function (p) { html += stone(p, 'b'); });
+    white.forEach(function (p) { html += stone(p, 'w'); });
+
+    targets.forEach(function (p) {
+      html += '<span class="mark target" style="left:' + posPct(size, p[0]) + ';top:' + posPct(size, p[1]) +
+        ';width:' + cellPct(size, MARK_FACTOR.target) + ';height:' + cellPct(size, MARK_FACTOR.target) + '"></span>';
+    });
+
+    marks.forEach(function (m) {
+      var kind = m.kind || 'dot';
+      var f = MARK_FACTOR[kind] || 0.3;
+      var extra = kind === 'ring' && !animate ? ' static' : '';
+      html += '<span class="mark ' + kind + extra + '" style="left:' + posPct(size, m.x) + ';top:' + posPct(size, m.y) +
+        ';width:' + cellPct(size, f) + ';height:' + cellPct(size, f) + '">' + (m.label || '') + '</span>';
+    });
+
+    html += '</div>';
+    return html;
+  }
+
+  /* ---------------- 欢迎页 ---------------- */
+
+  function viewWelcome() {
+    return '' +
+      '<div class="screen welcome">' +
+      '<div class="brand">' +
+      '<div class="brand-logo"></div>' +
+      '<div><div class="brand-name">GO · 入门到进阶</div><div class="brand-title">围棋第一步</div></div>' +
+      '</div>' +
+      '<h1>看懂围棋？<br>先下<em>第一手</em>。</h1>' +
+      '<p class="welcome-lead">讲一个知识点，马上在棋盘上练一手。从吃子一路学到征子、打劫、双活、官子，手机打开即玩。</p>' +
+      '<div class="feature-list">' +
+      '<div class="feature"><div class="feature-ico">' + ICONS.book + '</div><div><b>讲练一体</b><small>每讲完一点，紧接着就是练习</small></div></div>' +
+      '<div class="feature"><div class="feature-ico">' + ICONS.board + '</div><div><b>31 个进阶练习</b><small>7 章，从入门到收官，难度递增</small></div></div>' +
+      '<div class="feature"><div class="feature-ico">' + ICONS.check + '</div><div><b>进度自动保存</b><small>老用户进度会自动迁移，不会丢</small></div></div>' +
+      '</div>' +
+      '<div class="name-field">' +
+      '<label for="welcome-name">给自己起个名字</label>' +
+      '<input id="welcome-name" class="name-input" maxlength="12" placeholder="例如：小棋手" autocomplete="nickname" value="' + esc(state.name) + '">' +
+      '</div>' +
+      '<button class="btn primary block" data-act="welcome-start">开始学棋</button>' +
+      '<p class="welcome-note">无需注册，进度保存在这台手机上</p>' +
+      '</div>';
+  }
+
+  /* ---------------- 首页 ---------------- */
+
+  function getContinueTarget() {
+    var last = state.last || {};
+    if (last.screen === 'play' && last.levelId && levelIdExists(last.levelId) && last.session && isPracticeUnlocked(last.levelId)) {
+      var lv = LEVEL_MAP[last.levelId];
+      return {
+        kind: 'play', levelId: lv.id,
+        kicker: '继续练习',
+        title: '练习 ' + practiceNo(lv.id) + ' · ' + lv.title,
+        desc: lv.type === 'quiz' ? '上次停在这道题，接着答。' : '上次下到第 ' + (last.session.moves || 0) + ' 手，接着来。'
+      };
+    }
+    if (last.screen === 'lesson' && last.lessonId && LESSON_MAP[last.lessonId]) {
+      var ls = LESSON_MAP[last.lessonId];
+      return {
+        kind: 'lesson', lessonId: ls.id, step: last.step || 0,
+        kicker: '继续学习',
+        title: ls.title,
+        desc: '上次看到第 ' + ((last.step || 0) + 1) + ' 张图。'
+      };
+    }
+    var next = nextUnfinishedStep();
+    if (!next) {
+      return { kind: 'done', kicker: '已经全部完成', title: '全部通关！', desc: '随时回来复习，或者挑战满星。' };
+    }
+    if (next.kind === 'teach') {
+      var lesson = LESSON_MAP[next.id];
+      return { kind: 'lesson', lessonId: lesson.id, step: 0, kicker: '从这里继续', title: lesson.title, desc: lesson.subtitle };
+    }
+    var level = LEVEL_MAP[next.id];
+    return {
+      kind: 'play', levelId: level.id,
+      kicker: '继续练习',
+      title: '练习 ' + practiceNo(level.id) + ' · ' + level.title,
+      desc: level.goal
+    };
+  }
+
+  function levelIdExists(id) { return !!LEVEL_MAP[id]; }
+
+  function viewHome() {
+    var ld = lessonsDoneCount(), lvd = levelsDoneCount();
+    var lPct = Math.round(ld / LESSONS.length * 100);
+    var gPct = Math.round(lvd / LEVELS.length * 100);
+    var target = getContinueTarget();
+    var dayNo = Math.max(1, Math.ceil((Date.now() - (state.createdAt || Date.now())) / 86400000));
+
+    var contBtn = '';
+    if (target.kind === 'lesson') contBtn = '<button class="btn primary" data-act="open-lesson" data-id="' + target.lessonId + '" data-step="' + (target.step || 0) + '">继续学习</button>';
+    else if (target.kind === 'play') contBtn = '<button class="btn primary" data-act="open-level" data-id="' + target.levelId + '">继续练习</button>';
+    else contBtn = '<button class="btn primary" data-act="tab-path">回顾学习路径</button>';
+
+    var chapterRows = CHAPTERS.map(function (ch, ci) {
+      var total = 0, done = 0;
+      ch.units.forEach(function (u) { u.practice.forEach(function (pid) { total++; if (levelDone(pid)) done++; }); });
+      var pct = total ? Math.round(done / total * 100) : 0;
+      return '<button class="chapter-row" data-act="tab-path">' +
+        '<span class="chapter-no">' + (ci + 1) + '</span>' +
+        '<span class="chapter-info"><b>' + esc(ch.title) + '</b><small>' + esc(ch.subtitle) + '</small></span>' +
+        '<span class="chapter-pct">' + done + '/' + total + '</span>' +
+        '</button>';
+    }).join('');
+
+    return '' +
+      '<div class="screen has-tabbar">' +
+      '<div class="home-head">' +
+      '<div class="avatar">' + esc((state.name || '棋').slice(0, 1)) + '</div>' +
+      '<div class="home-hello"><small>第 ' + dayNo + ' 天 · 慢慢来</small><b>你好，' + esc(state.name || '小棋手') + '</b></div>' +
+      '</div>' +
+      '<div class="continue-card">' +
+      '<div class="cc-label">' + esc(target.kicker) + '</div>' +
+      '<h3>' + esc(target.title) + '</h3>' +
+      '<p>' + esc(target.desc) + '</p>' +
+      contBtn +
+      '</div>' +
+      '<div class="stat-grid">' +
+      '<div class="card stat-card"><div class="num">' + ld + '<small> / ' + LESSONS.length + '</small></div><div class="lbl">已学知识点</div>' + progressBar(lPct) + '</div>' +
+      '<div class="card stat-card"><div class="num">' + lvd + '<small> / ' + LEVELS.length + '</small></div><div class="lbl">已通过练习</div>' + progressBar(gPct, true) + '</div>' +
+      '</div>' +
+      '<button class="game-entry" data-act="tab-game">' +
+      '<span class="ge-ico">' + ICONS.board + '</span>' +
+      '<span><b>和电脑下一盘</b><small>' + (gameStore.current ? '上次的对局还在，接着下' : '5 路小棋盘起步，你执黑先行') + '</small></span>' +
+      '<span class="ge-arrow">›</span>' +
+      '</button>' +
+      '<div class="section-title"><h2>七章进阶路</h2><span>讲一段，练一手</span></div>' +
+      '<div class="chapter-list">' + chapterRows + '</div>' +
+      '<div class="proverb"><b>棋谚</b> · 金角银边草肚皮——先占角，再走边，最后进中间。</div>' +
+      '<p class="fade-note">进度已保存在本机，下次打开会自动接着来</p>' +
+      '</div>';
+  }
+
+  /* ---------------- 学习路径 ---------------- */
+
+  function viewPath() {
+    var lvd = levelsDoneCount();
+    var pct = Math.round(lvd / LEVELS.length * 100);
+
+    var chaptersHTML = CHAPTERS.map(function (ch, ci) {
+      var rows = '';
+      ch.units.forEach(function (u) {
+        u.teach.forEach(function (tid) {
+          var lesson = LESSON_MAP[tid];
+          if (!lesson) return;
+          var done = lessonDone(tid);
+          rows += '<button class="path-step teach' + (done ? ' done' : '') + '" data-act="open-lesson" data-id="' + tid + '" data-step="0">' +
+            '<span class="step-ico">' + ICONS.book + '</span>' +
+            '<span class="step-body"><span class="step-no">讲解</span><b>' + esc(lesson.title) + '</b><small>' + esc(lesson.subtitle) + '</small></span>' +
+            (done ? '<span class="step-state done">' + ICONS.check + '</span>' : '<span class="step-state">' + ICONS.book + '</span>') +
+            '</button>';
+        });
+        u.practice.forEach(function (pid) {
+          var lv = LEVEL_MAP[pid];
+          if (!lv) return;
+          var rec = state.levels[pid];
+          var done = !!(rec && rec.passed);
+          var unlocked = isPracticeUnlocked(pid);
+          var isNext = unlocked && !done;
+          var cls = 'path-step practice' + (done ? ' done' : '') + (!unlocked ? ' locked' : '') + (isNext ? ' next' : '');
+          var right = !unlocked
+            ? '<span class="step-state">' + ICONS.lock + '</span>'
+            : done ? starsHTML(rec.stars || 1) : '<span class="pill accent">挑战</span>';
+          rows += '<button class="' + cls + '" data-act="open-level" data-id="' + pid + '">' +
+            '<span class="step-ico">' + (done ? ICONS.check : ICONS.board) + '</span>' +
+            '<span class="step-body"><span class="step-no">练习 ' + practiceNo(pid) + ' · ' + esc(lv.tag) + '</span><b>' + esc(lv.title) + '</b><small>' + (unlocked ? esc(lv.goal) : '通过前面的练习后解锁') + '</small></span>' +
+            right +
+            '</button>';
+        });
+      });
+      var total = 0, done = 0;
+      ch.units.forEach(function (u) { u.practice.forEach(function (pid) { total++; if (levelDone(pid)) done++; }); });
+      return '<div class="path-chapter">' +
+        '<div class="chapter-head"><span class="chapter-badge">' + (ci + 1) + '</span><div><b>' + esc(ch.title) + '</b><small>' + esc(ch.subtitle) + '</small></div><span class="chapter-count">' + done + '/' + total + '</span></div>' +
+        '<div class="step-list">' + rows + '</div>' +
+        '</div>';
+    }).join('');
+
+    return '' +
+      '<div class="screen has-tabbar">' +
+      '<div class="topbar"><div class="topbar-title">学习路径</div><div class="topbar-sub">' + totalStars() + ' / ' + (LEVELS.length * 3) + ' 星</div></div>' +
+      '<div class="levels-summary">' +
+      '<div class="ring" style="--p:' + pct + '"><span>' + pct + '%</span></div>' +
+      '<div><b>' + (lvd === LEVELS.length ? '全部通关！' : '已通过 ' + lvd + ' / ' + LEVELS.length + ' 个练习') + '</b>' +
+      '<small>' + (lvd === LEVELS.length ? '可以重玩，挑战三星。' : '讲解和练习交替进行，边学边下。') + '</small></div>' +
+      '</div>' +
+      chaptersHTML +
+      '<p class="fade-note">练习按顺序解锁；每通过一个，自动打开下一个</p>' +
+      '</div>';
+  }
+
+  /* ---------------- 讲解 ---------------- */
+
+  function viewLesson() {
+    var lesson = LESSON_MAP[route.lessonId];
+    if (!lesson) { go('path'); return ''; }
+    var stepIdx = Math.min(route.step || 0, lesson.steps.length - 1);
+    var step = lesson.steps[stepIdx];
+    var fig = step.fig || { size: 9, black: [], white: [], marks: [] };
+    var isLast = stepIdx === lesson.steps.length - 1;
+    var dots = lesson.steps.map(function (_, i) {
+      var cls = i === stepIdx ? 'on' : (i < stepIdx ? 'done' : '');
+      return '<i class="' + cls + '"></i>';
+    }).join('');
+    var nextStep = isLast ? nextStepAfter('teach', lesson.id) : null;
+    var finishLabel = '学完了';
+    if (nextStep && nextStep.kind === 'practice') finishLabel = '去练一练';
+
+    return '' +
+      '<div class="screen">' +
+      '<div class="topbar">' +
+      '<button class="icon-btn" data-act="back-path" aria-label="返回">' + ICONS.back + '</button>' +
+      '<div class="topbar-title">' + esc(lesson.title) + '</div>' +
+      '<div class="lesson-progress">' + dots + '</div>' +
+      '</div>' +
+      '<div class="lesson-stage" data-step="' + stepIdx + '">' +
+      '<div class="fig-card"><div class="board-fig">' + boardHTML({
+        size: fig.size, black: fig.black, white: fig.white, marks: fig.marks, fig: true, animate: false
+      }) + '</div></div>' +
+      '<h2 class="lesson-heading">' + esc(step.heading) + '</h2>' +
+      '<p class="lesson-text">' + step.text + '</p>' +
+      (stepIdx === 0 ? '<div class="lesson-tip"><span class="t">' + ICONS.bulb + '</span><span>看图就行，不用记文字。看完马上动手练。</span></div>' : '') +
+      '</div>' +
+      '<div class="lesson-actions">' +
+      (stepIdx > 0 ? '<button class="btn ghost" data-act="lesson-prev">上一张</button>' : '') +
+      '<button class="btn primary" data-act="' + (isLast ? 'lesson-finish' : 'lesson-next') + '">' + (isLast ? finishLabel : '下一步') + '</button>' +
+      '</div>' +
+      '</div>';
+  }
+
+  /* ---------------- 练习：棋盘关 ---------------- */
+
+  function startLevel(id, session) {
+    var level = LEVEL_MAP[id];
+    if (!level) return;
+    if (level.type === 'quiz') {
+      playSession = { levelId: id, kind: 'quiz', wrong: 0, done: false };
+    } else {
+      var size = level.size || 9;
+      var board, moves = 0, capturedTotal = 0, lastMove = null, koPoint = null;
+      if (session && session.board) {
+        board = Go.decode(session.board, size);
+        moves = session.moves || 0;
+        capturedTotal = session.capturedTotal || 0;
+        lastMove = session.lastMove || null;
+        koPoint = session.koPoint || null;
+      } else {
+        board = Go.createBoard(size);
+        (level.black || []).forEach(function (p) { board[p[1]][p[0]] = BLACK; });
+        (level.white || []).forEach(function (p) { board[p[1]][p[0]] = WHITE; });
+      }
+      playSession = {
+        levelId: id, kind: 'play', board: board, moves: moves,
+        capturedTotal: capturedTotal, lastMove: lastMove, koPoint: koPoint, done: false
+      };
+      markLast({
+        screen: 'play', levelId: id,
+        session: {
+          board: Go.encode(board), moves: moves,
+          capturedTotal: capturedTotal, lastMove: lastMove, koPoint: koPoint
+        }
+      });
+    }
+    route = { screen: 'play', levelId: id };
+    render();
+  }
+
+  function sessionPayload() {
+    if (!playSession || playSession.kind !== 'play') return null;
+    return {
+      board: Go.encode(playSession.board),
+      moves: playSession.moves,
+      capturedTotal: playSession.capturedTotal,
+      lastMove: playSession.lastMove,
+      koPoint: playSession.koPoint
+    };
+  }
+
+  function collectStones(board) {
+    var size = board.length;
+    var out = { black: [], white: [] };
+    for (var y = 0; y < size; y++) {
+      for (var x = 0; x < size; x++) {
+        var v = board[y][x];
+        if (v === BLACK) out.black.push([x, y]);
+        else if (v === WHITE) out.white.push([x, y]);
+      }
+    }
+    return out;
+  }
+
+  function viewPlay() {
+    var level = LEVEL_MAP[route.levelId];
+    if (!level) { go('path'); return ''; }
+    if (level.type === 'quiz') return viewQuiz(level);
+
+    var size = level.size || 9;
+    var s = playSession;
+    var stones = collectStones(s.board);
+    var hasReply = !!(level.replies && level.replies.length);
+
+    return '' +
+      '<div class="screen">' +
+      '<div class="topbar">' +
+      '<button class="icon-btn" data-act="play-back" aria-label="返回">' + ICONS.back + '</button>' +
+      '<div class="topbar-title">练习 ' + practiceNo(level.id) + ' · ' + esc(level.title) + '</div>' +
+      '<span class="pill">' + esc(level.tag) + '</span>' +
+      '</div>' +
+      '<div class="play-goal">' +
+      '<div class="g-label">目标</div>' +
+      '<div class="g-text">' + esc(level.goal) + '</div>' +
+      '</div>' +
+      '<div class="board-wrap" id="play-board-wrap">' + boardHTML({
+        size: size, black: stones.black, white: stones.white,
+        targets: level.targets || [], lastMove: s.lastMove,
+        play: true, animate: true
+      }) + '</div>' +
+      '<div class="play-status">' +
+      '<span class="dot"></span>' +
+      '<span id="play-status-text">' + playStatusText(level, s) + '</span>' +
+      '</div>' +
+      '<div class="play-tools">' +
+      '<button class="btn ghost" data-act="play-hint">' + ICONS.bulb + ' 给点提示</button>' +
+      '<button class="btn ghost" data-act="play-reset">' + ICONS.refresh + ' 重来</button>' +
+      '</div>' +
+      '<div class="tip-bubble" id="play-tip">' + esc(level.tip) + (hasReply ? '<br><span class="sub-tip">这一关白棋会自动应手，跟着变化走。</span>' : '') + '</div>' +
+      '</div>';
+  }
+
+  function renderPlayBoard() {
+    var level = LEVEL_MAP[playSession.levelId];
+    if (!level || level.type === 'quiz') return;
+    var size = level.size || 9;
+    var wrap = $('#play-board-wrap');
+    if (!wrap) return;
+    var stones = collectStones(playSession.board);
+    wrap.innerHTML = boardHTML({
+      size: size, black: stones.black, white: stones.white,
+      targets: level.targets || [], lastMove: playSession.lastMove,
+      play: true, animate: true
+    });
+    var statusSpan = $('#play-status-text');
+    if (statusSpan) statusSpan.innerHTML = playStatusText(level, playSession);
+  }
+
+  function playStatusText(level, s) {
+    return '轮到你落子 · 第 <b>' + s.moves + '</b> / ' + level.maxMoves + ' 手' +
+      (s.capturedTotal > 0 ? ' · 已提 <b>' + s.capturedTotal + '</b> 子' : '');
+  }
+
+  function floatScore(x, y, n) {
+    var board = $('.board[data-play]');
+    if (!board) return;
+    var size = (LEVEL_MAP[playSession.levelId].size) || 9;
+    floatScoreOn(board, size, x, y, n);
+  }
+
+  function floatScoreOn(target, size, x, y, n) {
+    var board = typeof target === 'string' ? $(target) : target;
+    if (!board) return;
+    var el = document.createElement('span');
+    el.className = 'float-score';
+    el.textContent = '+' + n;
+    el.style.left = posPct(size, x);
+    el.style.top = posPct(size, y);
+    board.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 1100);
+  }
+
+  function handleBoardTap(e) {
+    var b = e.target.closest ? e.target.closest('.board[data-play]') : null;
+    if (!b || !playSession || playSession.done || playSession.kind === 'quiz') return;
+    var rect = b.getBoundingClientRect();
+    var size = Number(b.dataset.size) || 9;
+    var px = (e.clientX - rect.left) / rect.width * size;
+    var py = (e.clientY - rect.top) / rect.height * size;
+    var x = Math.round(px - 0.5);
+    var y = Math.round(py - 0.5);
+    if (x < 0) x = 0; if (x > size - 1) x = size - 1;
+    if (y < 0) y = 0; if (y > size - 1) y = size - 1;
+    playMove(x, y);
+  }
+
+  function playMove(x, y) {
+    var level = LEVEL_MAP[playSession.levelId];
+    var res = Go.play(playSession.board, x, y, BLACK, { koPoint: playSession.koPoint });
+
+    if (!res.ok) {
+      var boardEl = $('.board[data-play]');
+      if (boardEl) {
+        boardEl.classList.remove('shake');
+        void boardEl.offsetWidth;
+        boardEl.classList.add('shake');
+      }
+      vibrate(40);
+      if (res.reason === 'occupied') toast('这里已经有棋子了，换个点吧');
+      else if (res.reason === 'suicide') toast('这里不能下：自己一口气都没有（禁着点）');
+      else if (res.reason === 'ko') toast('打劫不能立即回提，先去别处下一手');
+      return;
+    }
+
+    playSession.board = res.board;
+    playSession.moves += 1;
+    playSession.capturedTotal += res.captured.length;
+    playSession.lastMove = [x, y];
+    playSession.koPoint = res.ko || null;
+    state.stats.moves += 1;
+    state.stats.captures += res.captured.length;
+
+    /* 白棋自动应手 */
+    var replyCaptured = [];
+    if (level.replies && playSession.moves - 1 < level.replies.length) {
+      var rp = level.replies[playSession.moves - 1];
+      if (rp && (rp[0] !== x || rp[1] !== y)) {
+        var rr = Go.play(playSession.board, rp[0], rp[1], WHITE, { koPoint: playSession.koPoint });
+        if (rr.ok) {
+          playSession.board = rr.board;
+          replyCaptured = rr.captured;
+          playSession.koPoint = rr.ko || playSession.koPoint;
+        }
+      }
+    }
+
+    markLast({ screen: 'play', levelId: level.id, session: sessionPayload() });
+    renderPlayBoard();
+
+    if (res.captured.length > 0) {
+      vibrate([15, 45, 15]);
+      toast('提子成功！吃掉 ' + res.captured.length + ' 颗白棋');
+      floatScore(x, y, res.captured.length);
+    } else if (replyCaptured.length > 0) {
+      toast('白棋提走了你的 ' + replyCaptured.length + ' 颗子');
+    }
+
+    var ctx = {
+      board: playSession.board,
+      level: level,
+      moves: playSession.moves,
+      capturedTotal: playSession.capturedTotal,
+      captured: res.captured,
+      lastMove: [x, y]
+    };
+
+    var result = null;
+    try { result = level.check(ctx); } catch (err) { result = null; }
+
+    if (result === 'win') {
+      setTimeout(function () { winLevel(level); }, 380);
+      return;
+    }
+    if (result === 'fail') {
+      setTimeout(function () { failLevel(level); }, 380);
+      return;
+    }
+    if (playSession.moves >= level.maxMoves) {
+      setTimeout(function () { failLevel(level); }, 450);
+    }
+  }
+
+  /* ---------------- 练习：答题关 ---------------- */
+
+  function viewQuiz(level) {
+    var fig = level.fig;
+    var figHTML = fig ? '<div class="fig-card"><div class="board-fig">' + boardHTML({
+      size: fig.size, black: fig.black, white: fig.white, marks: fig.marks, fig: true, animate: false
+    }) + '</div></div>' : '';
+    var opts = level.options.map(function (t, i) {
+      return '<button class="quiz-opt" data-act="quiz-answer" data-i="' + i + '">' +
+        '<span class="opt-key">' + String.fromCharCode(65 + i) + '</span>' +
+        '<span class="opt-text">' + esc(t) + '</span>' +
+        '</button>';
+    }).join('');
+
+    return '' +
+      '<div class="screen">' +
+      '<div class="topbar">' +
+      '<button class="icon-btn" data-act="play-back" aria-label="返回">' + ICONS.back + '</button>' +
+      '<div class="topbar-title">练习 ' + practiceNo(level.id) + ' · ' + esc(level.title) + '</div>' +
+      '<span class="pill">' + esc(level.tag) + '</span>' +
+      '</div>' +
+      '<div class="play-goal">' +
+      '<div class="g-label">题目</div>' +
+      '<div class="g-text">' + esc(level.question) + '</div>' +
+      '</div>' +
+      figHTML +
+      '<div class="quiz-options">' + opts + '</div>' +
+      '<div class="tip-bubble">' + esc(level.goal) + '。选一个最合适的答案。</div>' +
+      '</div>';
+  }
+
+  function answerQuiz(i) {
+    if (!playSession || playSession.kind !== 'quiz' || playSession.done) return;
+    var level = LEVEL_MAP[playSession.levelId];
+    var opts = document.querySelectorAll('.quiz-opt');
+    if (i === level.answer) {
+      playSession.done = true;
+      if (opts[i]) opts[i].classList.add('correct');
+      vibrate(20);
+      setTimeout(function () { winLevel(level); }, 620);
+    } else {
+      playSession.wrong += 1;
+      if (opts[i]) {
+        opts[i].classList.add('wrong');
+        setTimeout(function () { if (opts[i]) opts[i].classList.remove('wrong'); }, 600);
+      }
+      vibrate(40);
+      toast('不太对，再想想');
+    }
+  }
+
+  /* ---------------- 过关 / 失败 ---------------- */
+
+  function winLevel(level) {
+    if (!playSession || playSession.done && playSession.awarded) return;
+    playSession.done = true;
+    playSession.awarded = true;
+
+    var moves = playSession.moves || 0;
+    var stars;
+    if (level.type === 'quiz') {
+      var wrong = playSession.wrong || 0;
+      stars = wrong === 0 ? 3 : (wrong <= 2 ? 2 : 1);
+    } else {
+      stars = moves <= level.par ? 3 : (moves <= level.par + 1 ? 2 : 1);
+    }
+
+    var rec = state.levels[level.id] || { stars: 0, bestMoves: 99 };
+    rec.passed = true;
+    rec.stars = Math.max(rec.stars || 0, stars);
+    if (level.type !== 'quiz') rec.bestMoves = Math.min(rec.bestMoves || 99, moves);
+    rec.at = Date.now();
+    state.levels[level.id] = rec;
+    markLast({ screen: 'path' });
+    saveState();
+
+    vibrate([20, 60, 20, 60, 30]);
+
+    var next = nextStepAfter('practice', level.id);
+    var nextBtn = '';
+    if (next && next.kind === 'teach') {
+      var nl = LESSON_MAP[next.id];
+      nextBtn = '<button class="btn primary block" data-act="open-lesson" data-id="' + next.id + '" data-step="0">接着学：' + esc(nl.title) + '</button>';
+    } else if (next && next.kind === 'practice') {
+      var nv = LEVEL_MAP[next.id];
+      nextBtn = '<button class="btn primary block" data-act="open-level" data-id="' + next.id + '">继续练习：' + esc(nv.title) + '</button>';
+    } else {
+      nextBtn = '<button class="btn primary block" data-act="tab-path">全部完成，回顾路径</button>';
+    }
+
+    var summary = level.type === 'quiz'
+      ? esc(level.explain || '')
+      : esc(level.goal) + '<br>用了 ' + moves + ' 手' + (moves <= level.par ? '，干净利落！' : '，再来一次可以更省手。');
+
+    showDialog(
+      '<div class="sheet">' +
+      '<div class="win-medal">' + ICONS.check + '</div>' +
+      '<h2>' + (level.type === 'quiz' ? '答对了！' : '过关！') + '</h2>' +
+      '<div class="big-stars">' + [1, 2, 3].map(function (i) {
+        return '<span class="' + (i <= stars ? 'on' : '') + '">★</span>';
+      }).join('') + '</div>' +
+      '<p>' + summary + '</p>' +
+      '<div class="sheet-actions">' + nextBtn +
+      '<div class="row"><button class="btn ghost" data-act="replay-level" data-id="' + level.id + '">再玩一次</button>' +
+      '<button class="btn ghost" data-act="tab-path">回到路径</button></div>' +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  function failLevel(level) {
+    if (!playSession || playSession.done) return;
+    playSession.done = true;
+    vibrate(80);
+    showDialog(
+      '<div class="sheet">' +
+      '<div class="win-medal fail">!</div>' +
+      '<h2>还差一点点</h2>' +
+      '<p>' + esc(level.tip) + '<br>点「再试一次」，重新下这盘棋。</p>' +
+      '<div class="sheet-actions">' +
+      '<button class="btn primary block" data-act="replay-level" data-id="' + level.id + '">再试一次</button>' +
+      '<button class="btn ghost block" data-act="tab-path">回到路径</button>' +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  function showHint() {
+    var level = LEVEL_MAP[route.levelId];
+    if (!level || level.type === 'quiz') return;
+    var hints = level.hints || (level.hint ? [level.hint] : []);
+    if (!hints.length) return;
+    var idx = Math.min(playSession.moves, hints.length - 1);
+    var h = hints[idx];
+    var size = level.size || 9;
+    var board = $('.board[data-play]');
+    if (!board) return;
+    var old = board.querySelector('.mark.ring');
+    if (old) old.parentNode.removeChild(old);
+    var ring = document.createElement('span');
+    ring.className = 'mark ring static';
+    ring.style.left = posPct(size, h[0]);
+    ring.style.top = posPct(size, h[1]);
+    ring.style.width = cellPct(size, MARK_FACTOR.ring);
+    ring.style.height = cellPct(size, MARK_FACTOR.ring);
+    board.appendChild(ring);
+    toast(level.tip, 2600);
+    setTimeout(function () {
+      if (ring.parentNode) ring.parentNode.removeChild(ring);
+    }, 3200);
+  }
+
+  /* ---------------- 对局：与电脑下棋 ---------------- */
+
+  function levelMeta(id) {
+    for (var i = 0; i < GAME_LEVELS.length; i++) {
+      if (GAME_LEVELS[i].id === id) return GAME_LEVELS[i];
+    }
+    return GAME_LEVELS[0];
+  }
+
+  function gameWins() {
+    return gameStore.records.filter(function (r) { return r.result === 'win'; }).length;
+  }
+
+  function gameLosses() {
+    return gameStore.records.filter(function (r) { return r.result === 'loss'; }).length;
+  }
+
+  function komiFor(size) { return size >= 9 ? 6.5 : 0.5; }
+
+  function startGame(size, difficulty) {
+    cancelAI();
+    game = {
+      size: size,
+      difficulty: difficulty,
+      board: Go.createBoard(size),
+      moves: [],
+      captures: { b: 0, w: 0 },
+      lastMove: null,
+      koPoint: null,
+      turn: BLACK,
+      over: false,
+      thinking: false,
+      passStreak: 0
+    };
+    gameStore.settings.size = size;
+    gameStore.settings.difficulty = difficulty;
+    persistGame();
+    route = { screen: 'game' };
+    closeDialog();
+    render();
+    maybeAIMove();
+  }
+
+  function maybeAIMove() {
+    if (!game || game.over || game.turn !== WHITE) return;
+    var token = ++aiToken;
+    game.thinking = true;
+    renderGameBoard();
+    aiTimer = setTimeout(function () {
+      if (token !== aiToken || !game || game.over) return;
+      aiTimer = null;
+      var mv = null;
+      try {
+        mv = GoAI.chooseMove(game.board, WHITE, {
+          koPoint: game.koPoint,
+          difficulty: game.difficulty,
+          moveNumber: game.moves.length
+        });
+      } catch (e) { mv = null; }
+      if (token !== aiToken || !game || game.over) return;
+      game.thinking = false;
+      if (!mv) { gameApplyPass(true); return; }
+      gameApplyMove(mv.x, mv.y, WHITE);
+    }, 380 + Math.random() * 360);
+  }
+
+  function gameApplyMove(x, y, color) {
+    if (!game || game.over) return false;
+    var res = Go.play(game.board, x, y, color, { koPoint: game.koPoint });
+    if (!res.ok) {
+      if (color === BLACK) {
+        var bEl = $('#game-board-wrap .board');
+        if (bEl) {
+          bEl.classList.remove('shake');
+          void bEl.offsetWidth;
+          bEl.classList.add('shake');
+        }
+        vibrate(40);
+        if (res.reason === 'occupied') toast('这里已经有棋子了');
+        else if (res.reason === 'suicide') toast('这里不能下：自己没有气（禁着点）');
+        else if (res.reason === 'ko') toast('打劫不能马上回提，先去别处下一手');
+        else toast('这一手不能下');
+      }
+      return false;
+    }
+
+    var captured = res.captured.length;
+    game.board = res.board;
+    game.moves.push([x, y]);
+    game.koPoint = res.ko || null;
+    game.lastMove = [x, y];
+    game.captures[color === BLACK ? 'b' : 'w'] += captured;
+    game.turn = color === BLACK ? WHITE : BLACK;
+    game.passStreak = 0;
+
+    persistGame();
+    renderGameBoard();
+
+    if (captured > 0) {
+      vibrate([15, 45, 15]);
+      floatScoreOn('#game-board-wrap', game.size, x, y, captured);
+      toast(color === BLACK
+        ? '提子成功！吃掉 ' + captured + ' 颗白棋'
+        : '电脑提走了你 ' + captured + ' 颗子');
+    }
+
+    if (color === BLACK) maybeAIMove();
+    return true;
+  }
+
+  function gameApplyPass(byWhite) {
+    if (!game || game.over) return;
+    cancelAI();
+    game.moves.push(null);
+    game.koPoint = null;
+    game.turn = byWhite ? BLACK : WHITE;
+    game.passStreak = (game.passStreak || 0) + 1;
+    persistGame();
+    renderGameBoard();
+    toast(byWhite ? '电脑停了一手' : '你停了一手');
+    if (game.passStreak >= 2) { endGameByScore(); return; }
+    if (!byWhite) maybeAIMove();
+  }
+
+  function endGameByScore() {
+    if (!game || game.over) return;
+    cancelAI();
+    game.over = true;
+    var sc = GoAI.score(game.board);
+    var komi = komiFor(game.size);
+    var black = sc.black + sc.territory.b;
+    var white = sc.white + sc.territory.w + komi;
+    var outcome = black > white ? 'win' : (white > black ? 'loss' : 'draw');
+    game.result = {
+      reason: 'score',
+      outcome: outcome,
+      black: black,
+      white: white,
+      komi: komi,
+      stones: { b: sc.black, w: sc.white },
+      territory: { b: sc.territory.b, w: sc.territory.w }
+    };
+    finishGame();
+  }
+
+  function resignGame() {
+    if (!game || game.over) return;
+    cancelAI();
+    game.over = true;
+    game.result = { reason: 'resign', outcome: 'loss' };
+    finishGame();
+  }
+
+  function finishGame() {
+    var rec = {
+      at: Date.now(),
+      size: game.size,
+      difficulty: game.difficulty,
+      result: game.result.outcome,
+      reason: game.result.reason,
+      moves: game.moves.length,
+      captures: { b: game.captures.b, w: game.captures.w }
+    };
+    if (game.result.reason === 'score') {
+      rec.black = game.result.black;
+      rec.white = game.result.white;
+      rec.komi = game.result.komi;
+    }
+    gameStore.records.unshift(rec);
+    gameStore.records = gameStore.records.slice(0, 50);
+    gameStore.current = null;
+    saveGameStore();
+    render();
+    showGameResultDialog();
+  }
+
+  function undoGame() {
+    if (!game || game.over) return;
+    cancelAI();
+    var n = game.moves.length;
+    var target = (n % 2 === 1) ? n - 1 : n - 2;
+    if (target < 0) target = 0;
+    if (target === n) { toast('还没有可以悔的棋'); return; }
+    game.moves = game.moves.slice(0, target);
+    rebuildGame(game);
+    game.thinking = false;
+    game.passStreak = 0;
+    game.over = false;
+    persistGame();
+    renderGameBoard();
+    toast('已悔棋，重新落子吧');
+  }
+
+  function gameBoardHtml(stones) {
+    return boardHTML({
+      size: game.size,
+      black: stones.black,
+      white: stones.white,
+      lastMove: game.lastMove,
+      play: true,
+      animate: true
+    });
+  }
+
+  function gameStatusText() {
+    if (!game) return '';
+    if (game.over) return '对局结束';
+    if (game.thinking) return '电脑正在想…';
+    var no = game.moves.length + 1;
+    if (game.turn === BLACK) return '轮到你落子 · 第 <b>' + no + '</b> 手';
+    return '电脑回合 · 第 <b>' + no + '</b> 手';
+  }
+
+  function renderGameBoard() {
+    if (!game) return;
+    var holder = $('#game-board-holder');
+    if (!holder) return;
+    holder.innerHTML = gameBoardHtml(collectStones(game.board));
+    var s = $('#game-status-text');
+    if (s) s.innerHTML = gameStatusText();
+    var capW = $('#game-cap-w'), capB = $('#game-cap-b');
+    if (capW) capW.textContent = game.captures.w;
+    if (capB) capB.textContent = game.captures.b;
+    var gps = document.querySelectorAll('.game-players .gp');
+    if (gps[0]) gps[0].classList.toggle('active', game.turn === WHITE);
+    if (gps[1]) gps[1].classList.toggle('active', game.turn === BLACK);
+  }
+
+  function handleGameTap(e) {
+    if (!game || game.over) return;
+    if (game.thinking) { toast('等电脑应一手'); return; }
+    if (game.turn !== BLACK) return;
+    var b = e.target.closest ? e.target.closest('.board[data-play]') : null;
+    if (!b) return;
+    var rect = b.getBoundingClientRect();
+    var size = game.size;
+    var px = (e.clientX - rect.left) / rect.width * size;
+    var py = (e.clientY - rect.top) / rect.height * size;
+    var x = Math.round(px - 0.5), y = Math.round(py - 0.5);
+    if (x < 0) x = 0; if (x > size - 1) x = size - 1;
+    if (y < 0) y = 0; if (y > size - 1) y = size - 1;
+    gameApplyMove(x, y, BLACK);
+  }
+
+  function viewGame() {
+    if (!game || route.lobby || game.over) return viewGameLobby();
+    var size = game.size;
+    var stones = collectStones(game.board);
+    var meta = levelMeta(game.difficulty);
+    return '' +
+      '<div class="screen has-tabbar game-screen">' +
+      '<div class="topbar">' +
+      '<button class="icon-btn" data-act="game-back" aria-label="返回">' + ICONS.back + '</button>' +
+      '<div class="topbar-title">对局 · ' + size + ' 路</div>' +
+      '<span class="pill">' + esc(meta.name) + '</span>' +
+      '</div>' +
+      '<div class="game-players">' +
+      '<div class="gp' + (game.turn === WHITE ? ' active' : '') + '">' +
+      '<span class="gp-stone w"></span><div><b>电脑</b><small>白棋 · 提 <span id="game-cap-w">' + game.captures.w + '</span> 子</small></div></div>' +
+      '<div class="gp' + (game.turn === BLACK ? ' active' : '') + '">' +
+      '<span class="gp-stone b"></span><div><b>' + esc(state.name || '你') + '</b><small>黑棋 · 提 <span id="game-cap-b">' + game.captures.b + '</span> 子</small></div></div>' +
+      '</div>' +
+      '<div class="board-wrap" id="game-board-wrap"><div id="game-board-holder">' + gameBoardHtml(stones) + '</div></div>' +
+      '<div class="play-status"><span class="dot' + (game.turn === WHITE ? ' white-dot' : '') + '"></span><span id="game-status-text">' + gameStatusText() + '</span></div>' +
+      '<div class="game-tools">' +
+      '<button class="btn ghost" data-act="game-undo">悔棋</button>' +
+      '<button class="btn ghost" data-act="game-pass">停一手</button>' +
+      '<button class="btn ghost" data-act="game-resign">认输</button>' +
+      '<button class="btn ghost" data-act="game-restart">重开</button>' +
+      '</div>' +
+      '<p class="fade-note">你执黑先行，点交叉点落子。' + (size >= 13 ? '棋盘较大，落子前可以放大屏幕。' : '') + '</p>' +
+      '</div>';
+  }
+
+  function viewGameLobby() {
+    var s = gameStore.settings;
+    var sizeChips = GAME_SIZES.map(function (n) {
+      return '<button class="chip' + (s.size === n ? ' on' : '') + '" data-act="game-pick-size" data-size="' + n + '">' +
+        n + ' 路' + (n === 5 || n === 7 ? '<small>推荐</small>' : '') + '</button>';
+    }).join('');
+
+    var diffChips = GAME_LEVELS.map(function (l) {
+      return '<button class="chip diff' + (s.difficulty === l.id ? ' on' : '') + '" data-act="game-pick-level" data-level="' + l.id + '">' +
+        '<b>' + l.name + '</b><small>' + l.desc + '</small></button>';
+    }).join('');
+
+    var resume = gameStore.current
+      ? '<button class="btn jade block game-resume" data-act="game-resume">继续上一局（' + gameStore.current.size + ' 路）</button>'
+      : '';
+
+    var wins = gameWins(), losses = gameLosses();
+
+    var records = gameStore.records.slice(0, 8).map(function (r) {
+      var meta = levelMeta(r.difficulty);
+      var label = r.result === 'win' ? '胜' : (r.result === 'loss' ? '负' : '和');
+      var cls = r.result === 'win' ? 'win' : (r.result === 'loss' ? 'loss' : 'draw');
+      var d = new Date(r.at || Date.now());
+      var md = (d.getMonth() + 1) + '月' + d.getDate() + '日';
+      var score = (r.reason === 'score' && typeof r.black === 'number')
+        ? '黑 ' + r.black + ' · 白 ' + r.white : '认输';
+      return '<div class="record-row">' +
+        '<span class="rec-badge ' + cls + '">' + label + '</span>' +
+        '<span class="rec-info"><b>' + r.size + ' 路 · ' + esc(meta.name) + '</b>' +
+        '<small>' + md + ' · ' + r.moves + ' 手 · ' + esc(score) + '</small></span>' +
+        '</div>';
+    }).join('');
+
+    var recordBlock = gameStore.records.length
+      ? '<div class="section-title"><h2>对局记录</h2><span>共 ' + gameStore.records.length + ' 局 · ' + wins + ' 胜 ' + losses + ' 负</span></div>' +
+        '<div class="record-list">' + records + '</div>'
+      : '<div class="note-card" style="margin-top:16px"><h3>还没有对局记录</h3>选好棋盘和难度，下完一盘就会记在这里。</div>';
+
+    return '' +
+      '<div class="screen has-tabbar">' +
+      '<div class="topbar"><div class="topbar-title">对局</div>' +
+      '<div class="topbar-sub">' + (gameStore.records.length ? wins + ' 胜 ' + losses + ' 负' : '和电脑下一盘') + '</div></div>' +
+      '<div class="game-hero">' +
+      '<h2>和电脑下一盘</h2>' +
+      '<p>你执黑先行。电脑会像初学者一样思考：先吃子、再自救，慢慢围空。</p>' +
+      resume +
+      '</div>' +
+      '<div class="section-title"><h2>棋盘大小</h2><span>建议从 5 路、7 路开始</span></div>' +
+      '<div class="chip-row">' + sizeChips + '</div>' +
+      '<div class="section-title"><h2>电脑水平</h2><span>入门最友好</span></div>' +
+      '<div class="chip-row">' + diffChips + '</div>' +
+      '<button class="btn primary block" style="margin-top:20px" data-act="game-start">开始对局</button>' +
+      recordBlock +
+      '<p class="fade-note">对局记录和设置保存在本机，不影响学习进度</p>' +
+      '</div>';
+  }
+
+  function showGameResultDialog() {
+    if (!game || !game.result) return;
+    var r = game.result;
+    var title, detail, medalCls = 'win-medal', medalTxt = ICONS.check;
+
+    if (r.reason === 'resign') {
+      title = '这盘认输了';
+      medalCls += ' fail';
+      medalTxt = '负';
+      detail = '认输也记在战绩里。下一盘试着先保住自己的棋。';
+    } else if (r.outcome === 'win') {
+      title = '你赢了！';
+      detail = '黑棋 ' + r.black + ' 目，白棋 ' + r.white + ' 目（含贴目 ' + r.komi + '）。';
+    } else if (r.outcome === 'loss') {
+      title = '电脑赢下这盘';
+      medalCls += ' fail';
+      medalTxt = '负';
+      detail = '黑棋 ' + r.black + ' 目，白棋 ' + r.white + ' 目（含贴目 ' + r.komi + '）。看清被吃掉的地方，再来一局。';
+    } else {
+      title = '平局';
+      detail = '黑棋 ' + r.black + ' 目，白棋 ' + r.white + ' 目。';
+    }
+    if (r.reason === 'score') {
+      detail += '<br><span class="sub-tip">点目为估算：棋子数加围空。</span>';
+    }
+
+    showDialog(
+      '<div class="sheet">' +
+      '<div class="' + medalCls + '">' + medalTxt + '</div>' +
+      '<h2>' + title + '</h2>' +
+      '<p>' + detail + '</p>' +
+      '<div class="sheet-actions">' +
+      '<button class="btn primary block" data-act="game-again">再来一局</button>' +
+      '<button class="btn ghost block" data-act="game-lobby">换个棋盘</button>' +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  /* ---------------- 我的 ---------------- */
+
+  function viewMe() {
+    var ld = lessonsDoneCount(), lvd = levelsDoneCount();
+    var firstBadge = lvd > 0;
+    var captureBadge = (state.stats.captures || 0) >= 10;
+    var bookBadge = ld === LESSONS.length;
+    var allBadge = lvd === LEVELS.length;
+    return '' +
+      '<div class="screen has-tabbar">' +
+      '<div class="topbar"><div class="topbar-title">我的</div></div>' +
+      '<div class="card profile-card">' +
+      '<div class="profile-avatar">' + esc((state.name || '棋').slice(0, 1)) + '</div>' +
+      '<h2>' + esc(state.name || '小棋手') + '</h2>' +
+      '<p>从 ' + new Date(state.createdAt || Date.now()).toLocaleDateString('zh-CN') + ' 开始学棋</p>' +
+      '<div class="badge-row">' +
+      '<span class="badge ' + (firstBadge ? 'earned' : '') + '">首胜</span>' +
+      '<span class="badge ' + (captureBadge ? 'earned jade' : '') + '">吃子达人</span>' +
+      '<span class="badge ' + (bookBadge ? 'earned' : '') + '">学完全部讲解</span>' +
+      '<span class="badge ' + (allBadge ? 'earned jade' : '') + '">全部通关</span>' +
+      '</div>' +
+      '<div class="stat-rows" style="text-align:left">' +
+      '<div class="stat-row"><span>知识点</span><b>' + ld + ' / ' + LESSONS.length + ' 个</b></div>' +
+      '<div class="stat-row"><span>练习进度</span><b>' + lvd + ' / ' + LEVELS.length + ' 个</b></div>' +
+      '<div class="stat-row"><span>练习星星</span><b>' + totalStars() + ' / ' + (LEVELS.length * 3) + '</b></div>' +
+      '<div class="stat-row"><span>对局战绩</span><b>' + gameWins() + ' 胜 ' + gameLosses() + ' 负</b></div>' +
+      '<div class="stat-row"><span>累计落子</span><b>' + (state.stats.moves || 0) + ' 手</b></div>' +
+      '<div class="stat-row"><span>累计提子</span><b>' + (state.stats.captures || 0) + ' 颗</b></div>' +
+      '</div>' +
+      '</div>' +
+      '<div class="note-card">' +
+      '<h3>新版说明</h3>' +
+      '讲解和练习已经合并成一条学习路径：每讲完一个知识点，马上进入对应的练习。你之前的学习记录、关卡星星和名字都已自动迁移，不会丢失。' +
+      '</div>' +
+      '<div class="note-card">' +
+      '<h3>进度保存在哪里</h3>' +
+      '你的名字、学习进度和每个练习的星级都保存在这台手机的浏览器里。只要不清除浏览器数据、不用无痕模式，下次打开会自动接着上次的状态。' +
+      '</div>' +
+      '<div class="note-card">' +
+      '<h3>把「围棋第一步」放到桌面</h3>' +
+      'iPhone：Safari 底部「分享」→「添加到主屏幕」。<br>安卓：浏览器菜单里的「添加到主屏幕」。' +
+      '</div>' +
+      '<div style="display:flex;gap:10px;margin-top:18px">' +
+      '<button class="btn ghost" style="flex:1" data-act="edit-name">修改名字</button>' +
+      '<button class="btn ghost" style="flex:1" data-act="tab-path">去学习</button>' +
+      '</div>' +
+      '<p class="fade-note">围棋第一步 · 为初学者做的小应用</p>' +
+      '</div>';
+  }
+
+  /* ---------------- 渲染与事件 ---------------- */
+
+  function renderTabbar() {
+    var tab = $('#tabbar');
+    var items = [
+      { id: 'home', label: '首页', icon: ICONS.home },
+      { id: 'path', label: '学习', icon: ICONS.path },
+      { id: 'game', label: '对局', icon: ICONS.board },
+      { id: 'me', label: '我的', icon: ICONS.user }
+    ];
+    tab.innerHTML = items.map(function (it) {
+      return '<button data-act="tab-' + it.id + '" data-tab="' + it.id + '"><span class="ti">' + it.icon + '</span>' + it.label + '</button>';
+    }).join('');
+  }
+
+  function render() {
+    var html = '';
+    switch (route.screen) {
+      case 'welcome': html = viewWelcome(); break;
+      case 'home': html = viewHome(); break;
+      case 'path': html = viewPath(); break;
+      case 'lesson': html = viewLesson(); break;
+      case 'play': html = viewPlay(); break;
+      case 'game': html = viewGame(); break;
+      case 'me': html = viewMe(); break;
+      default: html = viewHome();
+    }
+    $('#app').innerHTML = html;
+
+    var tab = $('#tabbar');
+    if (TAB_SCREENS[route.screen]) {
+      tab.hidden = false;
+      Array.prototype.forEach.call(tab.querySelectorAll('button'), function (b) {
+        b.classList.toggle('on', b.dataset.tab === route.screen);
+      });
+    } else {
+      tab.hidden = true;
+    }
+
+    if (lastRenderedScreen !== route.screen) window.scrollTo(0, 0);
+    lastRenderedScreen = route.screen;
+
+    if (route.screen === 'game' && !route.lobby && game && !game.over && game.turn === WHITE && !game.thinking) {
+      setTimeout(function () { maybeAIMove(); }, 140);
+    }
+  }
+
+  function saveName(name) {
+    state.name = (name || '').trim().slice(0, 12) || '小棋手';
+    saveState();
+  }
+
+  function openLesson(id, step) {
+    var lesson = LESSON_MAP[id];
+    if (!lesson) return;
+    route = { screen: 'lesson', lessonId: id, step: step || 0 };
+    markLast({ screen: 'lesson', lessonId: id, step: step || 0 });
+    closeDialog();
+    render();
+  }
+
+  function completeLesson(lesson) {
+    var wasDone = !!state.lessons[lesson.id];
+    state.lessons[lesson.id] = true;
+    markLast({ screen: 'path' });
+
+    var next = nextStepAfter('teach', lesson.id);
+    var primary;
+    if (next && next.kind === 'practice') {
+      var lv = LEVEL_MAP[next.id];
+      primary = '<button class="btn primary block" data-act="open-level" data-id="' + next.id + '">马上练一练</button>';
+    } else if (next && next.kind === 'teach') {
+      var nl = LESSON_MAP[next.id];
+      primary = '<button class="btn primary block" data-act="open-lesson" data-id="' + next.id + '" data-step="0">继续下一课</button>';
+    } else {
+      primary = '<button class="btn primary block" data-act="tab-path">回到学习路径</button>';
+    }
+
+    showDialog(
+      '<div class="sheet">' +
+      '<div class="win-medal">' + ICONS.check + '</div>' +
+      '<h2>' + (wasDone ? '又复习了一遍' : '这个知识点学完了') + '</h2>' +
+      '<p>' + esc(lesson.subtitle) + '<br>趁热打铁，马上去棋盘上练一手。</p>' +
+      '<div class="sheet-actions">' + primary +
+      '<button class="btn ghost block" data-act="tab-path">回到路径</button>' +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  function replayLevel(id) {
+    closeDialog();
+    if (!isPracticeUnlocked(id)) { toast('先通过前面的练习吧'); return; }
+    startLevel(id, null);
+  }
+
+  function openLevel(id) {
+    if (!isPracticeUnlocked(id)) { toast('先通过前面的练习，才能挑战这里'); return; }
+    closeDialog();
+    startLevel(id, null);
+  }
+
+  /* ---------------- 事件绑定 ---------------- */
+
+  document.addEventListener('click', function (e) {
+    var boardEl = e.target.closest ? e.target.closest('.board[data-play]') : null;
+    if (boardEl) {
+      if (route.screen === 'game') handleGameTap(e);
+      else handleBoardTap(e);
+      return;
+    }
+
+    var btn = e.target.closest ? e.target.closest('[data-act]') : null;
+    if (!btn) return;
+    var act = btn.dataset.act;
+
+    switch (act) {
+      case 'tab-game': closeDialog(); route = { screen: 'game' }; render(); break;
+      case 'game-pick-size': {
+        gameStore.settings.size = Number(btn.dataset.size) || 5;
+        saveGameStore();
+        render();
+        break;
+      }
+      case 'game-pick-level': {
+        gameStore.settings.difficulty = btn.dataset.level || 'easy';
+        saveGameStore();
+        render();
+        break;
+      }
+      case 'game-start':
+        startGame(gameStore.settings.size, gameStore.settings.difficulty);
+        break;
+      case 'game-resume':
+        if (!game) game = restoreGame(gameStore.current);
+        route = { screen: 'game' };
+        render();
+        break;
+      case 'game-back':
+        closeDialog();
+        route = { screen: 'game', lobby: true };
+        gameStore.current = game && !game.over
+          ? { size: game.size, difficulty: game.difficulty, moves: game.moves } : null;
+        saveGameStore();
+        cancelAI();
+        render();
+        break;
+      case 'game-undo': undoGame(); break;
+      case 'game-pass':
+        if (game && !game.over && game.turn === BLACK && !game.thinking) gameApplyPass(false);
+        break;
+      case 'game-resign':
+        if (game && !game.over) {
+          showDialog(
+            '<div class="sheet">' +
+            '<h2>要认输吗？</h2>' +
+            '<p>这盘会记为一场负局。</p>' +
+            '<div class="sheet-actions">' +
+            '<button class="btn primary block" data-act="game-resign-yes">确认认输</button>' +
+            '<button class="btn ghost block" data-act="close-dialog">继续下</button>' +
+            '</div>' +
+            '</div>'
+          );
+        }
+        break;
+      case 'game-resign-yes': closeDialog(); resignGame(); break;
+      case 'game-restart':
+        if (game) startGame(game.size, game.difficulty);
+        break;
+      case 'game-again':
+        closeDialog();
+        if (game) startGame(game.size, game.difficulty);
+        else startGame(gameStore.settings.size, gameStore.settings.difficulty);
+        break;
+      case 'game-lobby':
+        closeDialog();
+        game = null;
+        route = { screen: 'game', lobby: true };
+        render();
+        break;
+
+      case 'welcome-start': {
+        var input = $('#welcome-name');
+        saveName(input ? input.value : '');
+        route = { screen: 'home' };
+        markLast({ screen: 'home' });
+        render();
+        toast('欢迎，' + state.name + '！先从第一课开始吧');
+        break;
+      }
+      case 'tab-home': markLast({ screen: 'home' }); go('home'); break;
+      case 'tab-path': closeDialog(); markLast({ screen: 'path' }); go('path'); break;
+      case 'tab-me': markLast({ screen: 'me' }); go('me'); break;
+
+      case 'open-lesson': {
+        openLesson(btn.dataset.id, Number(btn.dataset.step || 0));
+        break;
+      }
+      case 'lesson-next': {
+        var lesson = LESSON_MAP[route.lessonId];
+        if (!lesson) break;
+        var ni = Math.min((route.step || 0) + 1, lesson.steps.length - 1);
+        route = { screen: 'lesson', lessonId: lesson.id, step: ni };
+        markLast({ screen: 'lesson', lessonId: lesson.id, step: ni });
+        render();
+        break;
+      }
+      case 'lesson-prev': {
+        var lesson2 = LESSON_MAP[route.lessonId];
+        if (!lesson2) break;
+        var pi = Math.max((route.step || 0) - 1, 0);
+        route = { screen: 'lesson', lessonId: lesson2.id, step: pi };
+        markLast({ screen: 'lesson', lessonId: lesson2.id, step: pi });
+        render();
+        break;
+      }
+      case 'lesson-finish': {
+        var lesson3 = LESSON_MAP[route.lessonId];
+        if (lesson3) completeLesson(lesson3);
+        break;
+      }
+      case 'back-path':
+        closeDialog();
+        markLast({ screen: 'path' });
+        go('path');
+        break;
+
+      case 'open-level': openLevel(btn.dataset.id); break;
+      case 'replay-level': replayLevel(btn.dataset.id); break;
+      case 'play-back':
+        closeDialog();
+        markLast({ screen: 'path' });
+        go('path');
+        break;
+      case 'play-hint': showHint(); break;
+      case 'play-reset':
+        if (playSession && route.levelId) {
+          startLevel(route.levelId, null);
+          toast('这一关已经重置');
+        }
+        break;
+      case 'quiz-answer': answerQuiz(Number(btn.dataset.i)); break;
+
+      case 'edit-name': {
+        showDialog(
+          '<div class="sheet">' +
+          '<h2>改个名字</h2>' +
+          '<p>名字会显示在首页。</p>' +
+          '<div style="margin-top:18px"><input id="edit-name-input" class="name-input" maxlength="12" value="' + esc(state.name) + '"></div>' +
+          '<div class="sheet-actions">' +
+          '<button class="btn primary block" data-act="save-name">保存</button>' +
+          '<button class="btn ghost block" data-act="close-dialog">取消</button>' +
+          '</div>' +
+          '</div>'
+        );
+        var inp = $('#edit-name-input');
+        if (inp) { inp.focus(); inp.select(); }
+        break;
+      }
+      case 'save-name': {
+        var ni2 = $('#edit-name-input');
+        saveName(ni2 ? ni2.value : state.name);
+        closeDialog();
+        go('me');
+        toast('名字已更新');
+        break;
+      }
+      case 'close-dialog': closeDialog(); break;
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    if (e.target && e.target.id === 'welcome-name') {
+      var btn = $('[data-act="welcome-start"]');
+      if (btn) btn.click();
+    } else if (e.target && e.target.id === 'edit-name-input') {
+      var btn2 = $('[data-act="save-name"]');
+      if (btn2) btn2.click();
+    }
+  });
+
+  /* ---------------- 启动 ---------------- */
+
+  function boot() {
+    renderTabbar();
+    if (!state.name) {
+      route = { screen: 'welcome' };
+      render();
+      return;
+    }
+
+    var last = state.last || {};
+    if (last.screen === 'play' && last.levelId && last.session && isPracticeUnlocked(last.levelId)) {
+      var lv = LEVEL_MAP[last.levelId];
+      if (lv && (last.session.moves || 0) < (lv.maxMoves || 1)) {
+        startLevel(last.levelId, last.session);
+        return;
+      }
+    }
+    if (last.screen === 'lesson' && last.lessonId && LESSON_MAP[last.lessonId]) {
+      route = { screen: 'lesson', lessonId: last.lessonId, step: last.step || 0 };
+      render();
+      return;
+    }
+    route = { screen: 'home' };
+    render();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
