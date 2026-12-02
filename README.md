@@ -27,6 +27,7 @@
 | 5. 严谨死活 | 死棋活棋判定不能靠简化规则 | 引擎新增 `Go.analyzeLife` 局部死活搜索，新增死活/官子关卡，对错以搜索为准 |
 | 6. 严谨应手 | 电脑会送死送吃，不像在认真下棋 | AI 候选点改用合法点，评估加入「自身不死/对方死」奖惩 |
 | 7. 复盘与形势 | 对局看不出谁领先，终局算不清 | 形势条每 5 手估算一次，终局结算展示活子/围空/死子/贴目，死子可高亮 |
+| 8. 自动化测试 | 界面流程靠手点验证，改动怕改坏 | `npm test` 一条命令：引擎/AI 单测 + 真实 `app.js` 对局流程端到端测试 |
 
 现在打开应用，看到的就是这四个阶段叠加后的形态：**学习路径（讲 + 练）** 与 **对局模式** 并存，互不干扰。
 
@@ -87,6 +88,10 @@
 ├── manifest.webmanifest   # PWA 清单
 ├── sw.js                  # Service Worker 缓存
 ├── icons/                 # 图标
+├── tests/                 # node 测试（无需依赖）
+│   ├── run.js             # 引擎 / AI / 棋盘 / 死活 单元测试
+│   ├── dom.js             # 最小 DOM 仿真，供 UI 流程测试使用
+│   └── app-flow.js        # 真实 app.js 对局流程端到端测试
 └── js/
     ├── engine.js          # 规则引擎
     ├── ai.js              # 人机对局机器人
@@ -97,7 +102,7 @@
 
 各模块职责：
 
-- **`js/engine.js`**：极简围棋规则引擎。提供 `createBoard / clone / groupAt / play / encode / decode` 等。`play(board, x, y, color, {koPoint})` 负责落子合法性（越界、占点、打劫）、提子与自杀判定，返回新棋盘与提子列表，是练习和对局共用的唯一规则来源。另有 `Go.analyzeLife(board, x, y, opts)`：对目标棋块做限定深度/节点/范围的局部 alpha-beta 搜索，返回 `{ alive, status, proof, nodes, aborted }`，用于严谨死活判定。
+- **`js/engine.js`**：极简围棋规则引擎。提供 `createBoard / clone / groupAt / play / encode / decode` 等。`play(board, x, y, color, {koPoint})` 负责落子合法性（越界、占点、打劫）、提子与自杀判定，返回新棋盘与提子列表，是练习和对局共用的唯一规则来源。另有 `Go.analyzeLife(board, x, y, opts)`：对目标棋块做限定深度/节点/范围的局部 alpha-beta 搜索，返回 `{ alive, status, proof, nodes, aborted }`，用于严谨死活判定；`Go.findDeadStones(board, opts)` 在终局按块搜索死子（带节点数与耗时上限，超时即保守返回），`Go.estimateScore(board, komi, deadSet)` 在传入死子集合时先移除死子再计分。
 - **`js/ai.js`**：启发式机器人。候选点取自 `Go.legalMoves`（排除自杀与打劫），对候选点逐个评估：吃子、救活自己只剩一口气的棋块、打吃对方、自身气数、贴子连接、边角偏好、开局星位、一层的反吃预判，以及基于 `analyzeLife` 的「自身不死 / 对方死」奖惩（避免送死送吃）；再按难度加入噪声与随机选择，入门档还会按概率漏看吃子/不救棋/看不清死活。全盘无好点时选择停一手。
 - **`js/lessons.js`**：讲解内容数据（标题、副标题、分步图文、棋盘图示），共 27 个知识点。
 - **`js/levels.js`**：关卡数据（初始棋子、目标、提示、判胜条件、白棋应手、星级标准）与 7 章的学习路径结构，共 34 关；死活/官子关的判胜以 `Go.analyzeLife` 为准。
@@ -143,7 +148,18 @@ node -e "var h=require('http'),f=require('fs'),p=require('path');h.createServer(
 
 浏览器打开 `http://localhost:8765/`（手机与电脑同 WiFi 时，可用电脑局域网 IP 访问）。
 
-### 部署到 GitHub Pages
+### 测试
+
+无需安装依赖，一条命令跑全部测试：
+
+```bash
+npm test   # = node tests/run.js && node tests/app-flow.js
+```
+
+- `tests/run.js`：引擎、AI、棋盘命中、死活与终局死子判定的单元测试。
+- `tests/app-flow.js`：用 `tests/dom.js` 的最小 DOM 仿真加载真实 `js/app.js`，派发点击驱动对局流程（开局、落子、电脑应手、停一手数子、悔棋、认输、重开），断言以 `localStorage` 存档与渲染结果为准，不改动生产代码。
+
+
 
 仓库 `Settings → Pages → Source` 选 **Deploy from a branch**，分支 `main`、目录 `/ (root)` 保存即可。
 
@@ -156,7 +172,7 @@ node -e "var h=require('http'),f=require('fs'),p=require('path');h.createServer(
 
 - **进度只在本机**：数据存在浏览器 `localStorage`，换手机、清除浏览器数据或用无痕模式都会丢失，没有账号与云同步。
 - **机器人水平有限**：启发式评估，只会算一步，不懂定式与全局大势；虽已加入「自身不死/对方死」的局部死活判断来避免送死送吃，但「挑战」档也远达不到真实棋力段位，仅供入门对抗。
-- **点目与死子判定为简化实现**：按中国规则做「子 + 围空」估算，贴目按棋盘大小取固定值；终局死子用局部死活搜索估算并半透明高亮，并非全棋盘严格判定，终局前仍建议自行把死子提净。
+- **点目与死子判定为简化实现**：按中国规则做「子 + 围空」估算，贴目按棋盘大小取固定值；终局死子用带节点数/耗时上限的局部死活搜索（`findDeadStones`）估算并半透明高亮，极端复杂局面可能保守处理，终局前仍建议自行把死子提净。
 - **大棋盘点按精度**：19 路在手机宽度下交叉点较密，落子按「最近的交叉点」判定，必要时可放大页面再点。
 - **练习关卡固定为 9 路**：对局模式才支持 5/7/13/19 路。
 - **无后端**：没有排行榜、对局分享、AI 复盘等需要服务端的能力。

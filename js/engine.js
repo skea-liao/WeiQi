@@ -232,8 +232,9 @@
    *   - opts.toMove：下一手轮到谁（默认 attacker）；
    *   - opts.depth：搜索层数上限（默认 12）；
    *   - opts.maxNodes：节点上限（默认 2200），保证浏览器实时；
-   *   - opts.radius：搜索区域相对棋块的外扩半径（默认 2）；
+   *   - opts.radius：搜索区域相对棋块的外扩半径（默认 1）；
    *   - opts.koPoint：当前打劫禁着点（一般不用手动传）。
+   *   - opts.deadline：耗时上限（Date.now() 时刻），搜索内部定期检查，超时即中止。
    *
    * 返回 { alive, status, proof, nodes, aborted }：
    *   status: 'alive' | 'dead' | 'seki' | 'unsettled'
@@ -255,6 +256,7 @@
     var maxDepth = opts.depth || 12;
     var maxNodes = opts.maxNodes || 2200;
     var radius = opts.radius == null ? 1 : opts.radius;
+    var deadline = opts.deadline || 0;
     var nodes = 0;
     var aborted = false;
 
@@ -444,7 +446,10 @@
 
     function search(b, turn, depth, alpha, beta, koPoint) {
       nodes++;
-      if (nodes > maxNodes) { aborted = true; return { score: 0, line: [] }; }
+      if (nodes > maxNodes || (deadline && (nodes & 63) === 0 && Date.now() > deadline)) {
+        aborted = true;
+        return { score: 0, line: [] };
+      }
       var term = terminal(b);
       if (term != null) return { score: term, line: [] };
       if (depth <= 0) return { score: fallback(b), line: [] };
@@ -494,18 +499,93 @@
     };
   }
 
-  /* ---------------- 终局数子（中国规则：子 + 空，含死子判定） ---------------- */
+  /* ---------------- 终局死子判定与数子（中国规则：子 + 空） ---------------- */
 
   /**
-   * 终局数子。先移除明显死子，再数子与空。
+   * 终局死子判定：对气较少、未直接判死的棋块做局部死活搜索（默认轮到对方先走），
+   * 判定为死的整块标出来。与 analyzeLife 同一口径，避免「静态判定漏掉直三/方四等死形」。
+   *
+   * @param {Array<Array<number>>} board
+   * @param {Object} [opts]
+   * @param {number} [opts.maxLibs=5]  只检查气 <= maxLibs 的块（大气块不可能是死子）
+   * @param {number} [opts.depth=8]    每块搜索深度上限
+   * @param {number} [opts.maxNodes=120] 每块节点上限
+   * @param {number} [opts.budget=1200] 本次调用累计节点上限
+   * @param {number} [opts.timeBudget=250] 本次调用累计耗时上限（毫秒），避免卡住界面
+   * @param {number} [opts.groupTime=30]   单块搜索的时间片（毫秒），防止一块吃光预算
+   * @returns {Object} 死子映射 { "x,y": true }
+   */
+  function findDeadStones(board, opts) {
+    opts = opts || {};
+    var maxLibs = opts.maxLibs == null ? 5 : opts.maxLibs;
+    var maxNodes = opts.maxNodes || 120;
+    var depth = opts.depth || 8;
+    var budget = opts.budget || 1200;
+    var timeBudget = opts.timeBudget == null ? 250 : opts.timeBudget;
+    var groupTime = opts.groupTime || 30;
+    var start = Date.now();
+    var endAt = start + timeBudget;
+    var dead = {};
+
+    var groups = collectGroups(board);
+    var cands = [];
+    for (var i = 0; i < groups.length; i++) {
+      var g = groups[i];
+      if (!g.color || !g.stones.length) continue;
+      /* 只剩一口气：不用搜索即可确定是死子 */
+      if (g.liberties.length <= 1) {
+        for (var d0 = 0; d0 < g.stones.length; d0++) dead[g.stones[d0].join(',')] = true;
+        continue;
+      }
+      if (g.liberties.length > maxLibs) continue;
+      cands.push(g);
+    }
+    /* 气少的更可能是死子，优先判定，预算花在刀刃上 */
+    cands.sort(function (a, b) { return a.liberties.length - b.liberties.length; });
+
+    var used = 0;
+    for (var j = 0; j < cands.length; j++) {
+      var now = Date.now();
+      if (used >= budget || now >= endAt) break;
+      var cg = cands[j];
+      var opp = cg.color === BLACK ? WHITE : BLACK;
+      var r = analyzeLife(board, cg.stones[0][0], cg.stones[0][1], {
+        attacker: opp, toMove: opp, depth: depth, maxNodes: maxNodes,
+        deadline: Math.min(endAt, now + groupTime)
+      });
+      if (r) used += r.nodes || 0;
+      if (r && r.status === 'dead') {
+        for (var s = 0; s < cg.stones.length; s++) {
+          dead[cg.stones[s].join(',')] = true;
+        }
+      }
+    }
+    return dead;
+  }
+
+  /**
+   * 终局数子。先移除死子，再数子与空。
+   * @param {Object} [deadSet] 由 findDeadStones 得到的死子映射；不传则退回内置启发式。
    * @returns {{black:number, white:number, komi:number, territory:{b,w}, dead:{b,w}, neutral:number}}
    */
-  function estimateScore(board, komi) {
+  function estimateScore(board, komi, deadSet) {
     var n = board.length;
     var work = clone(board);
     var deadB = 0, deadW = 0;
 
-    /* 反复移除「无两只眼且气 <= 1」的块，直到稳定 */
+    /* 先移除调用方精确判定的死子（终局由 findDeadStones 给出） */
+    if (deadSet) {
+      var keys = Object.keys(deadSet);
+      for (var di = 0; di < keys.length; di++) {
+        var dp = keys[di].split(',');
+        var dx = Number(dp[0]), dy = Number(dp[1]);
+        if (!inBounds(work, dx, dy)) continue;
+        if (work[dy][dx] === BLACK) { work[dy][dx] = EMPTY; deadB++; }
+        else if (work[dy][dx] === WHITE) { work[dy][dx] = EMPTY; deadW++; }
+      }
+    }
+
+    /* 启发式兜底：反复移除「无两只眼且气 <= 1」的块，直到稳定 */
     var changed = true;
     while (changed) {
       changed = false;
@@ -626,6 +706,7 @@
     countEyes: countEyes,
     groupStatus: groupStatus,
     analyzeLife: analyzeLife,
+    findDeadStones: findDeadStones,
     estimateScore: estimateScore,
     legalMoves: legalMoves,
     encode: encode,

@@ -19,6 +19,9 @@
     return y >= 0 && y < board.length && x >= 0 && x < board.length;
   }
 
+  /* 完整评估（含死活搜索）的候选数量下限：候选多时也不只看 topK，避免漏掉大局观的一手 */
+  var DEEP_MIN = 12;
+
   /* 星位 */
   function hoshi(n) {
     var pts = [];
@@ -193,8 +196,9 @@
     score += threats * 22;
 
     /* 死活奖惩：自己的棋不死，对方的棋要死（由 analyzeLife 判定，避免送死送吃）
-       只在「有嫌疑」时才算：自己气紧、或对方被打吃/只剩两口气，保证实时性 */
-    if (opts.lifeW) {
+       只在「有嫌疑」时才算：自己气紧、或对方被打吃/只剩两口气，保证实时性
+       light 模式跳过：先给全部候选做轻量排序，只对靠前的候选做完整评估 */
+    if (opts.lifeW && !opts.light) {
       var lifeScore = 0;
       var oppFirst = color === BLACK ? WHITE : BLACK;
       var selfFirst = color;
@@ -241,7 +245,7 @@
     }
 
     /* 往自己的空里填子没有收益，往对方空里填也没有，只是送棋 */
-    if (!res.captured.length && saved === 0) {
+    if (!opts.light && !res.captured.length && saved === 0) {
       var owner = regionOwner(board, x, y);
       if (owner.color === color) score -= 70;
       else if (owner.color === opp) score -= 45;
@@ -260,7 +264,7 @@
         if (seen[key]) continue;
         seen[key] = true;
         var lib = ag.liberties[0];
-        var kill = Go.play(res.board, lib[0], lib[1], opp, {});
+        var kill = Go.play(res.board, lib[0], lib[1], opp, { koPoint: res.ko || null });
         if (kill.ok && kill.captured.length) danger += kill.captured.length;
       }
       score -= danger * 120;
@@ -292,12 +296,28 @@
       hoshi: hoshi(board.length)
     };
 
-    var scored = [];
+    /* 两段式：候选点可能多达 260+（19 路），若每个都做死活搜索单步会到秒级。
+       先用轻量评估（跳过死活搜索与地域归属）给全部候选排序，
+       再只对靠前的少数候选做完整评估，兼顾棋力与实时性。 */
+    var lightOpts = {};
+    for (var k in evalOpts) lightOpts[k] = evalOpts[k];
+    lightOpts.light = true;
+
+    var ranked = [];
     for (var i = 0; i < cands.length; i++) {
-      var r = evaluate(board, cands[i], color, evalOpts);
-      if (!r) continue;
-      r.score += (Math.random() * 2 - 1) * cfg.noise;
-      scored.push(r);
+      var rl = evaluate(board, cands[i], color, lightOpts);
+      if (rl) ranked.push(rl);
+    }
+    if (!ranked.length) return null;
+    ranked.sort(function (a, b) { return b.score - a.score; });
+
+    var deepCount = Math.min(ranked.length, Math.max(cfg.topK, DEEP_MIN));
+    var scored = [];
+    for (var j = 0; j < deepCount; j++) {
+      var rd = evaluate(board, ranked[j], color, evalOpts);
+      if (!rd) continue;
+      rd.score += (Math.random() * 2 - 1) * cfg.noise;
+      scored.push(rd);
     }
     if (!scored.length) return null;
     scored.sort(function (a, b) { return b.score - a.score; });
@@ -317,48 +337,9 @@
     return { x: pick.x, y: pick.y };
   }
 
-  /* 中国规则点目：子 + 围空 */
-  function score(board) {
-    var n = board.length;
-    var res = { black: 0, white: 0, territory: { b: 0, w: 0 }, neutral: 0 };
-    var seen = [];
-    for (var y = 0; y < n; y++) {
-      seen.push([]);
-      for (var x = 0; x < n; x++) seen[y].push(false);
-    }
-    for (var yy = 0; yy < n; yy++) {
-      for (var xx = 0; xx < n; xx++) {
-        var v = board[yy][xx];
-        if (v === BLACK) { res.black++; continue; }
-        if (v === WHITE) { res.white++; continue; }
-        if (seen[yy][xx]) continue;
-
-        var stack = [[xx, yy]], count = 0, touchB = false, touchW = false;
-        seen[yy][xx] = true;
-        while (stack.length) {
-          var cur = stack.pop();
-          count++;
-          for (var d = 0; d < DIRS.length; d++) {
-            var nx = cur[0] + DIRS[d][0], ny = cur[1] + DIRS[d][1];
-            if (!inBounds(board, nx, ny) || seen[ny][nx]) continue;
-            var nv = board[ny][nx];
-            if (nv === EMPTY) { seen[ny][nx] = true; stack.push([nx, ny]); }
-            else if (nv === BLACK) touchB = true;
-            else touchW = true;
-          }
-        }
-        if (touchB && !touchW) res.territory.b += count;
-        else if (touchW && !touchB) res.territory.w += count;
-        else res.neutral += count;
-      }
-    }
-    return res;
-  }
-
   global.GoAI = {
     chooseMove: chooseMove,
-    score: score,
-    estimate: function (board, komi) { return Go.estimateScore(board, komi); },
+    estimate: function (board, komi, deadSet) { return Go.estimateScore(board, komi, deadSet); },
     legalMoves: function (board, color, koPoint) { return Go.legalMoves(board, color, koPoint); },
     groupStatus: function (board, x, y) { return Go.groupStatus(board, x, y); },
     hoshi: hoshi

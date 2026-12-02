@@ -677,7 +677,7 @@
     var level = LEVEL_MAP[id];
     if (!level) return;
     if (level.type === 'quiz') {
-      playSession = { levelId: id, kind: 'quiz', wrong: 0, done: false };
+      playSession = { levelId: id, kind: 'quiz', wrong: 0, done: false, result: null };
     } else {
       var size = level.size || 9;
       var board, moves = 0, capturedTotal = 0, lastMove = null, koPoint = null;
@@ -694,7 +694,7 @@
       }
       playSession = {
         levelId: id, kind: 'play', board: board, moves: moves,
-        capturedTotal: capturedTotal, lastMove: lastMove, koPoint: koPoint, done: false
+        capturedTotal: capturedTotal, lastMove: lastMove, koPoint: koPoint, done: false, result: null
       };
       markLast({
         screen: 'play', levelId: id,
@@ -785,12 +785,23 @@
     if (statusSpan) statusSpan.innerHTML = playStatusText(level, playSession);
   }
 
+  /* analyzeLife 结果按棋盘缓存：同一手的「关卡判定」与「状态文案」只搜一次 */
+  var lifeMemo = { key: null, res: null };
+  function analyzeLifeMemo(board, anchor) {
+    var key = Go.encode(board) + '|' + anchor[0] + ',' + anchor[1];
+    if (lifeMemo.key === key) return lifeMemo.res;
+    var res = Go.analyzeLife(board, anchor[0], anchor[1], { toMove: WHITE });
+    lifeMemo.key = key;
+    lifeMemo.res = res;
+    return res;
+  }
+
   function playStatusText(level, s) {
     var txt = '轮到你落子 · 第 <b>' + s.moves + '</b> / ' + level.maxMoves + ' 手' +
       (s.capturedTotal > 0 ? ' · 已提 <b>' + s.capturedTotal + '</b> 子' : '');
     /* 死活关卡：用局部搜索实时展示目标棋块状态（静态 groupStatus 仅作预判） */
     if (level.life && level.anchor) {
-      var res = Go.analyzeLife(s.board, level.anchor[0], level.anchor[1], { toMove: WHITE });
+      var res = analyzeLifeMemo(s.board, level.anchor);
       var label = res.status === 'alive' ? '活'
         : res.status === 'dead' ? '死'
         : res.status === 'seki' ? '双活' : '未定型';
@@ -958,9 +969,10 @@
   /* ---------------- 过关 / 失败 ---------------- */
 
   function winLevel(level) {
-    if (!playSession || playSession.done && playSession.awarded) return;
+    /* result 记录终局结果，防止同一关重复颁奖（过关/失败/超时只认第一次） */
+    if (!playSession || playSession.result) return;
+    playSession.result = 'win';
     playSession.done = true;
-    playSession.awarded = true;
 
     var moves = playSession.moves || 0;
     var stars;
@@ -1015,7 +1027,8 @@
   }
 
   function failLevel(level) {
-    if (!playSession || playSession.done) return;
+    if (!playSession || playSession.result) return;
+    playSession.result = 'fail';
     playSession.done = true;
     vibrate(80);
     showDialog(
@@ -1186,12 +1199,13 @@
     cancelAI();
     game.over = true;
     var komi = komiFor(game.size);
-    var sc = GoAI.estimate(game.board, komi);
+    /* 终局：先精确判死子，再用同一份死子集合数子 */
+    game.deadSet = computeDeadSet(game.board);
+    var sc = GoAI.estimate(game.board, komi, game.deadSet);
     var black = sc.black;
     var white = sc.white;
     var outcome = black > white ? 'win' : (white > black ? 'loss' : 'draw');
-    /* 终局：算死子高亮 + 精确刷新一次形势条，再结算 */
-    game.deadSet = computeDeadSet(game.board);
+    /* 用同一份死子集合精确刷新一次形势条，再结算 */
     updateScoreBar(true);
     game.result = {
       reason: 'score',
@@ -1241,14 +1255,16 @@
     if (!game || game.over) return;
     cancelAI();
     var n = game.moves.length;
+    if (n === 0) { toast('还没有可以悔的棋'); return; }
+    /* 悔到本方上一手之前（玩家总是执黑先行） */
     var target = (n % 2 === 1) ? n - 1 : n - 2;
     if (target < 0) target = 0;
-    if (target === n) { toast('还没有可以悔的棋'); return; }
     game.moves = game.moves.slice(0, target);
     rebuildGame(game);
     game.thinking = false;
     game.passStreak = 0;
     game.over = false;
+    lastScoreMoves = null;   /* 手数变了，形势条重新起算 */
     persistGame();
     renderGameBoard();
     toast('已悔棋，重新落子吧');
@@ -1266,18 +1282,12 @@
     });
   }
 
-  /* 终局死子估算：遍历棋块，groupStatus 判 dead 的块整体标为死子（半透明显示）。
-     仅用于展示，方案允许「估算」边界；不影响胜负判定（胜负以 estimateScore 为准）。 */
+  /* 终局死子判定：与关卡死活判定同一口径（analyzeLife 局部搜索），
+     避免静态 groupStatus 漏掉直三 / 方四这类「不点也死」的形状。
+     结果同时用于数子与棋盘上的半透明高亮。 */
   function computeDeadSet(board) {
-    var dead = {};
-    var groups = Go.collectGroups(board);
-    for (var i = 0; i < groups.length; i++) {
-      var g = groups[i];
-      if (!g.color || !g.stones.length) continue;
-      if (Go.groupStatus(board, g.stones[0][0], g.stones[0][1]) !== 'dead') continue;
-      for (var j = 0; j < g.stones.length; j++) dead[g.stones[j].join(',')] = true;
-    }
-    return dead;
+    /* 默认带节点与耗时上限：终局一次性调用可接受，但不能卡住界面 */
+    return Go.findDeadStones(board);
   }
 
   /* 形势条：每 5 手用 estimateScore(board, 0) 更新一次；force 用于终局精确刷新 */
@@ -1289,7 +1299,7 @@
     if (!label || !barB || !barW || !game) return;
     if (lastScoreMoves !== null && Math.abs(game.moves.length - lastScoreMoves) < 5 && !force) return;
     lastScoreMoves = game.moves.length;
-    var sc = Go.estimateScore(game.board, 0);
+    var sc = Go.estimateScore(game.board, 0, game.deadSet);
     var b = sc.black, w = sc.white;
     var total = Math.max(1, b + w);
     barB.style.width = (b / total * 100).toFixed(1) + '%';

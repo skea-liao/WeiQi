@@ -1,0 +1,228 @@
+/* 对局流程回归：node tests/app-flow.js
+ * 用最小 DOM 仿真加载真实 app.js，派发点击驱动对局流程，断言 localStorage 与渲染结果。 */
+'use strict';
+
+global.window = global; // lessons.js 直接引用 window
+
+require('../js/store.js');
+require('../js/engine.js');
+require('../js/ai.js');
+require('../js/board.js');
+require('../js/lessons.js');
+require('../js/levels.js');
+
+var dom = require('./dom.js');
+var assert = require('assert');
+var Go = global.Go;
+
+var STATE_KEY = 'weiqi-first-step:v1';
+var GAME_KEY = 'weiqi-game:v1';
+
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+var doc = null;
+var ls = null;
+var passed = 0, failed = 0;
+
+async function t(name, fn) {
+  try { await fn(); passed++; console.log('  ok  ' + name); }
+  catch (e) { failed++; console.log('  FAIL ' + name + ' :: ' + e.message); }
+}
+
+function boot(seed) {
+  ls = dom.createLocalStorage();
+  doc = dom.createDocument();
+  var def = function (k, v) {
+    Object.defineProperty(global, k, { value: v, configurable: true, writable: true });
+  };
+  def('window', global);
+  def('document', doc);
+  def('navigator', { vibrate: function () {} });
+  def('localStorage', ls);
+  def('scrollTo', function () {});
+  Object.keys(seed || {}).forEach(function (k) { ls.setItem(k, JSON.stringify(seed[k])); });
+  delete require.cache[require.resolve('../js/app.js')];
+  require('../js/app.js');
+}
+
+function $(sel) { return doc.querySelector(sel); }
+
+function clickAct(act) {
+  var el = doc.querySelector('[data-act="' + act + '"]');
+  if (!el) throw new Error('找不到按钮 data-act=' + act);
+  el.click();
+  return el;
+}
+
+function boardEl() {
+  var b = doc.querySelector('#game-board-wrap .board[data-play]');
+  if (!b) throw new Error('找不到对局棋盘');
+  return b;
+}
+
+/* 把交叉点 (x,y) 换算成点击坐标（rect 默认 560x560，交叉点在格中心） */
+function tap(b, x, y, size) {
+  var rect = b.getBoundingClientRect();
+  var cx = (x + 0.5) * rect.width / size;
+  var cy = (y + 0.5) * rect.height / size;
+  doc.__emit('click', { target: b, clientX: cx, clientY: cy });
+}
+
+function readState() { return JSON.parse(ls.getItem(STATE_KEY)); }
+function readGameStore() { return JSON.parse(ls.getItem(GAME_KEY)); }
+
+/* 构造「轮到白棋但白棋无合法点」的 5 路残局：
+   黑占满除 (1,1)、(1,3) 外的所有点；两个空点互不相连，白下进去都是自杀。 */
+function deadEndMoves() {
+  var pts = [];
+  for (var y = 0; y < 5; y++) {
+    for (var x = 0; x < 5; x++) {
+      if ((x === 1 && y === 1) || (x === 1 && y === 3)) continue;
+      pts.push([x, y]);
+    }
+  }
+  var moves = [];
+  for (var i = 0; i < pts.length; i++) {
+    moves.push(pts[i]);
+    if (i < pts.length - 1) moves.push(null);
+  }
+  return moves;
+}
+
+async function main() {
+  /* ---------- 场景一：残局恢复 → 电脑停一手 → 玩家停一手 → 数子终局 ---------- */
+  boot({
+    [STATE_KEY]: {
+      v: 2, name: '测试棋手', createdAt: Date.now(),
+      lessons: {}, levels: {}, stats: { moves: 0, captures: 0 },
+      last: { screen: 'home' }
+    },
+    [GAME_KEY]: {
+      v: 1, settings: { size: 5, difficulty: 'easy' }, records: [],
+      current: { size: 5, difficulty: 'easy', moves: deadEndMoves() }
+    }
+  });
+
+  await t('启动：有名字时直接进入首页，底部标签栏可见', function () {
+    assert.ok($('.chapter-row'), '首页应渲染章节列表');
+    assert.strictEqual($('#welcome-name'), null, '老用户不应再看到欢迎页');
+    assert.strictEqual(doc.querySelectorAll('#tabbar button').length, 4);
+    assert.strictEqual($('#tabbar').hidden, false);
+  });
+
+  clickAct('tab-game');
+  await t('进入对局页：渲染出棋盘与对局信息', function () {
+    assert.ok(boardEl(), '应对局页应有棋盘');
+    assert.ok($('#game-status-text'), '应有状态文案');
+    assert.ok($('.game-players .gp'), '应有双方信息');
+  });
+
+  await sleep(1500);
+  await t('电脑无合法点时会自动停一手', function () {
+    var gs = readGameStore();
+    assert.ok(gs.current, '进行中应对局已存档');
+    assert.strictEqual(gs.current.moves.length, 46, '原 45 手 + 电脑停一手');
+    assert.strictEqual(JSON.parse(ls.getItem(GAME_KEY)).current.moves[45], null);
+    assert.ok($('#toast').textContent.indexOf('停了一手') >= 0);
+  });
+
+  clickAct('game-pass');
+  await t('双方停一手后按数子终局，并写入对局记录', function () {
+    var gs = readGameStore();
+    assert.strictEqual(gs.current, null, '终局后不再保留当前对局');
+    assert.strictEqual(gs.records.length, 1);
+    var rec = gs.records[0];
+    assert.strictEqual(rec.reason, 'score');
+    assert.ok(['win', 'loss', 'draw'].indexOf(rec.result) >= 0, '应有胜负结果');
+    assert.strictEqual(rec.size, 5);
+    assert.strictEqual(rec.moves, 47);
+    assert.ok($('[data-act="game-again"]'), '终局弹窗应提供再来一局');
+  });
+
+  clickAct('game-lobby');
+  await t('终局后可回到对局大厅', function () {
+    assert.ok($('[data-act="game-start"]'), '大厅应有开始按钮');
+    assert.ok($('[data-act="game-pick-size"]'), '大厅应有棋盘大小选择');
+  });
+
+  /* ---------- 场景二：新对局 → 落子 → 电脑应手 → 返回续玩 → 悔棋 ---------- */
+  clickAct('game-start');
+  await t('重新开局：写入空的当前对局存档', function () {
+    var gs = readGameStore();
+    assert.deepStrictEqual(gs.current.moves, []);
+    assert.strictEqual(gs.settings.size, 5);
+  });
+
+  tap(boardEl(), 2, 2, 5);
+  await t('点击交叉点落子：存档一手且轮到电脑', function () {
+    var gs = readGameStore();
+    assert.deepStrictEqual(gs.current.moves, [[2, 2]]);
+    assert.ok($('#game-status-text').innerHTML.indexOf('电脑正在想') >= 0,
+      '电脑思考中状态应为「电脑正在想…」，实际 ' + $('#game-status-text').innerHTML);
+  });
+
+  await sleep(1500);
+  await t('电脑应手后轮次回到玩家', function () {
+    var gs = readGameStore();
+    assert.strictEqual(gs.current.moves.length, 2, '应轮到玩家（共 2 手）');
+    var w = gs.current.moves[1];
+    assert.ok(w && w[0] >= 0 && w[0] < 5 && w[1] >= 0 && w[1] < 5, '电脑着手应在棋盘内');
+    assert.ok($('#game-status-text').innerHTML.indexOf('轮到你落子') >= 0);
+  });
+
+  clickAct('game-back');
+  await t('返回大厅：保存当前对局并提供继续入口', function () {
+    var gs = readGameStore();
+    assert.strictEqual(gs.current.moves.length, 2, '离开时应保存进度');
+    assert.ok($('[data-act="game-resume"]'), '大厅应出现继续上一局');
+  });
+
+  clickAct('game-resume');
+  await t('继续上一局：恢复棋盘与手数', function () {
+    assert.ok(boardEl(), '恢复后应有棋盘');
+    var blacks = doc.querySelectorAll('#game-board-holder .stone.b').length;
+    var whites = doc.querySelectorAll('#game-board-holder .stone.w').length;
+    assert.ok(blacks >= 1 && whites >= 1, '应同时有黑白棋子，实际 黑' + blacks + ' 白' + whites);
+  });
+
+  clickAct('game-undo');
+  await t('悔棋：撤掉双方这一轮，手数归零', function () {
+    var gs = readGameStore();
+    assert.deepStrictEqual(gs.current.moves, [], '悔棋后应无着手');
+    assert.ok($('#toast').textContent.indexOf('已悔棋') >= 0);
+  });
+
+  /* ---------- 场景三：认输结算 ---------- */
+  clickAct('game-resign');
+  await t('认输前弹出确认框', function () {
+    assert.ok($('[data-act="game-resign-yes"]'), '应有确认认输按钮');
+    assert.ok($('[data-act="close-dialog"]'), '应有取消按钮');
+  });
+
+  clickAct('game-resign-yes');
+  await t('确认认输：记为负局并清理当前对局', function () {
+    var gs = readGameStore();
+    assert.strictEqual(gs.current, null);
+    assert.strictEqual(gs.records.length, 2);
+    var rec = gs.records[0];
+    assert.strictEqual(rec.reason, 'resign');
+    assert.strictEqual(rec.result, 'loss');
+    assert.strictEqual(rec.difficulty, 'easy');
+  });
+
+  clickAct('game-again');
+  await t('再来一局：用同一设置重开', function () {
+    var gs = readGameStore();
+    assert.deepStrictEqual(gs.current.moves, []);
+    assert.strictEqual(gs.current.size, 5);
+    assert.strictEqual(gs.current.difficulty, 'easy');
+  });
+
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch(function (e) {
+  console.error('测试运行异常：', e && e.stack || e);
+  process.exit(1);
+});

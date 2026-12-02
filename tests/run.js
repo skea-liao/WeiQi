@@ -213,5 +213,31 @@ t('官子：黑 (3,2) 封角增益 >= 5 目', function () {
   assert.ok(after - base >= 5, '增益应 >= 5 目，实际 ' + (after - base));
 });
 
+console.log('engine · 终局死子判定');
+t('findDeadStones：直三黑块白先判死并整块标出', function () {
+  var black = [[2, 1], [3, 1], [4, 1], [2, 2], [4, 2], [2, 3], [4, 3], [2, 4], [4, 4], [2, 5], [3, 5], [4, 5]];
+  var white = [];
+  for (var y = 0; y <= 6; y++) white.push([1, y], [5, y]);
+  for (var x = 1; x <= 5; x++) white.push([x, 0], [x, 6]);
+  var b = board(9, black, white);
+  var dead = Go.findDeadStones(b, { maxLibs: 5 });
+  assert.strictEqual(dead['3,1'], true, '直三黑块应判死');
+  assert.strictEqual(Object.keys(dead).length, 12, '整块 12 子都应标记');
+});
+
+t('estimateScore：传入 deadSet 优先移除死子', function () {
+  /* 静态 groupStatus 判不出这块死棋（气有 3 口），但 analyzeLife 能 */
+  var black = [[2, 1], [3, 1], [4, 1], [2, 2], [4, 2], [2, 3], [4, 3], [2, 4], [4, 4], [2, 5], [3, 5], [4, 5]];
+  var white = [];
+  for (var y = 0; y <= 6; y++) white.push([1, y], [5, y]);
+  for (var x = 1; x <= 5; x++) white.push([x, 0], [x, 6]);
+  var b = board(9, black, white);
+  var before = Go.estimateScore(b, 0);
+  var dead = Go.findDeadStones(b, { maxLibs: 5 });
+  var after = Go.estimateScore(b, 0, dead);
+  assert.ok(after.dead.b > 0, '应移除黑死子');
+  assert.ok(after.black < before.black, '死子不应计入黑方活子与地');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
