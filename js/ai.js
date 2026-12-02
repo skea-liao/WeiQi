@@ -276,6 +276,9 @@
   global.GoAI = {
     chooseMove: chooseMove,
     score: score,
+    estimate: function (board, komi) { return Go.estimateScore(board, komi); },
+    legalMoves: function (board, color, koPoint) { return Go.legalMoves(board, color, koPoint); },
+    groupStatus: function (board, x, y) { return Go.groupStatus(board, x, y); },
     hoshi: hoshi
   };
-})(window);
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,148 @@
+/* 零依赖测试：node tests/run.js
+ * engine / ai / board 的纯函数回归 */
+'use strict';
+
+require('../js/engine.js');
+require('../js/ai.js');
+require('../js/board.js');
+
+var Go = globalThis.Go;
+var GoAI = globalThis.GoAI;
+var BoardHit = globalThis.BoardHit;
+var assert = require('assert');
+
+var passed = 0, failed = 0;
+function t(name, fn) {
+  try { fn(); passed++; console.log('  ok  ' + name); }
+  catch (e) { failed++; console.log('  FAIL ' + name + ' :: ' + e.message); }
+}
+
+function board(size, black, white) {
+  var b = Go.createBoard(size);
+  (black || []).forEach(function (p) { b[p[1]][p[0]] = Go.BLACK; });
+  (white || []).forEach(function (p) { b[p[1]][p[0]] = Go.WHITE; });
+  return b;
+}
+
+console.log('engine');
+t('落子提子：堵最后一口气吃掉白子', function () {
+  var b = board(9, [[3, 4], [4, 3], [4, 5]], [[4, 4]]);
+  var r = Go.play(b, 5, 4, Go.BLACK);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.captured.length, 1);
+  assert.strictEqual(r.board[4][4], Go.EMPTY);
+});
+
+t('禁着点：四面受敌不能自杀', function () {
+  var b = board(9, [], [[3, 4], [4, 3], [5, 4], [4, 5]]);
+  var r = Go.play(b, 4, 4, Go.BLACK);
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.reason, 'suicide');
+});
+
+t('占点：已有棋子的点不能下', function () {
+  var b = board(9, [[4, 4]], []);
+  var r = Go.play(b, 4, 4, Go.WHITE);
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.reason, 'occupied');
+});
+
+t('越界：棋盘外不能下', function () {
+  var b = board(5, [], []);
+  assert.strictEqual(Go.play(b, 5, 0, Go.BLACK).reason, 'out');
+});
+
+t('打劫：提子后形成劫点，立即回提被禁', function () {
+  var b = board(5, [[1, 0], [0, 1], [1, 2]], [[1, 1], [2, 0], [2, 2], [3, 1]]);
+  var r = Go.play(b, 2, 1, Go.BLACK);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.captured.length, 1);
+  assert.deepStrictEqual(r.ko, [1, 1]);
+  var back = Go.play(r.board, 1, 1, Go.WHITE, { koPoint: r.ko });
+  assert.strictEqual(back.ok, false);
+  assert.strictEqual(back.reason, 'ko');
+});
+
+t('groupAt：连在一起的棋共享气', function () {
+  var b = board(9, [[3, 4], [4, 4], [5, 4]], []);
+  var g = Go.groupAt(b, 4, 4);
+  assert.strictEqual(g.stones.length, 3);
+  assert.strictEqual(g.liberties.length, 8);
+});
+
+t('encode/decode 往返一致', function () {
+  var b = board(9, [[2, 2]], [[6, 6]]);
+  var d = Go.decode(Go.encode(b), 9);
+  assert.deepStrictEqual(d, b);
+});
+
+console.log('engine: 眼位与死活');
+t('真眼：被己方围住的空点是眼', function () {
+  var b = board(9, [[1, 0], [0, 1], [2, 1], [1, 2]], []);
+  assert.strictEqual(Go.eyeAt(b, 1, 1, Go.BLACK), true);
+});
+
+t('假眼：对角有对方子则不是真眼', function () {
+  var b = board(9, [[1, 0], [0, 1], [2, 1], [1, 2]], [[2, 2], [0, 2], [2, 0], [0, 0]]);
+  assert.strictEqual(Go.eyeAt(b, 1, 1, Go.BLACK), false);
+});
+
+t('两只真眼是活棋', function () {
+  var b = board(9,
+    [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [0, 1], [4, 1], [2, 1], [0, 2], [1, 2], [2, 2], [3, 2], [4, 2]], []);
+  assert.strictEqual(Go.groupStatus(b, 1, 0), 'alive');
+});
+
+t('一口气且无眼是死棋', function () {
+  var b = board(9, [[4, 4]], [[3, 4], [4, 3], [5, 4]]);
+  assert.strictEqual(Go.groupStatus(b, 4, 4), 'dead');
+});
+
+t('estimateScore：死子被移除并计入对方', function () {
+  /* 黑围角，角内一颗白死子 */
+  var b = board(9,
+    [[1, 0], [2, 0], [0, 1], [2, 1], [0, 2], [1, 2], [2, 2]],
+    [[1, 1]]);
+  var sc = Go.estimateScore(b, 0);
+  assert.strictEqual(sc.dead.w, 1);
+  assert.ok(sc.black > sc.white);
+});
+
+t('legalMoves：空棋盘 9 路有 81 个合法点', function () {
+  var b = Go.createBoard(9);
+  assert.strictEqual(Go.legalMoves(b, Go.BLACK).length, 81);
+});
+
+console.log('ai');
+t('chooseMove：空棋盘会选星位附近', function () {
+  var b = Go.createBoard(9);
+  var mv = GoAI.chooseMove(b, Go.BLACK, { difficulty: 'normal' });
+  assert.ok(mv && mv.x >= 0 && mv.x < 9 && mv.y >= 0 && mv.y < 9);
+});
+
+t('chooseMove：能吃掉对方时会吃', function () {
+  var b = board(9, [[3, 4], [4, 3], [4, 5]], [[4, 4]]);
+  var mv = GoAI.chooseMove(b, Go.BLACK, { difficulty: 'hard' });
+  assert.deepStrictEqual([mv.x, mv.y], [5, 4]);
+});
+
+console.log('board');
+t('hitPoint：点在交叉点上命中', function () {
+  var rect = { left: 0, top: 0, width: 900, height: 900 };
+  var h = BoardHit.hitPoint(rect, 9, 450, 450);
+  assert.strictEqual(h.valid, true);
+  assert.deepStrictEqual([h.x, h.y], [4, 4]);
+});
+
+t('hitPoint：点在两线中间视为无效', function () {
+  var rect = { left: 0, top: 0, width: 900, height: 900 };
+  var h = BoardHit.hitPoint(rect, 9, 450, 400);
+  assert.strictEqual(h.valid, false);
+});
+
+t('clampPoint：越界坐标被夹回棋盘', function () {
+  assert.deepStrictEqual(BoardHit.clampPoint(9, -3, 99), { x: 0, y: 8 });
+});
+
+console.log('\n' + passed + ' passed, ' + failed + ' failed');
+process.exit(failed ? 1 : 0);

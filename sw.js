@@ -1,11 +1,13 @@
-const CACHE_NAME = 'weiqi-first-step-v8';
+const CACHE_NAME = 'weiqi-first-step-v9';
 const ASSETS = [
   './',
   'index.html',
   'styles.css',
   'manifest.webmanifest',
+  'js/store.js',
   'js/engine.js',
   'js/ai.js',
+  'js/board.js',
   'js/lessons.js',
   'js/levels.js',
   'js/app.js',

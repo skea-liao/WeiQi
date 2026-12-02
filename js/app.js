@@ -74,9 +74,7 @@
 
   function loadState() {
     try {
-      var raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return defaultState();
-      var obj = JSON.parse(raw);
+      var obj = Store.read(STORAGE_KEY, null);
       if (!obj || typeof obj !== 'object') return defaultState();
 
       var out = defaultState();
@@ -131,9 +129,7 @@
       if (out.last.screen === 'levels') out.last = { screen: 'path' };
       if (out.last.screen === 'lessons') out.last = { screen: 'path' };
 
-      if (migrated) {
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(out)); } catch (e) {}
-      }
+      if (migrated) Store.write(STORAGE_KEY, out);
       return out;
     } catch (e) {
       return defaultState();
@@ -141,7 +137,7 @@
   }
 
   function saveState() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    Store.write(STORAGE_KEY, state);
   }
 
   /* ---------------- 对局模式（独立存储，不改动学习进度） ---------------- */
@@ -160,9 +156,7 @@
 
   function loadGameStore() {
     try {
-      var raw = localStorage.getItem(GAME_KEY);
-      if (!raw) return defaultGameStore();
-      var obj = JSON.parse(raw);
+      var obj = Store.read(GAME_KEY, null);
       if (!obj || typeof obj !== 'object') return defaultGameStore();
       var out = defaultGameStore();
       var st = obj.settings && typeof obj.settings === 'object' ? obj.settings : {};
@@ -179,7 +173,7 @@
   }
 
   function saveGameStore() {
-    try { localStorage.setItem(GAME_KEY, JSON.stringify(gameStore)); } catch (e) {}
+    Store.write(GAME_KEY, gameStore);
   }
 
   var gameStore = loadGameStore();
@@ -706,8 +700,7 @@
         }
       });
     }
-    route = { screen: 'play', levelId: id };
-    render();
+    go('play', { levelId: id });
   }
 
   function sessionPayload() {
@@ -817,13 +810,9 @@
     if (!b || !playSession || playSession.done || playSession.kind === 'quiz') return;
     var rect = b.getBoundingClientRect();
     var size = Number(b.dataset.size) || 9;
-    var px = (e.clientX - rect.left) / rect.width * size;
-    var py = (e.clientY - rect.top) / rect.height * size;
-    var x = Math.round(px - 0.5);
-    var y = Math.round(py - 0.5);
-    if (x < 0) x = 0; if (x > size - 1) x = size - 1;
-    if (y < 0) y = 0; if (y > size - 1) y = size - 1;
-    playMove(x, y);
+    var hit = BoardHit.hitPoint(rect, size, e.clientX, e.clientY);
+    if (!hit.valid) return;
+    playMove(hit.x, hit.y);
   }
 
   function playMove(x, y) {
@@ -1091,9 +1080,8 @@
     gameStore.settings.size = size;
     gameStore.settings.difficulty = difficulty;
     persistGame();
-    route = { screen: 'game' };
     closeDialog();
-    render();
+    go('game');
     maybeAIMove();
   }
 
@@ -1182,10 +1170,10 @@
     if (!game || game.over) return;
     cancelAI();
     game.over = true;
-    var sc = GoAI.score(game.board);
     var komi = komiFor(game.size);
-    var black = sc.black + sc.territory.b;
-    var white = sc.white + sc.territory.w + komi;
+    var sc = GoAI.estimate(game.board, komi);
+    var black = sc.black;
+    var white = sc.white;
     var outcome = black > white ? 'win' : (white > black ? 'loss' : 'draw');
     game.result = {
       reason: 'score',
@@ -1193,8 +1181,9 @@
       black: black,
       white: white,
       komi: komi,
-      stones: { b: sc.black, w: sc.white },
-      territory: { b: sc.territory.b, w: sc.territory.w }
+      stones: { b: sc.stones.b, w: sc.stones.w },
+      territory: { b: sc.territory.b, w: sc.territory.w },
+      dead: sc.dead
     };
     finishGame();
   }
@@ -1290,12 +1279,9 @@
     if (!b) return;
     var rect = b.getBoundingClientRect();
     var size = game.size;
-    var px = (e.clientX - rect.left) / rect.width * size;
-    var py = (e.clientY - rect.top) / rect.height * size;
-    var x = Math.round(px - 0.5), y = Math.round(py - 0.5);
-    if (x < 0) x = 0; if (x > size - 1) x = size - 1;
-    if (y < 0) y = 0; if (y > size - 1) y = size - 1;
-    gameApplyMove(x, y, BLACK);
+    var hit = BoardHit.hitPoint(rect, size, e.clientX, e.clientY);
+    if (!hit.valid) return;
+    gameApplyMove(hit.x, hit.y, BLACK);
   }
 
   function viewGame() {
@@ -1529,10 +1515,9 @@
   function openLesson(id, step) {
     var lesson = LESSON_MAP[id];
     if (!lesson) return;
-    route = { screen: 'lesson', lessonId: id, step: step || 0 };
     markLast({ screen: 'lesson', lessonId: id, step: step || 0 });
     closeDialog();
-    render();
+    go('lesson', { lessonId: id, step: step || 0 });
   }
 
   function completeLesson(lesson) {
@@ -1591,7 +1576,7 @@
     var act = btn.dataset.act;
 
     switch (act) {
-      case 'tab-game': closeDialog(); route = { screen: 'game' }; render(); break;
+      case 'tab-game': closeDialog(); go('game'); break;
       case 'game-pick-size': {
         gameStore.settings.size = Number(btn.dataset.size) || 5;
         saveGameStore();
@@ -1609,17 +1594,15 @@
         break;
       case 'game-resume':
         if (!game) game = restoreGame(gameStore.current);
-        route = { screen: 'game' };
-        render();
+        go('game');
         break;
       case 'game-back':
         closeDialog();
-        route = { screen: 'game', lobby: true };
         gameStore.current = game && !game.over
           ? { size: game.size, difficulty: game.difficulty, moves: game.moves } : null;
         saveGameStore();
         cancelAI();
-        render();
+        go('game', { lobby: true });
         break;
       case 'game-undo': undoGame(); break;
       case 'game-pass':
@@ -1651,16 +1634,14 @@
       case 'game-lobby':
         closeDialog();
         game = null;
-        route = { screen: 'game', lobby: true };
-        render();
+        go('game', { lobby: true });
         break;
 
       case 'welcome-start': {
         var input = $('#welcome-name');
         saveName(input ? input.value : '');
-        route = { screen: 'home' };
         markLast({ screen: 'home' });
-        render();
+        go('home');
         toast('欢迎，' + state.name + '！先从第一课开始吧');
         break;
       }
@@ -1676,18 +1657,16 @@
         var lesson = LESSON_MAP[route.lessonId];
         if (!lesson) break;
         var ni = Math.min((route.step || 0) + 1, lesson.steps.length - 1);
-        route = { screen: 'lesson', lessonId: lesson.id, step: ni };
         markLast({ screen: 'lesson', lessonId: lesson.id, step: ni });
-        render();
+        go('lesson', { lessonId: lesson.id, step: ni });
         break;
       }
       case 'lesson-prev': {
         var lesson2 = LESSON_MAP[route.lessonId];
         if (!lesson2) break;
         var pi = Math.max((route.step || 0) - 1, 0);
-        route = { screen: 'lesson', lessonId: lesson2.id, step: pi };
         markLast({ screen: 'lesson', lessonId: lesson2.id, step: pi });
-        render();
+        go('lesson', { lessonId: lesson2.id, step: pi });
         break;
       }
       case 'lesson-finish': {
@@ -1761,8 +1740,7 @@
   function boot() {
     renderTabbar();
     if (!state.name) {
-      route = { screen: 'welcome' };
-      render();
+      go('welcome');
       return;
     }
 
@@ -1775,12 +1753,10 @@
       }
     }
     if (last.screen === 'lesson' && last.lessonId && LESSON_MAP[last.lessonId]) {
-      route = { screen: 'lesson', lessonId: last.lessonId, step: last.step || 0 };
-      render();
+      go('lesson', { lessonId: last.lessonId, step: last.step || 0 });
       return;
     }
-    route = { screen: 'home' };
-    render();
+    go('home');
   }
 
   if (document.readyState === 'loading') {
