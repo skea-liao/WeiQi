@@ -126,6 +126,33 @@ t('chooseMove：能吃掉对方时会吃', function () {
   assert.deepStrictEqual([mv.x, mv.y], [5, 4]);
 });
 
+t('AI：先手吃住被打吃的白棋', function () {
+  /* 白 (7,8)(8,7) 相连只剩一口气，黑下 (8,8) 即可吃掉 */
+  var b = board(9, [[7, 7], [8, 6], [6, 8]], [[7, 8], [8, 7]]);
+  for (var i = 0; i < 5; i++) {
+    var mv = GoAI.chooseMove(b, Go.BLACK, { difficulty: 'hard' });
+    assert(mv && mv.x === 8 && mv.y === 8, '应下 (8,8) 吃白，实际 ' + JSON.stringify(mv));
+  }
+});
+
+t('AI：不把棋送进必死的虎口', function () {
+  /* (4,3) 是陷阱：黑下进去后整块只有一口气，白 (3,4) 一手提光 */
+  var b = board(9, [[3, 3], [4, 4]], []);
+  var mv = GoAI.chooseMove(b, Go.BLACK, { difficulty: 'hard' });
+  assert(!(mv && mv.x === 4 && mv.y === 3), '不应下 (4,3) 送死，实际 ' + JSON.stringify(mv));
+});
+
+t('AI：候选点全部合法（不含自杀点）', function () {
+  var b = board(9, [], [[3, 4], [4, 3], [5, 4], [4, 5]]);
+  var legal = {};
+  Go.legalMoves(b, Go.BLACK, null).forEach(function (p) { legal[p.x + ',' + p.y] = 1; });
+  for (var i = 0; i < 20; i++) {
+    var mv = GoAI.chooseMove(b, Go.BLACK, { difficulty: 'normal' });
+    if (!mv) continue;
+    assert(legal[mv.x + ',' + mv.y], '着手 (' + mv.x + ',' + mv.y + ') 必须是合法点');
+  }
+});
+
 console.log('board');
 t('hitPoint：点在交叉点上命中', function () {
   var rect = { left: 0, top: 0, width: 900, height: 900 };

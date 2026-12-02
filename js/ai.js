@@ -10,9 +10,9 @@
 
   /* 三档难度：入门会漏招，进阶稳定，挑战会算一步 */
   var CONFIG = {
-    easy:   { noise: 28, topK: 9, greedy: 0.32, missCapture: 0.50, missSave: 0.60, lookahead: false },
-    normal: { noise: 10, topK: 4, greedy: 0.72, missCapture: 0.00, missSave: 0.00, lookahead: true },
-    hard:   { noise: 3,  topK: 2, greedy: 0.95, missCapture: 0.00, missSave: 0.00, lookahead: true }
+    easy:   { noise: 28, topK: 9, greedy: 0.32, missCapture: 0.50, missSave: 0.60, missLife: 0.65, lookahead: false, lifeW: 0 },
+    normal: { noise: 10, topK: 4, greedy: 0.72, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1 },
+    hard:   { noise: 3,  topK: 2, greedy: 0.95, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1 }
   };
 
   function inBounds(board, x, y) {
@@ -50,30 +50,77 @@
     return out;
   }
 
-  /* 候选点：只考虑已有棋子附近，避免无意义远手，也保证吃子在候选内 */
-  function candidates(board, stones) {
+  /**
+   * 候选点：由 Go.legalMoves 给出全部合法点（排除自杀与打劫），再优先保留已有棋子附近的点。
+   * 附近点不足时回退到稍远范围，仍不足则用全部合法点，保证吃子点一定在候选内。
+   */
+  function candidates(board, stones, color, koPoint) {
     var n = board.length;
     if (!stones.length) {
       var hs = hoshi(n);
-      return hs.length ? hs : [[(n - 1) >> 1, (n - 1) >> 1]];
+      var first = hs.length ? hs : [[(n - 1) >> 1, (n - 1) >> 1]];
+      return first.map(function (p) { return { x: p[0], y: p[1] }; });
     }
-    var empties = [];
-    for (var y = 0; y < n; y++) {
-      for (var x = 0; x < n; x++) {
-        if (board[y][x] === EMPTY) empties.push([x, y]);
-      }
-    }
+    var legal = Go.legalMoves(board, color, koPoint || null).filter(function (p) {
+      return board[p.y][p.x] === EMPTY;
+    });
     function within(p, rad) {
       for (var i = 0; i < stones.length; i++) {
-        if (Math.max(Math.abs(p[0] - stones[i][0]), Math.abs(p[1] - stones[i][1])) <= rad) return true;
+        if (Math.max(Math.abs(p.x - stones[i][0]), Math.abs(p.y - stones[i][1])) <= rad) return true;
       }
       return false;
     }
-    var near = empties.filter(function (p) { return within(p, 2); });
-    if (near.length < 6) near = empties.filter(function (p) { return within(p, 3); });
-    if (!near.length) near = empties;
+    var near = legal.filter(function (p) { return within(p, 2); });
+    if (near.length < 6) near = legal.filter(function (p) { return within(p, 3); });
+    if (!near.length) near = legal;
     return near;
   }
+
+  /* 相邻且去重后的棋块锚点 */
+  function adjacentGroups(board, x, y, targetColor) {
+    var out = [], seen = {};
+    for (var d = 0; d < DIRS.length; d++) {
+      var nx = x + DIRS[d][0], ny = y + DIRS[d][1];
+      if (!inBounds(board, nx, ny) || board[ny][nx] !== targetColor) continue;
+      var g = Go.groupAt(board, nx, ny);
+      if (!g.stones.length) continue;
+      var key = g.stones[0].join(',');
+      if (seen[key]) continue;
+      seen[key] = true;
+      out.push(g.stones[0]);
+    }
+    return out;
+  }
+
+  /* analyzeLife 结果缓存：同一盘搜索内复用，避免每个候选点重复计算 */
+  var LIFE_CACHE = {};
+
+  function lifeKey(board, anchor, attacker, toMove) {
+    return Go.encode(board) + '|' + anchor[0] + ',' + anchor[1] + '|' + attacker + '|' + toMove;
+  }
+
+  /**
+   * 死活评估：对 anchor 处的棋块做局部搜索。
+   * @param attacker 主动进攻方颜色；@param toMove 轮到谁先走
+   * 异常或引擎缺失时返回 null（不影响原有启发式）
+   */
+  function lifeStatus(board, anchor, attacker, toMove) {
+    var key = lifeKey(board, anchor, attacker, toMove);
+    if (LIFE_CACHE[key]) return LIFE_CACHE[key];
+    try {
+      /* 对局实时性优先：限定更浅的深度与更少节点，只做「会不会死」的快速判断 */
+      var r = Go.analyzeLife(board, anchor[0], anchor[1], {
+        attacker: attacker, toMove: toMove, depth: 5, maxNodes: 90, radius: 1
+      });
+      LIFE_CACHE[key] = r;
+      return r;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** 开始一手新的选择前清空死活缓存（棋盘已变，旧结果不再有效） */
+  function resetLifeCache() { LIFE_CACHE = {}; }
 
   /* 这个空点所在的空区归谁：全被一方包围就属于那方，否则 0 */
   function regionOwner(board, x, y) {
@@ -98,7 +145,7 @@
   }
 
   function evaluate(board, p, color, opts) {
-    var x = p[0], y = p[1], n = board.length;
+    var x = p.x, y = p.y, n = board.length;
     var opp = color === BLACK ? WHITE : BLACK;
     var res = Go.play(board, x, y, color, { koPoint: opts.koPoint });
     if (!res.ok) return null;
@@ -144,6 +191,38 @@
       else if (og.liberties.length === 2) threats += 0.5;
     }
     score += threats * 22;
+
+    /* 死活奖惩：自己的棋不死，对方的棋要死（由 analyzeLife 判定，避免送死送吃）
+       只在「有嫌疑」时才算：自己气紧、或对方被打吃/只剩两口气，保证实时性 */
+    if (opts.lifeW) {
+      var lifeScore = 0;
+      var oppFirst = color === BLACK ? WHITE : BLACK;
+      var selfFirst = color;
+
+      /* 落子后自己这块棋：只有被打吃（一口气）时才有必死嫌疑，需确认会不会死 */
+      if (libs <= 1) {
+        var ownLife = lifeStatus(res.board, [x, y], opp, oppFirst);
+        if (ownLife && ownLife.status === 'dead') lifeScore -= 160;
+      }
+
+      /* 相邻对方棋块：轮到对方先走也还是死的，说明已经吃住 */
+      var oppGroups = adjacentGroups(res.board, x, y, opp);
+      for (var gi = 0; gi < oppGroups.length; gi++) {
+        var og2 = Go.groupAt(res.board, oppGroups[gi][0], oppGroups[gi][1]);
+        if (og2.liberties.length > 3) continue;
+        var ol = lifeStatus(res.board, oppGroups[gi], color, selfFirst);
+        if (ol && ol.status === 'dead') lifeScore += 90;
+      }
+      /* 相邻己方棋块（不含刚落的子）：别把同伴送死 */
+      var ownGroups = adjacentGroups(board, x, y, color);
+      for (var gj = 0; gj < ownGroups.length; gj++) {
+        var sg = Go.groupAt(res.board, ownGroups[gj][0], ownGroups[gj][1]);
+        if (sg.liberties.length > 3) continue;
+        var sl = lifeStatus(res.board, ownGroups[gj], opp, oppFirst);
+        if (sl && sl.status === 'dead') lifeScore -= 90;
+      }
+      score += lifeScore * opts.lifeW;
+    }
 
     /* 边角偏好：三四线好，一线差（小棋盘不惩罚） */
     if (n >= 9) {
@@ -198,13 +277,16 @@
     opts = opts || {};
     var cfg = CONFIG[opts.difficulty] || CONFIG.easy;
     var stones = stoneList(board);
-    var cands = candidates(board, stones);
+    resetLifeCache();
+    var cands = candidates(board, stones, color, opts.koPoint);
     if (!cands.length) return null;
 
     var evalOpts = {
       koPoint: opts.koPoint || null,
       captureW: Math.random() < cfg.missCapture ? 0.04 : 1,
       saveW: Math.random() < cfg.missSave ? 0 : 1,
+      /* 入门会「看不清死活」，偶尔忽略死活奖惩；进阶与挑战始终计算 */
+      lifeW: cfg.lifeW * (Math.random() < cfg.missLife ? 0 : 1),
       lookahead: cfg.lookahead,
       early: stones.length < board.length,
       hoshi: hoshi(board.length)
