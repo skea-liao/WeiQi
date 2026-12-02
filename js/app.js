@@ -219,7 +219,8 @@
       turn: BLACK,
       over: false,
       thinking: false,
-      passStreak: 0
+      passStreak: 0,
+      deadSet: {}
     };
     rebuildGame(g);
     return g;
@@ -423,6 +424,8 @@
     var targets = opts.targets || [];
     var lastMove = opts.lastMove || null;
     var animate = opts.animate !== false;
+    /* 死子高亮：键为 "x,y"，命中则棋子半透明（终局估算用） */
+    var dead = opts.dead || {};
 
     var html = '<div class="board' + (opts.mini ? ' mini' : '') + (opts.fig ? ' fig' : '') + '"' +
       (opts.play ? ' data-play="1" data-size="' + size + '"' : '') +
@@ -430,7 +433,8 @@
 
     function stone(a, cls) {
       var isLast = !!lastMove && a[0] === lastMove[0] && a[1] === lastMove[1];
-      return '<span class="stone ' + cls + (isLast ? ' last' : ' still') + '" style="left:' +
+      var isDead = !!dead[a[0] + ',' + a[1]];
+      return '<span class="stone ' + cls + (isLast ? ' last' : ' still') + (isDead ? ' dead' : '') + '" style="left:' +
         posPct(size, a[0]) + ';top:' + posPct(size, a[1]) + ';width:' + cellPct(size, 0.92) + ';height:' + cellPct(size, 0.92) + '"></span>';
     }
     black.forEach(function (p) { html += stone(p, 'b'); });
@@ -1084,8 +1088,10 @@
       turn: BLACK,
       over: false,
       thinking: false,
-      passStreak: 0
+      passStreak: 0,
+      deadSet: {}
     };
+    lastScoreMoves = null; /* 新局重新起算形势条 */
     gameStore.settings.size = size;
     gameStore.settings.difficulty = difficulty;
     persistGame();
@@ -1184,6 +1190,9 @@
     var black = sc.black;
     var white = sc.white;
     var outcome = black > white ? 'win' : (white > black ? 'loss' : 'draw');
+    /* 终局：算死子高亮 + 精确刷新一次形势条，再结算 */
+    game.deadSet = computeDeadSet(game.board);
+    updateScoreBar(true);
     game.result = {
       reason: 'score',
       outcome: outcome,
@@ -1252,8 +1261,43 @@
       white: stones.white,
       lastMove: game.lastMove,
       play: true,
-      animate: true
+      animate: true,
+      dead: game.deadSet || {}
     });
+  }
+
+  /* 终局死子估算：遍历棋块，groupStatus 判 dead 的块整体标为死子（半透明显示）。
+     仅用于展示，方案允许「估算」边界；不影响胜负判定（胜负以 estimateScore 为准）。 */
+  function computeDeadSet(board) {
+    var dead = {};
+    var groups = Go.collectGroups(board);
+    for (var i = 0; i < groups.length; i++) {
+      var g = groups[i];
+      if (!g.color || !g.stones.length) continue;
+      if (Go.groupStatus(board, g.stones[0][0], g.stones[0][1]) !== 'dead') continue;
+      for (var j = 0; j < g.stones.length; j++) dead[g.stones[j].join(',')] = true;
+    }
+    return dead;
+  }
+
+  /* 形势条：每 5 手用 estimateScore(board, 0) 更新一次；force 用于终局精确刷新 */
+  var lastScoreMoves = null;
+  function updateScoreBar(force) {
+    var label = $('#game-score-label');
+    var barB = $('#score-bar-b');
+    var barW = $('#score-bar-w');
+    if (!label || !barB || !barW || !game) return;
+    if (lastScoreMoves !== null && Math.abs(game.moves.length - lastScoreMoves) < 5 && !force) return;
+    lastScoreMoves = game.moves.length;
+    var sc = Go.estimateScore(game.board, 0);
+    var b = sc.black, w = sc.white;
+    var total = Math.max(1, b + w);
+    barB.style.width = (b / total * 100).toFixed(1) + '%';
+    barW.style.width = (w / total * 100).toFixed(1) + '%';
+    var diff = b - w;
+    var txt = diff > 0 ? '黑领先 ' + diff + ' 目'
+      : (diff < 0 ? '白领先 ' + (-diff) + ' 目' : '势均力敌');
+    label.innerHTML = txt + ' <span class="sub-tip">（估算）</span>';
   }
 
   function gameStatusText() {
@@ -1278,6 +1322,7 @@
     var gps = document.querySelectorAll('.game-players .gp');
     if (gps[0]) gps[0].classList.toggle('active', game.turn === WHITE);
     if (gps[1]) gps[1].classList.toggle('active', game.turn === BLACK);
+    updateScoreBar(false);
   }
 
   function handleGameTap(e) {
@@ -1312,6 +1357,10 @@
       '<span class="gp-stone b"></span><div><b>' + esc(state.name || '你') + '</b><small>黑棋 · 提 <span id="game-cap-b">' + game.captures.b + '</span> 子</small></div></div>' +
       '</div>' +
       '<div class="board-wrap" id="game-board-wrap"><div id="game-board-holder">' + gameBoardHtml(stones) + '</div></div>' +
+      '<div class="score-bar" id="game-score-bar">' +
+      '<div class="score-bar-track"><span class="score-fill b" id="score-bar-b"></span><span class="score-fill w" id="score-bar-w"></span></div>' +
+      '<div class="score-label" id="game-score-label">形势估算中…</div>' +
+      '</div>' +
       '<div class="play-status"><span class="dot' + (game.turn === WHITE ? ' white-dot' : '') + '"></span><span id="game-status-text">' + gameStatusText() + '</span></div>' +
       '<div class="game-tools">' +
       '<button class="btn ghost" data-act="game-undo">悔棋</button>' +
@@ -1402,8 +1451,21 @@
       title = '平局';
       detail = '黑棋 ' + r.black + ' 目，白棋 ' + r.white + ' 目。';
     }
+    var breakdown = '';
     if (r.reason === 'score') {
       detail += '<br><span class="sub-tip">点目为估算：棋子数加围空。</span>';
+      /* 明细：活子 / 围空 / 死子 / 贴目 */
+      breakdown += '<div class="score-breakdown">' +
+        '<div><span>活子</span><b>黑 ' + r.stones.b + ' · 白 ' + r.stones.w + '</b></div>' +
+        '<div><span>围空</span><b>黑 ' + r.territory.b + ' · 白 ' + r.territory.w + '</b></div>' +
+        '<div><span>死子</span><b>黑 ' + r.dead.b + ' · 白 ' + r.dead.w + '</b></div>' +
+        '<div><span>贴目</span><b>白 + ' + r.komi + '</b></div>' +
+        '</div>';
+      /* 可选死子高亮：半透明显示被判死的棋子（估算） */
+      var st = collectStones(game.board);
+      breakdown += '<div class="result-board">' +
+        boardHTML({ size: game.size, black: st.black, white: st.white, dead: game.deadSet || {} }) +
+        '</div><p class="sub-tip center">半透明棋子为估算死子</p>';
     }
 
     showDialog(
@@ -1411,6 +1473,7 @@
       '<div class="' + medalCls + '">' + medalTxt + '</div>' +
       '<h2>' + title + '</h2>' +
       '<p>' + detail + '</p>' +
+      breakdown +
       '<div class="sheet-actions">' +
       '<button class="btn primary block" data-act="game-again">再来一局</button>' +
       '<button class="btn ghost block" data-act="game-lobby">换个棋盘</button>' +
@@ -1497,6 +1560,9 @@
       default: html = viewHome();
     }
     $('#app').innerHTML = html;
+
+    /* 恢复存档等场景：视图已渲染但没走 renderGameBoard，这里补一次形势条初始化 */
+    if (route.screen === 'game' && !route.lobby) updateScoreBar(false);
 
     var tab = $('#tabbar');
     if (TAB_SCREENS[route.screen]) {

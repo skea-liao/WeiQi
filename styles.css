@@ -914,6 +914,37 @@ h1, h2, h3, p { margin: 0; }
 
 .game-screen .board { touch-action: manipulation; }
 
+/* 形势条：每 5 手更新一次，终局精确 */
+.score-bar { margin: 12px 4px 0; }
+.score-bar-track {
+  display: flex; height: 10px; border-radius: 6px; overflow: hidden;
+  background: #efe6d3; border: 1px solid var(--line);
+}
+.score-fill { display: block; height: 100%; transition: width 0.35s ease; }
+.score-fill.b { background: #2c2620; }
+.score-fill.w { background: #f7f2e8; border-left: 1px solid #cbbfa8; }
+.score-label { margin-top: 6px; font-size: 12px; color: var(--ink-2); text-align: center; }
+.score-label .sub-tip { font-size: 11px; }
+
+/* 死子高亮：终局估算，半透明显示 */
+.stone.dead { opacity: 0.32; filter: grayscale(0.35); }
+
+/* 结算明细与结果棋盘 */
+.score-breakdown {
+  margin: 12px 0 4px; border-radius: 13px; overflow: hidden;
+  border: 1px solid var(--line); background: var(--card-2);
+}
+.score-breakdown > div {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 13px; font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+.score-breakdown > div:last-child { border-bottom: none; }
+.score-breakdown span { color: var(--ink-2); font-weight: 700; }
+.score-breakdown b { font-weight: 800; color: var(--ink); }
+.result-board { margin: 14px auto 4px; max-width: 300px; }
+.sub-tip.center { text-align: center; margin-top: 2px; }
+
 .record-list { display: grid; gap: 8px; }
 .record-row {
   display: flex; align-items: center; gap: 11px;
