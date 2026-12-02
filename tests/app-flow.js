@@ -10,6 +10,7 @@ require('../js/ai.js');
 require('../js/board.js');
 require('../js/lessons.js');
 require('../js/levels.js');
+require('../js/coach.js');
 
 var dom = require('./dom.js');
 var assert = require('assert');

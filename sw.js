@@ -1,4 +1,4 @@
-const CACHE_NAME = 'weiqi-first-step-v16';
+const CACHE_NAME = 'weiqi-first-step-v17';
 const ASSETS = [
   './',
   'index.html',
@@ -10,6 +10,7 @@ const ASSETS = [
   'js/board.js',
   'js/lessons.js',
   'js/levels.js',
+  'js/coach.js',
   'js/app.js',
   'icons/icon.svg',
   'icons/icon-192.png',

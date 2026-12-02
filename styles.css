@@ -965,4 +965,66 @@ h1, h2, h3, p { margin: 0; }
 .rec-info b { display: block; font-size: 13.5px; }
 .rec-info small { display: block; font-size: 11px; color: var(--ink-3); }
 
+/* ---------- 教练提示面板 ---------- */
+.coach-panel { margin-top: 12px; }
+.coach-trigger {
+  width: 100%;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: var(--jade-soft);
+  color: #225f52;
+  font-size: 13.5px;
+  font-weight: 700;
+  box-shadow: var(--shadow-sm);
+}
+.coach-dot {
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--accent);
+  animation: ring-pulse 1.6s ease-in-out infinite;
+}
+.coach-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--jade);
+  box-shadow: var(--shadow-sm);
+  animation: step-in 0.25s ease both;
+}
+.coach-card.good { border-left-color: var(--gold); }
+.coach-card.bad { border-left-color: var(--accent); }
+.coach-head { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: var(--ink-3); }
+.coach-line { font-size: 15px; font-weight: 800; margin-top: 3px; }
+.coach-detail { font-size: 13px; color: var(--ink-2); margin-top: 4px; line-height: 1.65; }
+.coach-key { margin-top: 10px; min-height: 38px; font-size: 13px; padding: 0 14px; }
+.coach-card.ask { border-left-color: var(--accent); }
+.coach-card.ask .coach-line { color: var(--accent-2); }
+
+/* ---------- 复盘 ---------- */
+.review-board { margin-top: 8px; }
+.rv-timeline {
+  display: flex; gap: 6px; overflow-x: auto; padding: 10px 2px 6px;
+  -webkit-overflow-scrolling: touch;
+}
+.rv-pill {
+  flex: 0 0 auto; min-width: 34px; height: 34px; padding: 0 8px;
+  border-radius: 10px; background: var(--card); border: 1px solid var(--line);
+  font-size: 13px; font-weight: 700; color: var(--ink-2);
+}
+.rv-pill.on { background: var(--jade); color: #fff; border-color: var(--jade); }
+.rv-pill.bad { border-color: var(--accent); }
+.rv-empty { font-size: 13px; color: var(--ink-3); }
+.review-nav { display: flex; gap: 10px; margin: 6px 0 12px; }
+.review-nav .btn { flex: 1; }
+.review-nav .btn[disabled] { opacity: 0.4; }
+.review-actions { margin-top: 10px; }
+.coach-card + .coach-card { margin-top: 10px; }
+.review-summary {
+  margin-top: 12px; padding: 14px 16px; border-radius: 16px;
+  background: var(--jade-soft); color: #22575f;
+}
+.rs-line { font-size: 14px; font-weight: 800; }
+.rs-advice { font-size: 13px; margin-top: 4px; line-height: 1.65; }
+
 
