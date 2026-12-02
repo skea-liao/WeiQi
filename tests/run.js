@@ -144,5 +144,47 @@ t('clampPoint：越界坐标被夹回棋盘', function () {
   assert.deepStrictEqual(BoardHit.clampPoint(9, -3, 99), { x: 0, y: 8 });
 });
 
+console.log('engine · analyzeLife 局部死活');
+t('直三：白先点眼为死，黑占中点后做活', function () {
+  var black = [[2, 1], [3, 1], [4, 1], [2, 2], [4, 2], [2, 3], [4, 3], [2, 4], [4, 4], [2, 5], [3, 5], [4, 5]];
+  var white = [];
+  for (var y = 0; y <= 6; y++) white.push([1, y], [5, y]);
+  for (var x = 1; x <= 5; x++) white.push([x, 0], [x, 6]);
+  var b = board(9, black, white);
+  var r1 = Go.analyzeLife(b, 3, 1, { toMove: Go.WHITE });
+  assert.strictEqual(r1.status, 'dead', '白先点眼应为死');
+  var b1 = Go.play(b, 3, 3, Go.BLACK).board;
+  var r2 = Go.analyzeLife(b1, 3, 1, { toMove: Go.WHITE });
+  assert.strictEqual(r2.alive, true, '黑占中点后应为活');
+  var b2 = Go.play(b, 3, 2, Go.BLACK).board;
+  var r3 = Go.analyzeLife(b2, 3, 1, { toMove: Go.WHITE });
+  assert.strictEqual(r3.status, 'dead', '黑误走后仍为死');
+});
+
+t('白直三：黑点中后白死', function () {
+  var white = [[2, 1], [3, 1], [4, 1], [2, 2], [4, 2], [2, 3], [4, 3], [2, 4], [4, 4], [2, 5], [3, 5], [4, 5]];
+  var black = [];
+  for (var y = 0; y <= 6; y++) black.push([1, y], [5, y]);
+  for (var x = 1; x <= 5; x++) black.push([x, 0], [x, 6]);
+  var b = board(9, black, white);
+  var r1 = Go.analyzeLife(b, 3, 1, { attacker: Go.BLACK, toMove: Go.WHITE });
+  assert.strictEqual(r1.alive, true, '白先可活');
+  var b1 = Go.play(b, 3, 3, Go.BLACK).board;
+  var r2 = Go.analyzeLife(b1, 3, 1, { attacker: Go.BLACK, toMove: Go.WHITE });
+  assert.strictEqual(r2.status, 'dead', '黑点中后应为死');
+});
+
+console.log('engine · 官子关卡');
+t('官子：黑 (3,2) 封角增益 >= 5 目', function () {
+  var black = [[1, 0], [2, 0], [3, 0], [0, 1], [0, 2], [0, 3], [3, 1], [1, 3], [2, 3], [3, 3]];
+  var white = [[5, 1], [5, 2], [5, 3], [6, 2], [4, 4], [5, 4], [6, 4], [7, 2], [7, 3], [7, 4], [4, 2]];
+  var b = board(9, black, white);
+  var base = Go.estimateScore(b, 0).black;
+  var r = Go.play(b, 3, 2, Go.BLACK);
+  assert.strictEqual(r.ok, true);
+  var after = Go.estimateScore(r.board, 0).black;
+  assert.ok(after - base >= 5, '增益应 >= 5 目，实际 ' + (after - base));
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

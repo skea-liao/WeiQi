@@ -466,7 +466,7 @@
       '<p class="welcome-lead">讲一个知识点，马上在棋盘上练一手。从吃子一路学到征子、打劫、双活、官子，手机打开即玩。</p>' +
       '<div class="feature-list">' +
       '<div class="feature"><div class="feature-ico">' + ICONS.book + '</div><div><b>讲练一体</b><small>每讲完一点，紧接着就是练习</small></div></div>' +
-      '<div class="feature"><div class="feature-ico">' + ICONS.board + '</div><div><b>31 个进阶练习</b><small>7 章，从入门到收官，难度递增</small></div></div>' +
+      '<div class="feature"><div class="feature-ico">' + ICONS.board + '</div><div><b>34 个进阶练习</b><small>7 章，从入门到收官，难度递增</small></div></div>' +
       '<div class="feature"><div class="feature-ico">' + ICONS.check + '</div><div><b>进度自动保存</b><small>老用户进度会自动迁移，不会丢</small></div></div>' +
       '</div>' +
       '<div class="name-field">' +
@@ -782,8 +782,17 @@
   }
 
   function playStatusText(level, s) {
-    return '轮到你落子 · 第 <b>' + s.moves + '</b> / ' + level.maxMoves + ' 手' +
+    var txt = '轮到你落子 · 第 <b>' + s.moves + '</b> / ' + level.maxMoves + ' 手' +
       (s.capturedTotal > 0 ? ' · 已提 <b>' + s.capturedTotal + '</b> 子' : '');
+    /* 死活关卡：用局部搜索实时展示目标棋块状态（静态 groupStatus 仅作预判） */
+    if (level.life && level.anchor) {
+      var res = Go.analyzeLife(s.board, level.anchor[0], level.anchor[1], { toMove: WHITE });
+      var label = res.status === 'alive' ? '活'
+        : res.status === 'dead' ? '死'
+        : res.status === 'seki' ? '双活' : '未定型';
+      txt += ' · 目标棋块：<b>' + label + '</b>';
+    }
+    return txt;
   }
 
   function floatScore(x, y, n) {

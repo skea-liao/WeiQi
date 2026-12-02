@@ -1,4 +1,4 @@
-const CACHE_NAME = 'weiqi-first-step-v9';
+const CACHE_NAME = 'weiqi-first-step-v10';
 const ASSETS = [
   './',
   'index.html',

@@ -221,6 +221,279 @@
     return 'unsettled';
   }
 
+  /* ---------------- 局部死活搜索（严谨判定） ---------------- */
+
+  /**
+   * 对 (x, y) 处的棋块做局部 alpha-beta 死活搜索。
+   *
+   * 约定：
+   *   - 目标棋块颜色 C = 棋盘上 (x, y) 的颜色；
+   *   - opts.attacker：想杀这块棋的一方（默认 C 的对手）；
+   *   - opts.toMove：下一手轮到谁（默认 attacker）；
+   *   - opts.depth：搜索层数上限（默认 12）；
+   *   - opts.maxNodes：节点上限（默认 2200），保证浏览器实时；
+   *   - opts.radius：搜索区域相对棋块的外扩半径（默认 2）；
+   *   - opts.koPoint：当前打劫禁着点（一般不用手动传）。
+   *
+   * 返回 { alive, status, proof, nodes, aborted }：
+   *   status: 'alive' | 'dead' | 'seki' | 'unsettled'
+   *   proof : 主变着法序列 [{ x, y, c, cap }]（从当前局面开始）
+   *   alive : status 为 alive/seki 时为 true
+   *
+   * 说明：判定规则与 groupStatus 保持一致（两眼活、气≤1 死、气=2 且有眼双活），
+   * 但会用搜索验证「看似有眼其实能被点死」「看似没眼其实能做活」的情形。
+   */
+  function analyzeLife(board, x, y, opts) {
+    opts = opts || {};
+    var g0 = groupAt(board, x, y);
+    if (!g0.color) return { alive: false, status: 'dead', proof: [], nodes: 0, aborted: false };
+
+    var n = board.length;
+    var color = g0.color;
+    var attacker = opts.attacker || (color === BLACK ? WHITE : BLACK);
+    var startTurn = opts.toMove || attacker;
+    var maxDepth = opts.depth || 12;
+    var maxNodes = opts.maxNodes || 2200;
+    var radius = opts.radius == null ? 1 : opts.radius;
+    var nodes = 0;
+    var aborted = false;
+
+    // 搜索区域：目标棋块的外接框再外扩 radius（默认 1，把对杀前沿包进来）
+    var box = (function () {
+      var g = groupAt(board, x, y);
+      var x0 = x, x1 = x, y0 = y, y1 = y;
+      var stones = g.color ? g.stones : [[x, y]];
+      for (var i = 0; i < stones.length; i++) {
+        if (stones[i][0] < x0) x0 = stones[i][0];
+        if (stones[i][0] > x1) x1 = stones[i][0];
+        if (stones[i][1] < y0) y0 = stones[i][1];
+        if (stones[i][1] > y1) y1 = stones[i][1];
+      }
+      return {
+        x0: Math.max(0, x0 - radius),
+        x1: Math.min(n - 1, x1 + radius),
+        y0: Math.max(0, y0 - radius),
+        y1: Math.min(n - 1, y1 + radius)
+      };
+    })();
+
+    // 棋块拥有多少个「被自己完全包围的空点区域」（真眼区域数）
+    function enclosedEyeCount(b, g) {
+      var seen = {};
+      var own = {};
+      for (var i = 0; i < g.stones.length; i++) own[g.stones[i].join(',')] = 1;
+      var count = 0;
+      var libs = g.liberties;
+      for (i = 0; i < libs.length; i++) {
+        var p = libs[i];
+        var startKey = p.join(',');
+        if (seen[startKey]) continue;
+        var stack = [p];
+        seen[startKey] = true;
+        var enclosed = true;
+        while (stack.length) {
+          var cur = stack.pop();
+          var ns = neighbors(cur[0], cur[1]);
+          for (var d = 0; d < ns.length; d++) {
+            var nx = ns[d][0], ny = ns[d][1];
+            if (!inBounds(b, nx, ny)) continue;
+            var nk = nx + ',' + ny;
+            if (b[ny][nx] === EMPTY) {
+              if (!seen[nk]) { seen[nk] = true; stack.push([nx, ny]); }
+            } else if (b[ny][nx] === g.color) {
+              if (!own[nk]) enclosed = false;   /* 与同方另一块共享，不算眼 */
+            } else {
+              enclosed = false;                 /* 贴着对方子，不算眼 */
+            }
+          }
+        }
+        if (enclosed) count++;
+      }
+      return count;
+    }
+
+    // 双活：目标块与相邻对方块都没有眼，且共享至少 2 口气
+    function looksSeki(b, g) {
+      if (!g.color || enclosedEyeCount(b, g) >= 1) return false;
+      if (g.liberties.length < 2) return false;
+      var opp = (g.color === BLACK) ? WHITE : BLACK;
+      var checked = {};
+      for (var i = 0; i < g.liberties.length; i++) {
+        var ns = neighbors(g.liberties[i][0], g.liberties[i][1]);
+        for (var j = 0; j < ns.length; j++) {
+          var nx = ns[j][0], ny = ns[j][1];
+          if (!inBounds(b, nx, ny) || b[ny][nx] !== opp) continue;
+          var og = groupAt(b, nx, ny);
+          var ck = nx + ',' + ny;
+          if (checked[ck]) continue;
+          checked[ck] = 1;
+          if (enclosedEyeCount(b, og) >= 1) continue;
+          var common = 0;
+          for (var k = 0; k < og.liberties.length; k++) {
+            if (g.liberties.some(function (p) { return p[0] === og.liberties[k][0] && p[1] === og.liberties[k][1]; })) common++;
+          }
+          if (common >= 2) return true;
+        }
+      }
+      return false;
+    }
+
+    // 深度耗尽时的静态兜底
+    function fallback(b) {
+      var g = groupAt(b, x, y);
+      if (!g.color || g.color !== color) return -1;
+      if (g.liberties.length === 0) return -1;
+      if (enclosedEyeCount(b, g) >= 2) return 1;
+      if (g.liberties.length <= 1) return -1;
+      return 0;
+    }
+
+    // 终局判定：返回 +1 活 / -1 死 / null 未结束
+    function terminal(b) {
+      var g = groupAt(b, x, y);
+      if (!g.color || g.color !== color) return -1;
+      if (g.liberties.length === 0) return -1;
+      if (enclosedEyeCount(b, g) >= 2) return 1;
+      return null;
+    }
+
+    // 候选点：目标棋块的气 + 相邻对方棋块的气，且限制在搜索区域内
+    function candidatePoints(b) {
+      var g = groupAt(b, x, y);
+      if (!g.color) return [];
+      var seen = {};
+      var pts = [];
+      function push(nx, ny) {
+        var key = nx + ',' + ny;
+        if (seen[key]) return;
+        if (nx < box.x0 || nx > box.x1 || ny < box.y0 || ny > box.y1) return;
+        if (b[ny][nx] !== EMPTY) return;
+        seen[key] = 1;
+        pts.push([nx, ny]);
+      }
+      var i;
+      for (i = 0; i < g.liberties.length; i++) push(g.liberties[i][0], g.liberties[i][1]);
+      var oppColor = (g.color === BLACK) ? WHITE : BLACK;
+      var adjOpp = [];
+      var seenOpp = {};
+      for (i = 0; i < g.liberties.length; i++) {
+        var p = g.liberties[i];
+        var ns = neighbors(p[0], p[1]);
+        for (var d = 0; d < ns.length; d++) {
+          var nx = ns[d][0], ny = ns[d][1];
+          if (!inBounds(b, nx, ny) || b[ny][nx] !== oppColor) continue;
+          var ok = nx + ',' + ny;
+          if (seenOpp[ok]) continue;
+          seenOpp[ok] = 1;
+          adjOpp.push([nx, ny]);
+        }
+      }
+      for (i = 0; i < adjOpp.length; i++) {
+        var n2 = neighbors(adjOpp[i][0], adjOpp[i][1]);
+        for (var k = 0; k < n2.length; k++) push(n2[k][0], n2[k][1]);
+      }
+      return pts;
+    }
+
+    // 着法排序：优先提子、占据对杀要点、避免自己撞气，最多取前 8 手
+    function orderedMoves(b, turn, koPoint) {
+      var opp = (turn === BLACK) ? WHITE : BLACK;
+      var g0 = groupAt(b, x, y);
+      var eyes0 = g0.color ? enclosedEyeCount(b, g0) : 0;
+      var libSet = {};
+      if (g0.color) for (var q = 0; q < g0.liberties.length; q++) libSet[g0.liberties[q].join(',')] = 1;
+      var scored = [];
+      var pts = candidatePoints(b);
+      for (var i = 0; i < pts.length; i++) {
+        var r = play(b, pts[i][0], pts[i][1], turn, { koPoint: koPoint });
+        if (!r.ok) continue;
+        var s = 0;
+        if (r.captured.length) s += 1000 + r.captured.length * 120;
+        // 落在目标棋块的气上 = 对杀要点
+        if (libSet[pts[i].join(',')]) s += 90;
+        var g = groupAt(r.board, pts[i][0], pts[i][1]);
+        if (g.color) {
+          var libs = g.liberties.length;
+          if (libs === 1) s -= 260;
+          else if (libs === 2) s += 14;
+          else if (libs >= 3) s += 26;
+          if (libs >= 3 && enclosedEyeCount(r.board, g) >= 1) s += 46;
+        }
+        // 目标棋块的眼数变化：进攻方希望减少，防守方希望增加
+        var gAfter = groupAt(r.board, x, y);
+        if (gAfter.color) {
+          var delta = enclosedEyeCount(r.board, gAfter) - eyes0;
+          s += (turn === attacker ? -delta : delta) * 130;
+        }
+        var nx = pts[i][0], ny = pts[i][1];
+        var nb = neighbors(nx, ny);
+        for (var k = 0; k < nb.length; k++) {
+          if (!inBounds(r.board, nb[k][0], nb[k][1])) continue;
+          var v = r.board[nb[k][1]][nb[k][0]];
+          if (v === opp) {
+            var og = groupAt(r.board, nb[k][0], nb[k][1]);
+            if (og.liberties.length === 1) s += 170 + og.stones.length * 10;
+            else if (og.liberties.length === 2) s += 10;
+          }
+        }
+        scored.push({ mv: pts[i], r: r, s: s });
+      }
+      scored.sort(function (a, b) { return b.s - a.s; });
+      return scored.slice(0, 8);
+    }
+
+    function search(b, turn, depth, alpha, beta, koPoint) {
+      nodes++;
+      if (nodes > maxNodes) { aborted = true; return { score: 0, line: [] }; }
+      var term = terminal(b);
+      if (term != null) return { score: term, line: [] };
+      if (depth <= 0) return { score: fallback(b), line: [] };
+
+      var moves = orderedMoves(b, turn, koPoint);
+      if (!moves.length) {
+        // 无棋可下：防守方无应手则死，进攻方无手段则活
+        return { score: turn === color ? -1 : 1, line: [] };
+      }
+
+      var maximizing = (turn === color);
+      var best = maximizing ? -Infinity : Infinity;
+      var bestLine = [];
+      for (var i = 0; i < moves.length; i++) {
+        var m = moves[i];
+        var child = search(m.r.board, turn === BLACK ? WHITE : BLACK,
+          depth - 1, alpha, beta, m.r.ko || null);
+        var line = [{ x: m.mv[0], y: m.mv[1], c: turn, cap: m.r.captured.length }]
+          .concat(child.line);
+        if (maximizing) {
+          if (child.score > best) { best = child.score; bestLine = line; }
+          if (best > alpha) alpha = best;
+        } else {
+          if (child.score < best) { best = child.score; bestLine = line; }
+          if (best < beta) beta = best;
+        }
+        if (beta <= alpha || aborted) break;
+      }
+      if (best === Infinity || best === -Infinity) best = 0;
+      return { score: best, line: bestLine };
+    }
+
+    var root = search(board, startTurn, maxDepth, -Infinity, Infinity, opts.koPoint || null);
+    var gNow = groupAt(board, x, y);
+    var status;
+    if (root.score > 0) status = (gNow.color && looksSeki(board, gNow)) ? 'seki' : 'alive';
+    else if (root.score < 0) status = 'dead';
+    else status = (gNow.color && looksSeki(board, gNow)) ? 'seki'
+      : (gNow.liberties.length <= 1 ? 'dead' : 'unsettled');
+
+    return {
+      alive: status === 'alive' || status === 'seki',
+      status: status,
+      proof: root.line,
+      nodes: nodes,
+      aborted: aborted
+    };
+  }
+
   /* ---------------- 终局数子（中国规则：子 + 空，含死子判定） ---------------- */
 
   /**
@@ -352,6 +625,7 @@
     eyeAt: eyeAt,
     countEyes: countEyes,
     groupStatus: groupStatus,
+    analyzeLife: analyzeLife,
     estimateScore: estimateScore,
     legalMoves: legalMoves,
     encode: encode,

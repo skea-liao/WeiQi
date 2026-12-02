@@ -76,6 +76,45 @@
     };
   }
 
+  /**
+   * 死活关卡判定：以 Go.analyzeLife 的局部搜索为准。
+   * level.life = { goal: 'live' | 'kill' }，level.anchor 为目标棋块上的锚点。
+   * 轮到对方走时仍能活 → 'live' 胜；轮到对方走仍死 → 'kill' 胜。
+   */
+  function lifeCheck(goal) {
+    return function (ctx) {
+      var lv = ctx.level || {};
+      if (!lv.anchor) return null;
+      var g = Go.groupAt(ctx.board, lv.anchor[0], lv.anchor[1]);
+      if (!g.color) return goal === 'kill' ? 'win' : 'fail';
+      var res = Go.analyzeLife(ctx.board, lv.anchor[0], lv.anchor[1], { toMove: W });
+      if (goal === 'live') return res.alive ? 'win' : null;
+      return res.status === 'dead' ? 'win' : null;
+    };
+  }
+
+  var BASE_SCORE_CACHE = {};
+
+  /**
+   * 官子关卡判定：黑方目数相对开局基准的增长达到 target 即胜。
+   * level.gainTarget = 目标增益（目）。
+   */
+  function gainCheck(target) {
+    return function (ctx) {
+      var lv = ctx.level || {};
+      var key = lv.id || 'anon';
+      if (!BASE_SCORE_CACHE[key]) {
+        var size = lv.size || 9;
+        var b = Go.createBoard(size);
+        (lv.black || []).forEach(function (p) { b[p[1]][p[0]] = B; });
+        (lv.white || []).forEach(function (p) { b[p[1]][p[0]] = W; });
+        BASE_SCORE_CACHE[key] = Go.estimateScore(b, 0).black;
+      }
+      var now = Go.estimateScore(ctx.board, 0).black;
+      return now - BASE_SCORE_CACHE[key] >= target ? 'win' : null;
+    };
+  }
+
   var LEVELS = [
     /* ---------- 第一章：落子与气 ---------- */
     {
@@ -334,6 +373,38 @@
       hint: [2, 5], hints: [[2, 5], [1, 4]], solution: [[2, 5], [1, 4]],
       check: captureTargets([[2, 4], [3, 4], [4, 4], [5, 4]])
     },
+    {
+      id: 'p-life-1', type: 'play', title: '直三做活', tag: '死活',
+      goal: '在直三里做出两只眼，让这块黑棋活下来',
+      tip: '直三的先手要点在正中间：占到中间，就分成了两只眼。',
+      par: 1, maxMoves: 2,
+      black: [[2, 1], [3, 1], [4, 1], [2, 2], [4, 2], [2, 3], [4, 3], [2, 4], [4, 4], [2, 5], [3, 5], [4, 5]],
+      white: (function () {
+        var ws = [];
+        for (var y = 0; y <= 6; y++) ws.push([1, y], [5, y]);
+        for (var x = 1; x <= 5; x++) ws.push([x, 0], [x, 6]);
+        return ws;
+      })(),
+      life: { goal: 'live' }, anchor: [3, 1],
+      hint: [3, 3], hints: [[3, 3]], solution: [[3, 3]],
+      check: lifeCheck('live')
+    },
+    {
+      id: 'p-kill-1', type: 'play', title: '直三点杀', tag: '死活',
+      goal: '点中白棋直三的要害，杀掉这块白棋',
+      tip: '和做活是同一个要点：占到直三正中，白棋就做不出两只眼。',
+      par: 1, maxMoves: 2,
+      white: [[2, 1], [3, 1], [4, 1], [2, 2], [4, 2], [2, 3], [4, 3], [2, 4], [4, 4], [2, 5], [3, 5], [4, 5]],
+      black: (function () {
+        var bs = [];
+        for (var y = 0; y <= 6; y++) bs.push([1, y], [5, y]);
+        for (var x = 1; x <= 5; x++) bs.push([x, 0], [x, 6]);
+        return bs;
+      })(),
+      life: { goal: 'kill' }, anchor: [3, 1],
+      hint: [3, 3], hints: [[3, 3]], solution: [[3, 3]],
+      check: lifeCheck('kill')
+    },
 
     /* ---------- 第六章：布局、官子、数目 ---------- */
     {
@@ -385,6 +456,17 @@
       options: ['41 子', '45 子', '50 子'],
       answer: 1,
       explain: '81 的一半是 40.5，再加上贴 3.75 子的影响，黑棋一般要 45 子以上才稳。'
+    },
+    {
+      id: 'p-endgame-3', type: 'play', title: '封角收官', tag: '官子',
+      goal: '找到角上最大的一手，把中立区变成 5 目黑空',
+      tip: '角上这个点能把整片中立区圈进黑空，是这一带最大的一手。',
+      par: 1, maxMoves: 2,
+      black: [[1, 0], [2, 0], [3, 0], [0, 1], [0, 2], [0, 3], [3, 1], [1, 3], [2, 3], [3, 3]],
+      white: [[5, 1], [5, 2], [5, 3], [6, 2], [4, 4], [5, 4], [6, 4], [7, 2], [7, 3], [7, 4], [4, 2]],
+      gainTarget: 5,
+      hint: [3, 2], hints: [[3, 2]], solution: [[3, 2]],
+      check: gainCheck(5)
     },
 
     /* ---------- 第七章：综合 ---------- */
@@ -464,14 +546,14 @@
         { teach: ['t-eye'], practice: ['p-two-eyes-quiz'] },
         { teach: ['t-eye-false'], practice: ['p-false-eye-quiz'] },
         { teach: ['t-seki'], practice: ['p-seki-quiz'] },
-        { teach: ['t-kill'], practice: ['p-capture-four'] }
+        { teach: ['t-kill', 't-life-straight-three'], practice: ['p-capture-four', 'p-life-1', 'p-kill-1'] }
       ]
     },
     {
       id: 'c6', title: '布局与官子', subtitle: '占角、收官、数目、贴目',
       units: [
         { teach: ['t-opening'], practice: ['p-opening'] },
-        { teach: ['t-endgame'], practice: ['p-endgame-1', 'p-endgame-2'] },
+        { teach: ['t-endgame', 't-endgame-gain'], practice: ['p-endgame-1', 'p-endgame-2', 'p-endgame-3'] },
         { teach: ['t-count'], practice: ['p-count-quiz'] },
         { teach: ['t-komi'], practice: ['p-komi-quiz'] }
       ]
