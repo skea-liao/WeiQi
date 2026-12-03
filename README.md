@@ -41,7 +41,7 @@
 | 8. 自动化测试 | 界面流程靠手点验证，改动怕改坏 | `npm test` 一条命令：引擎/AI 单测 + 真实 `app.js` 对局流程端到端测试 |
 | 9. 教练系统 | 练完没人讲、对局没人带、下完没人复盘 | 新增 `js/coach.js` 教练层：落子实时讲稿、可「先想后看」的提问卡、棋盘推演、终局全盘复盘，计算异步化不卡界面 |
 
-现在打开应用，看到的就是这四个阶段叠加后的形态：**学习路径（讲 + 练）** 与 **对局模式** 并存，互不干扰。
+现在打开应用，看到的就是这些阶段叠加后的形态：**学习路径（讲 + 练）** 与 **对局模式** 并存，互不干扰。
 
 ## 三、现有功能
 
@@ -79,11 +79,12 @@
 - 姓名、已学知识点、关卡星级、断点续玩全部保存在本机
 - 旧版数据会**自动迁移**：旧课程 id、旧关卡编号、旧版页面状态都会映射到新结构，并通过 `p-place` 等规则补齐历史进度，老用户不会丢记录
 - 对局数据独立存储，**升级对局功能不会影响学习进度**
+- **版本号与更新日志**：「我的」页显示当前版本（v2.0.0）与最近几条更新记录；发版时只需在 `js/changelog.js` 追加一条
 
 ### 3.5 PWA 离线能力
 
 - 支持「添加到主屏幕」，全屏竖屏启动
-- Service Worker 预缓存页面与全部脚本样式，断网也能打开已缓存版本
+- Service Worker 预缓存页面与全部脚本样式，断网也能打开已缓存版本（当前缓存版本 `weiqi-first-step-v22`）
 
 ### 3.6 教练系统（v2.0 新增）
 
@@ -114,25 +115,31 @@
 ├── tests/                 # node 测试（无需依赖）
 │   ├── run.js             # 引擎 / AI / 棋盘 / 死活 单元测试
 │   ├── dom.js             # 最小 DOM 仿真，供 UI 流程测试使用
-│   ├── app-flow.js        # 真实 app.js 对局流程端到端测试
+│   ├── app-flow.js        # 真实 app.js 对局流程 + 存档归一化端到端测试
 │   └── coach-flow.js      # 教练讲稿 / 提问卡 / 推演 / 复盘测试
 └── js/
+    ├── store.js           # localStorage 统一封装
     ├── engine.js          # 规则引擎
     ├── ai.js              # 人机对局机器人
+    ├── board.js           # 棋盘坐标命中
     ├── lessons.js         # 27 个知识点的讲解数据
     ├── levels.js          # 34 个关卡数据与章节结构
     ├── coach.js           # 教练层：讲稿、提问、推演、复盘
+    ├── changelog.js       # 版本日志（「我的」页读取）
     └── app.js             # 界面、路由、存储、对局流程
 ```
 
 各模块职责：
 
-- **`js/engine.js`**：极简围棋规则引擎。提供 `createBoard / clone / groupAt / play / encode / decode` 等。`play(board, x, y, color, {koPoint})` 负责落子合法性（越界、占点、打劫）、提子与自杀判定，返回新棋盘与提子列表，是练习和对局共用的唯一规则来源。另有 `Go.analyzeLife(board, x, y, opts)`：对目标棋块做限定深度/节点/范围的局部 alpha-beta 搜索，返回 `{ alive, status, proof, nodes, aborted }`，用于严谨死活判定；`Go.findDeadStones(board, opts)` 在终局按块搜索死子（带节点数与耗时上限，超时即保守返回），`Go.estimateScore(board, komi, deadSet)` 在传入死子集合时先移除死子再计分。
+- **`js/store.js`**：本地存储统一封装，`Store.read / write / remove`（JSON 序列化 + 容错），业务代码不再直接读写 `localStorage`。
+- **`js/engine.js`**：极简围棋规则引擎。提供 `createBoard / clone / groupAt / libertyCount / encode / decode` 等。`play(board, x, y, color, {koPoint})` 负责落子合法性（越界、占点、打劫）、提子与自杀判定，返回新棋盘与提子列表，是练习和对局共用的唯一规则来源。另有棋块与眼位分析：`Go.collectGroups(board)`、`Go.eyeAt(board, x, y, color)`、`Go.countEyes(board, group)`、`Go.groupStatus(board, x, y)`（`alive`/`dead`/`seki`/`unsettled`）、`Go.legalMoves(board, color, koPoint)`；以及严谨死活判定 `Go.analyzeLife(board, x, y, opts)`：对目标棋块做限定深度/节点/范围的局部 alpha-beta 搜索，返回 `{ alive, status, proof, nodes, aborted }`；`Go.findDeadStones(board, opts)` 在终局按块搜索死子（带节点数与耗时上限，超时即保守返回），`Go.estimateScore(board, komi, deadSet)` 在传入死子集合时先移除死子再计分。
 - **`js/ai.js`**：启发式机器人。候选点取自 `Go.legalMoves`（排除自杀与打劫），对候选点逐个评估：吃子、救活自己只剩一口气的棋块、打吃对方、自身气数、贴子连接、边角偏好、开局星位、一层的反吃预判，以及基于 `analyzeLife` 的「自身不死 / 对方死」奖惩（避免送死送吃）；再按难度加入噪声与随机选择，入门档还会按概率漏看吃子/不救棋/看不清死活。全盘无好点时选择停一手。
+- **`js/board.js`**：棋盘坐标命中。`BoardHit.hitPoint(rect, size, clientX, clientY, opts)` 把点击换算成最近交叉点并给出 `valid / dist / raw`（偏移超过 0.45 格视为无效），`BoardHit.clampPoint(size, px, py)` 负责吸附；练习与对局两处点击共用。
 - **`js/lessons.js`**：讲解内容数据（标题、副标题、分步图文、棋盘图示），共 27 个知识点。
 - **`js/levels.js`**：关卡数据（初始棋子、目标、提示、判胜条件、白棋应手、星级标准）与 7 章的学习路径结构，共 34 关；死活/官子关的判胜以 `Go.analyzeLife` 为准。
 - **`js/app.js`**：所有界面与交互。包含 hash 无关的轻量路由（`route.screen` 状态机）、棋盘渲染（DOM + 内联 SVG 网格，非 canvas）、练习流程、对局流程、`localStorage` 读写与迁移。
-- **`js/coach.js`**：教练层。把引擎分析翻译成「人话讲稿」，供教学推演、对局实时提示、复盘共用；含 `classifyMove`（落子事实）、`buildMoveNote` / `buildSituationNote`（讲稿）、`askTarget`（提问卡）、`reviewGame`（全盘复盘）与 `later`（异步包裹）。
+- **`js/coach.js`**：教练层。把引擎分析翻译成「人话讲稿」，供教学推演、对局实时提示、复盘共用；含 `classifyMove`（落子事实）、`buildMoveNote` / `buildSituationNote`（讲稿）、`askTarget`（提问卡）、`reviewGame`（全盘复盘）、`zoneName`（方位词）与 `later`（异步包裹）。
+- **`js/changelog.js`**：版本日志常量 `window.CHANGELOG`，由 `index.html` 在 `app.js` 之前引入；发版时追加一条即可，「我的」页读取展示。
 
 ### 4.3 存储结构
 
@@ -188,11 +195,13 @@ npm test   # = node tests/run.js && node tests/app-flow.js && node tests/coach-f
 
 
 
+### 部署（GitHub Pages）
+
 仓库 `Settings → Pages → Source` 选 **Deploy from a branch**，分支 `main`、目录 `/ (root)` 保存即可。
 
 - 仓库需为 **Public**（GitHub Pages 要求）
 - 每次 `push` 到 `main` 后自动构建发布，约 1–2 分钟生效，无需手动操作
-- 当前版本：**v2.0.0**（Service Worker 缓存 `weiqi-first-step-v20`）
+- 当前版本：**v2.0.0**（Service Worker 缓存 `weiqi-first-step-v22`）
 - 每次改动业务脚本后，记得同步提升 `sw.js` 里的 `CACHE_NAME` 版本号，保证老用户拿到新版本
 - 线上地址：<https://skea-liao.github.io/WeiQi/>
 

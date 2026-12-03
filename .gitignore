@@ -10,6 +10,7 @@ node_modules/
 
 # 部署产物与本地状态
 .surge/
+.trae-html-share-packages/
 *.log
 
 # 临时文件
