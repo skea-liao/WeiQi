@@ -227,6 +227,69 @@ async function main() {
     assert.strictEqual(readGameStore().current.moves.length, movesBefore, '手数保持不变');
   });
 
+  /* ---------- 提示记录：面板翻手 + 弹层回看 ---------- */
+  await boot({ [STATE_KEY]: baseState('auto'), [GAME_KEY]: baseStore('auto') });
+  await startGame();
+
+  /* 依次尝试各点，落进空点即返回（测试不假设 DOM 上有坐标标记） */
+  function playAny() {
+    var cur = readGameStore().current;
+    for (var y = 0; y < 5; y++) for (var x = 0; x < 5; x++) {
+      var before = cur ? cur.moves.length : 0;
+      var b = doc.querySelector('#game-board-wrap .board[data-play]');
+      if (!b) return false;
+      tap(b, x, y, 5);
+      var after = readGameStore().current ? readGameStore().current.moves.length : 0;
+      if (after > before) return true;
+    }
+    return false;
+  }
+
+  playAny();
+  await sleep(1200);   // 用户第 1 手 + 电脑第 2 手
+
+  await t('提示记录：面板显示最新一手', function () {
+    assert.ok($('#coach-panel').innerHTML.indexOf('第 2 手') >= 0, '应显示第 2 手');
+  });
+
+  await t('提示记录：可翻回上一手', function () {
+    clickAct('coach-prev');
+    assert.ok($('#coach-panel').innerHTML.indexOf('第 1 手') >= 0, '应显示第 1 手');
+  });
+
+  playAny();
+  await sleep(1200);   // 用户第 3 手 + 电脑第 4 手
+
+  await t('提示记录：电脑落子不顶掉正在回看的那手', function () {
+    assert.ok($('#coach-panel').innerHTML.indexOf('第 1 手') >= 0, '应仍停在第 1 手');
+    assert.ok(doc.querySelector('[data-act="coach-latest"]'), '应有「新」角标');
+  });
+
+  await t('提示记录：弹层列出每一手', async function () {
+    clickAct('game-coach-log');
+    await sleep(80);
+    var rows = doc.querySelectorAll('.log-row');
+    assert.ok(rows.length >= 4, '应列出至少 4 手，实际 ' + rows.length);
+  });
+
+  await t('提示记录：点任一手跳转主面板', function () {
+    var row0 = doc.querySelector('.log-row[data-i="0"]');
+    assert.ok(row0, '应有第 1 手行');
+    row0.click();
+    assert.ok(!$('#dialog-root').innerHTML, '弹层应关闭');
+    assert.ok($('#coach-panel').innerHTML.indexOf('第 1 手') >= 0, '应跳到第 1 手');
+  });
+
+  await t('提示记录：明棋可收起，收起后不再自动弹出', function () {
+    clickAct('coach-close');
+    assert.ok(doc.querySelector('[data-act="coach-open"]'), '收起后应出现「有新提示」');
+  });
+
+  await t('提示记录：点「有新提示」重新展开', function () {
+    clickAct('coach-open');
+    assert.ok(!doc.querySelector('[data-act="coach-open"]'), '展开后不应再有 trigger');
+  });
+
   /* ---------- 推演关：枷走完后出变体判断 ---------- */
   await boot({ [STATE_KEY]: baseState('auto'), [GAME_KEY]: baseStore('auto') });
   clickAct('tab-path');
