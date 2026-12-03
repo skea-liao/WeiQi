@@ -118,6 +118,15 @@ h1, h2, h3, p { margin: 0; }
 }
 .btn.block { width: 100%; }
 .btn:disabled { opacity: 0.45; box-shadow: none; }
+.btn.danger {
+  background: var(--card);
+  color: #c0392b;
+  box-shadow: var(--shadow-sm);
+  border: 1px solid rgba(192, 57, 43, 0.35);
+}
+.data-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.data-actions .btn { width: 100%; min-height: 46px; font-size: 15px; }
+.data-actions .span2 { grid-column: 1 / -1; }
 
 .card {
   background: var(--card);

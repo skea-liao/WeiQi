@@ -1,9 +1,9 @@
 {
   "name": "weiqi-first-step",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "围棋第一步 · 纯静态 PWA",
   "scripts": {
-    "test": "node tests/run.js && node tests/app-flow.js && node tests/coach-flow.js"
+    "test": "node tests/run.js && node tests/app-flow.js && node tests/coach-flow.js && node tests/save-flow.js"
   }
 }

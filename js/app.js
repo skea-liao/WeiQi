@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.0.0';
+  var APP_VERSION = '2.1.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -57,6 +57,8 @@
       lessons: {},
       levels: {},
       stats: { moves: 0, captures: 0 },
+      weakness: {},
+      mistakes: [],
       last: { screen: 'home' }
     };
   }
@@ -73,9 +75,10 @@
 
   var state = loadState();
 
-  function loadState() {
+  /* obj 可缺省（读 localStorage）；导入存档时直接传入待归一化的对象 */
+  function loadState(obj) {
     try {
-      var obj = Store.read(STORAGE_KEY, null);
+      if (obj === undefined) obj = Store.read(STORAGE_KEY, null);
       if (!obj || typeof obj !== 'object') return defaultState();
 
       var out = defaultState();
@@ -85,6 +88,10 @@
         moves: obj.stats && typeof obj.stats.moves === 'number' ? obj.stats.moves : 0,
         captures: obj.stats && typeof obj.stats.captures === 'number' ? obj.stats.captures : 0
       };
+      out.weakness = obj.weakness && typeof obj.weakness === 'object' && !Array.isArray(obj.weakness) ? obj.weakness : {};
+      out.mistakes = Array.isArray(obj.mistakes)
+        ? obj.mistakes.filter(function (m) { return m && typeof m === 'object'; }).slice(0, 100)
+        : [];
 
       var lessons = {};
       var srcLessons = obj.lessons && typeof obj.lessons === 'object' ? obj.lessons : {};
@@ -186,9 +193,10 @@
     };
   }
 
-  function loadGameStore() {
+  /* obj 可缺省（读 localStorage）；导入存档时直接传入待清洗的对象 */
+  function loadGameStore(obj) {
     try {
-      var obj = Store.read(GAME_KEY, null);
+      if (obj === undefined) obj = Store.read(GAME_KEY, null);
       if (!obj || typeof obj !== 'object') return defaultGameStore();
       var out = defaultGameStore();
       var st = obj.settings && typeof obj.settings === 'object' ? obj.settings : {};
@@ -2044,6 +2052,126 @@
     return html + '</div>';
   }
 
+  /* ---------------- 数据：导出 / 导入 / 清除 / 分享 ---------------- */
+
+  var pendingImport = null;
+
+  function exportSave() {
+    var text = JSON.stringify(Store.buildExport(state, gameStore));
+    var ok = false;
+    try {
+      if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
+        var blob = new Blob([text], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'weiqi-first-step-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        ok = true;
+      }
+    } catch (e) { ok = false; }
+    /* 不支持下载的环境（含测试仿真）：把文本挂到全局，便于断言 */
+    try { window.__weiqiExportText = text; } catch (e2) {}
+    toast(ok ? '已导出存档 JSON' : '已生成存档文本');
+  }
+
+  function importText(text) {
+    var payload = null;
+    try { payload = JSON.parse(String(text)); } catch (e) { payload = null; }
+    var chk = payload ? Store.validateImport(payload) : { ok: false, reason: '不是有效的存档文件' };
+    if (!chk.ok) { toast(chk.reason); return; }
+    pendingImport = payload;
+    showDialog(
+      '<div class="sheet">' +
+      '<h2>导入存档</h2>' +
+      '<p>导入会覆盖当前的学习进度与对局记录，确定继续吗？</p>' +
+      '<div class="sheet-actions">' +
+      '<button class="btn primary block" data-act="me-import-yes">覆盖并导入</button>' +
+      '<button class="btn ghost block" data-act="close-dialog">取消</button>' +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  function applyImport() {
+    if (!pendingImport) return;
+    state = loadState(pendingImport.study);
+    gameStore = loadGameStore(pendingImport.game);
+    saveState();
+    saveGameStore();
+    cancelAI();
+    game = restoreGame(gameStore.current);
+    pendingImport = null;
+    closeDialog();
+    go('home');
+    toast('导入成功，已恢复进度');
+  }
+
+  function clearAll() {
+    Store.remove(STORAGE_KEY);
+    Store.remove(GAME_KEY);
+    state = defaultState();
+    gameStore = defaultGameStore();
+    cancelAI();
+    game = null;
+    pendingImport = null;
+    closeDialog();
+    go('home');
+    toast('已清除全部数据');
+  }
+
+  function buildShareText() {
+    var lvd = levelsDoneCount();
+    var rec = gameStore.records && gameStore.records.length ? gameStore.records[0] : null;
+    var last;
+    if (!rec) {
+      last = '还没有对局记录';
+    } else {
+      var res = rec.result === 'win' ? '胜' : (rec.result === 'loss' ? '负' : '和');
+      var sz = typeof rec.size === 'number' ? rec.size + '路' : '';
+      last = '最近' + sz + '对局' + res + (typeof rec.moves === 'number' ? '（' + rec.moves + ' 手）' : '');
+    }
+    return '我是' + (state.name || '小棋手') + '，在「围棋第一步」已经通过 ' + lvd + '/' + LEVELS.length +
+      ' 关，累计落子 ' + (state.stats.moves || 0) + ' 手。' + last + '。\n围棋第一步 · 手机打开即玩';
+  }
+
+  function legacyCopyText(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand ? !!document.execCommand('copy') : false;
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  function shareProgress() {
+    var text = buildShareText();
+    if (navigator.share) {
+      try {
+        navigator.share({ title: '围棋第一步', text: text }).catch(function () {});
+        return;
+      } catch (e) { /* 不支持时退回复制 */ }
+    }
+    var copied = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        navigator.clipboard.writeText(text).then(function () {
+          toast('已复制，去粘贴分享吧');
+        }, function () {
+          toast(legacyCopyText(text) ? '已复制，去粘贴分享吧' : '复制失败，请长按选择文本');
+        });
+        return;
+      } catch (e) { copied = legacyCopyText(text); }
+    }
+    toast(copied || legacyCopyText(text) ? '已复制，去粘贴分享吧' : '复制失败，请长按选择文本');
+  }
+
   function viewMe() {
     var ld = lessonsDoneCount(), lvd = levelsDoneCount();
     var firstBadge = lvd > 0;
@@ -2074,8 +2202,23 @@
       '</div>' +
       changelogCard() +
       '<div class="note-card">' +
+      '<h3>数据</h3>' +
+      '<div class="stat-rows" style="text-align:left;margin-top:8px">' +
+      '<div class="stat-row"><span>已过关卡</span><b>' + lvd + ' / ' + LEVELS.length + '</b></div>' +
+      '<div class="stat-row"><span>对局记录</span><b>' + (gameStore.records ? gameStore.records.length : 0) + ' 局</b></div>' +
+      '</div>' +
+      '<div class="data-actions">' +
+      '<button class="btn ghost" data-act="me-export">导出存档</button>' +
+      '<button class="btn ghost" data-act="me-import">导入存档</button>' +
+      '<button class="btn danger span2" data-act="me-clear">清除数据</button>' +
+      '<button class="btn jade span2" data-act="me-share">分享成绩</button>' +
+      '</div>' +
+      '<p class="fade-note" style="margin-top:10px">存档为单个 JSON 文件，换手机后可在本页导入；导入与清除都会先让你确认。</p>' +
+      '</div>' +
+      '<input type="file" id="import-file" accept="application/json" style="display:none">' +
+      '<div class="note-card">' +
       '<h3>进度保存在哪里</h3>' +
-      '你的名字、学习进度和每个练习的星级都保存在这台手机的浏览器里。只要不清除浏览器数据、不用无痕模式，下次打开会自动接着上次的状态。' +
+      '你的名字、学习进度和每个练习的星级都保存在这台手机的浏览器里。只要不清除浏览器数据、不用无痕模式，下次打开会自动接着上次的状态。需要换设备时，用上方「导出存档 / 导入存档」。' +
       '</div>' +
       '<div class="note-card">' +
       '<h3>把「围棋第一步」放到桌面</h3>' +
@@ -2462,6 +2605,27 @@
         break;
       }
       case 'close-dialog': closeDialog(); break;
+      case 'me-export': exportSave(); break;
+      case 'me-import': {
+        var fileInput = $('#import-file');
+        if (fileInput) fileInput.click();
+        break;
+      }
+      case 'me-import-yes': applyImport(); break;
+      case 'me-clear':
+        showDialog(
+          '<div class="sheet">' +
+          '<h2>清除全部数据</h2>' +
+          '<p>将删除这台设备上的学习进度、练习星级与对局记录，且无法恢复。确定继续吗？</p>' +
+          '<div class="sheet-actions">' +
+          '<button class="btn danger block" data-act="me-clear-yes">确认清除</button>' +
+          '<button class="btn ghost block" data-act="close-dialog">取消</button>' +
+          '</div>' +
+          '</div>'
+        );
+        break;
+      case 'me-clear-yes': clearAll(); break;
+      case 'me-share': shareProgress(); break;
     }
   });
 
@@ -2474,6 +2638,19 @@
       var btn2 = $('[data-act="save-name"]');
       if (btn2) btn2.click();
     }
+  });
+
+  /* ---------- 导入存档文件 ---------- */
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (!t || t.id !== 'import-file') return;
+    var f = t.files && t.files[0];
+    if (f) {
+      var reader = new FileReader();
+      reader.onload = function () { importText(reader.result == null ? '' : String(reader.result)); };
+      try { reader.readAsText(f); } catch (err) { toast('读取文件失败'); }
+    }
+    try { t.value = ''; } catch (err) {}
   });
 
   /* ---------------- 启动 ---------------- */
