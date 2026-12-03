@@ -1,0 +1,4 @@
+#!/bin/sh
+# 推送前门禁：一致性检查 + 全量测试，任一失败即拒绝推送。
+# 启用方式（对本仓库生效）：git config core.hooksPath .githooks
+npm test

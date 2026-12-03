@@ -225,6 +225,8 @@ npm run release # 发布前检查：先跑 npm test，再看工作区状态并�
 - 业务脚本（`js/`、`styles.css`、`index.html`、`sw.js`）有变 → 必 bump 四处版本号（`js/changelog.js` 首条 / `js/app.js` 的 `APP_VERSION` / `package.json` 的 `version` / `sw.js` 的 `CACHE_VERSION`），手机才会弹更新提示。
 - 纯文档改动 → 不必 bump，直接推。
 - 一个可独立交付的小改动单元一推，不推半成品。
+- 推送前门禁：本地钩子 `.githooks/pre-push`（需执行一次 `git config core.hooksPath .githooks` 启用）与 GitHub Actions CI 都会自动跑 `npm test`，不一致直接拦下。
+- 推送后可在浏览器打开线上地址做客观校验（当前版本号、关键功能是否正常）。
 - 推送后 GitHub Pages 自动构建，手机下次打开即拉新版本。
 
 ## 六、已知限制
