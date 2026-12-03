@@ -137,6 +137,7 @@ async function main() {
     assert.ok(['win', 'loss', 'draw'].indexOf(rec.result) >= 0, '应有胜负结果');
     assert.strictEqual(rec.size, 5);
     assert.strictEqual(rec.moves, 47);
+    assert.ok(Array.isArray(rec.line) && rec.line.length === 47, '记录应保存完整棋谱');
     assert.ok($('[data-act="game-again"]'), '终局弹窗应提供再来一局');
   });
 
@@ -266,6 +267,57 @@ async function main() {
     await t('旧版本迁移：stats 非对象时被归一化为 0', function () {
       assert.strictEqual(readState().stats.moves, 0);
       assert.strictEqual(readState().name, '旧档');
+    });
+  })();
+
+  /* ---------- 场景五：点对局记录进入复盘 ---------- */
+  await (async function () {
+    await bootWith(
+      JSON.stringify({ v: 2, name: '记录棋', lessons: {}, levels: {}, stats: { moves: 0, captures: 0 }, last: { screen: 'home' } }),
+      JSON.stringify({
+        v: 1, settings: { size: 5, difficulty: 'easy' }, current: null,
+        records: [{
+          at: Date.now(), size: 5, difficulty: 'easy', result: 'win', reason: 'score',
+          moves: 3, line: [[2, 2], [1, 1], [0, 0]], black: 12, white: 6, komi: 0
+        }]
+      })
+    );
+
+    await t('大厅记录行可点击并带复盘入口', function () {
+      clickAct('tab-game');
+      var row = doc.querySelector('[data-act="record-open"]');
+      assert.ok(row, '应有可点击的记录行');
+      assert.ok(row.querySelector('.rec-go'), '应有复盘标识');
+    });
+
+    await t('点击记录进入复盘，时间轴手数正确', async function () {
+      doc.querySelector('[data-act="record-open"]').click();
+      await sleep(60);
+      assert.ok($('.review-screen'), '应进入复盘页');
+      assert.strictEqual(doc.querySelectorAll('.rv-pill').length, 3, '应有 3 手时间轴');
+    });
+
+    await t('退出记录复盘回到对局大厅', function () {
+      clickAct('review-close');
+      assert.ok($('[data-act="game-start"]'), '应回到对局大厅');
+      assert.strictEqual($('.review-screen'), null, '不应还停在复盘页');
+    });
+
+    await bootWith(
+      JSON.stringify({ v: 2, name: '旧记录棋', lessons: {}, levels: {}, stats: { moves: 0, captures: 0 }, last: { screen: 'home' } }),
+      JSON.stringify({
+        v: 1, settings: { size: 5, difficulty: 'easy' }, current: null,
+        records: [{ at: Date.now(), size: 5, difficulty: 'easy', result: 'loss', reason: 'resign', moves: 9 }]
+      })
+    );
+
+    await t('老记录无棋谱：行仍可点但提示无法复盘', function () {
+      clickAct('tab-game');
+      var row = doc.querySelector('[data-act="record-open"]');
+      assert.ok(row, '老记录行仍应渲染');
+      assert.strictEqual(row.querySelector('.rec-go'), null, '无棋谱不应有复盘标识');
+      row.click();
+      assert.ok($('#toast').textContent.indexOf('没有保存棋谱') >= 0, '应提示无法复盘');
     });
   })();
 

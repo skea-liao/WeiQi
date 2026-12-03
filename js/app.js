@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.1.0';
+  var APP_VERSION = '2.3.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -1533,6 +1533,7 @@
       result: game.result.outcome,
       reason: game.result.reason,
       moves: game.moves.length,
+      line: game.moves.slice(),   /* 存下棋谱，之后点记录可随时复盘 */
       captures: { b: game.captures.b, w: game.captures.w }
     };
     if (game.result.reason === 'score') {
@@ -1636,7 +1637,42 @@
 
   /* ---------------- 教练：对局实时提示 ---------------- */
   var coachState = { note: null, open: false, ask: false };
-  var reviewState = { active: false, size: 5, timeline: [], index: 0, summary: null, keyPoint: null, alt: null };
+  var reviewState = { active: false, size: 5, timeline: [], index: 0, summary: null, keyPoint: null, alt: null, record: null };
+  var liveGameBeforeReview = null;   /* 复盘历史记录时，先保住正在进行的那盘 */
+
+  /* 从对局记录还原出一盘已结束的对局，用于随时复盘。
+     老记录没有 line 时，若就是刚下完的那盘（内存里还留着棋谱）也允许复盘。 */
+  function recordGame(rec) {
+    if (!rec || GAME_SIZES.indexOf(rec.size) < 0) return null;
+    var line = Array.isArray(rec.line) ? rec.line : null;
+    if (!line && game && game.over && game.size === rec.size && game.moves.length === rec.moves) {
+      line = game.moves;
+    }
+    if (!line || !line.length) return null;
+    var g = {
+      size: rec.size,
+      difficulty: rec.difficulty || 'easy',
+      moves: line.map(sanitizeMove),
+      board: null,
+      captures: { b: 0, w: 0 },
+      lastMove: null,
+      koPoint: null,
+      turn: BLACK,
+      over: true,
+      thinking: false,
+      passStreak: 0,
+      deadSet: {}
+    };
+    rebuildGame(g);
+    g.result = {
+      reason: rec.reason || 'score',
+      outcome: rec.result || 'draw',
+      black: typeof rec.black === 'number' ? rec.black : null,
+      white: typeof rec.white === 'number' ? rec.white : null,
+      komi: typeof rec.komi === 'number' ? rec.komi : null
+    };
+    return g;
+  }
 
   /* 这一手能不能「先想后看」，判定逻辑在 coach.js（Coach.askTarget） */
   function coachAskTarget(n) {
@@ -1730,8 +1766,15 @@
     setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 2600);
   }
 
-  function startReview() {
-    if (!game || typeof Coach === 'undefined' || !Coach.reviewGame) { toast('暂时无法复盘'); return; }
+  function startReview(rec) {
+    var g = game;
+    var fromRecord = null;
+    if (rec) {
+      g = recordGame(rec);
+      if (!g) { toast('这盘没有保存棋谱，无法复盘'); return; }
+      fromRecord = rec;
+    }
+    if (!g || typeof Coach === 'undefined' || !Coach.reviewGame) { toast('暂时无法复盘'); return; }
     cancelAI();   /* 复盘期间冻结实战：电脑不再落子（决策①：不污染实际对局） */
     coachState.note = null;
     coachState.open = false;
@@ -1741,15 +1784,17 @@
     Coach.later(function () {
       var rev;
       try {
-        rev = Coach.reviewGame(game.size, game.moves, {
-          outcome: game.result ? game.result.outcome : null,
-          komi: komiFor(game.size),
+        rev = Coach.reviewGame(g.size, g.moves, {
+          outcome: g.result ? g.result.outcome : null,
+          komi: komiFor(g.size),
           strict: gameStore.settings.coachStrict === true
         });
       } catch (e) { toast('暂时无法复盘'); return; }
       closeDialog();
       var n = rev.timeline.length;
-      reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: n ? n - 1 : 0, summary: rev.summary, keyPoint: null, alt: null };
+      if (fromRecord) liveGameBeforeReview = game;   /* 还原前先保住正在进行的那盘 */
+      game = g;
+      reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: n ? n - 1 : 0, summary: rev.summary, keyPoint: null, alt: null, record: fromRecord };
       route.screen = 'game';
       route.lobby = false;
       render();
@@ -1758,9 +1803,19 @@
 
   /* 退出复盘：恢复实战状态（对局未结束则把电脑的应手接回来） */
   function closeReview() {
+    var rec = reviewState.record;
     reviewState.active = false;
     reviewState.keyPoint = null;
     reviewState.alt = null;
+    reviewState.record = null;
+    if (rec) {
+      game = liveGameBeforeReview;
+      liveGameBeforeReview = null;
+      route.screen = 'game';
+      route.lobby = true;
+      render();
+      return;
+    }
     render();
     if (game && game.over) showGameResultDialog();
     else if (game && game.turn === WHITE) maybeAIMove();
@@ -1928,7 +1983,7 @@
 
     var wins = gameWins(), losses = gameLosses();
 
-    var records = gameStore.records.slice(0, 8).map(function (r) {
+    var records = gameStore.records.slice(0, 8).map(function (r, i) {
       var meta = levelMeta(r.difficulty);
       var label = r.result === 'win' ? '胜' : (r.result === 'loss' ? '负' : '和');
       var cls = r.result === 'win' ? 'win' : (r.result === 'loss' ? 'loss' : 'draw');
@@ -1936,11 +1991,13 @@
       var md = (d.getMonth() + 1) + '月' + d.getDate() + '日';
       var score = (r.reason === 'score' && typeof r.black === 'number')
         ? '黑 ' + r.black + ' · 白 ' + r.white : '认输';
-      return '<div class="record-row">' +
+      var canReview = Array.isArray(r.line) ? r.line.length > 0 : !!(game && game.over && game.size === r.size && game.moves.length === r.moves);
+      return '<button class="record-row' + (canReview ? '' : ' disabled') + '" data-act="record-open" data-index="' + i + '">' +
         '<span class="rec-badge ' + cls + '">' + label + '</span>' +
         '<span class="rec-info"><b>' + r.size + ' 路 · ' + esc(meta.name) + '</b>' +
         '<small>' + md + ' · ' + r.moves + ' 手 · ' + esc(score) + '</small></span>' +
-        '</div>';
+        (canReview ? '<span class="rec-go">复盘</span>' : '') +
+        '</button>';
     }).join('');
 
     var recordBlock = gameStore.records.length
@@ -2034,8 +2091,7 @@
 
   /* ---------------- 我的 ---------------- */
 
-  function changelogHtml() {
-    var log = typeof CHANGELOG !== 'undefined' && CHANGELOG.length ? CHANGELOG.slice(0, 3) : [];
+  function changelogItemsHtml(log) {
     var html = '';
     for (var i = 0; i < log.length; i++) {
       var c = log[i];
@@ -2050,6 +2106,162 @@
       }
     }
     return html;
+  }
+
+  function changelogHtml() {
+    var log = typeof CHANGELOG !== 'undefined' && CHANGELOG.length ? CHANGELOG.slice(0, 3) : [];
+    return changelogItemsHtml(log);
+  }
+
+  /* ---------------- 版本更新：检测 / 提示 / 手动检查 ---------------- */
+
+  var SEEN_VERSION_KEY = 'weiqi-first-step:seen-version';
+
+  function getSeenVersion() {
+    var v = Store.read(SEEN_VERSION_KEY, '');
+    return typeof v === 'string' ? v : '';
+  }
+
+  function setSeenVersion(v) {
+    Store.write(SEEN_VERSION_KEY, v);
+  }
+
+  /* '2.1.0' 与 '2.0.9' 逐段按数字比较，返回 1 / 0 / -1 */
+  function cmpVersion(a, b) {
+    var pa = String(a || '').split('.');
+    var pb = String(b || '').split('.');
+    var n = Math.max(pa.length, pb.length);
+    for (var i = 0; i < n; i++) {
+      var x = parseInt(pa[i], 10) || 0;
+      var y = parseInt(pb[i], 10) || 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+
+  /* 比 seen 新的日志条目（CHANGELOG 按新到旧排列） */
+  function newChangelog(seen) {
+    var out = [];
+    if (typeof CHANGELOG === 'undefined') return out;
+    for (var i = 0; i < CHANGELOG.length; i++) {
+      if (cmpVersion(CHANGELOG[i].v, seen) > 0) out.push(CHANGELOG[i]);
+    }
+    return out;
+  }
+
+  function swReg() {
+    try {
+      if (window.__weiqiSW) return window.__weiqiSW;
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+        navigator.serviceWorker.getRegistration().then(function (reg) {
+          if (reg) window.__weiqiSW = reg;
+        }).catch(function () {});
+      }
+    } catch (e) {}
+    return window.__weiqiSW || null;
+  }
+
+  var pendingUpdate = null;
+
+  function showUpdateBar() {
+    var el = document.getElementById('update-bar');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'update-bar';
+      el.className = 'update-bar';
+      document.body.appendChild(el);
+    }
+    el.innerHTML =
+      '<span class="ub-text">发现新版本 v' + esc(APP_VERSION) + '</span>' +
+      '<span class="ub-actions">' +
+      '<button class="ub-btn" data-act="sw-update-now">立即更新</button>' +
+      '<button class="ub-btn ub-ghost" data-act="sw-update-log">看看更新</button>' +
+      '</span>';
+    el.classList.add('show');
+  }
+
+  function hideUpdateBar() {
+    var el = document.getElementById('update-bar');
+    if (el) el.classList.remove('show');
+  }
+
+  /* 弹「已更新到 vX」说明，列出比上次看到的新条目 */
+  function showWhatsNew() {
+    var items = newChangelog(getSeenVersion());
+    if (!items.length) {
+      items = typeof CHANGELOG !== 'undefined' ? CHANGELOG.slice(0, 3) : [];
+    }
+    setSeenVersion(APP_VERSION);
+    if (!items.length) return;
+    showDialog(
+      '<div class="sheet">' +
+      '<h2>已更新到 v' + esc(APP_VERSION) + '</h2>' +
+      '<div class="sheet-log">' + changelogItemsHtml(items) + '</div>' +
+      '<div class="sheet-actions"><button class="btn primary block" data-act="close-dialog">知道了</button></div>' +
+      '</div>'
+    );
+  }
+
+  /* 立即应用等待中的新 SW；接管后 controllerchange 会刷新页面 */
+  function applyUpdate() {
+    var w = pendingUpdate;
+    if (!w) { checkUpdate(); return; }
+    try { w.postMessage({ type: 'weiqi-skip-waiting' }); } catch (e) {}
+    hideUpdateBar();
+    toast('正在更新，稍候…');
+  }
+
+  /* 手动检查更新：强制浏览器比对 sw.js，新版本由事件监听自动提示 */
+  function checkUpdate() {
+    var reg = swReg();
+    if (!reg || !navigator.onLine) { toast('当前无法检查更新，稍后再试'); return; }
+    toast('正在检查更新…');
+    var timer = setTimeout(function () {
+      if (!pendingUpdate) toast('已是最新版本');
+    }, 2600);
+    try {
+      reg.update().catch(function () {
+        clearTimeout(timer);
+        toast('检查更新失败，稍后再试');
+      });
+    } catch (e) {
+      clearTimeout(timer);
+      toast('检查更新失败，稍后再试');
+    }
+  }
+
+  function bindSWUpdate(reg) {
+    if (!reg) return;
+    var onWaiting = function () {
+      if (reg.waiting) {
+        pendingUpdate = reg.waiting;
+        showUpdateBar();
+      }
+    };
+    if (reg.waiting) onWaiting();
+    reg.addEventListener('updatefound', function () {
+      var sw = reg.installing;
+      if (!sw) return;
+      sw.addEventListener('statechange', function () {
+        if (sw.state === 'installed' && reg.waiting) onWaiting();
+      });
+    });
+  }
+
+  function setupSWUpdate() {
+    if (!('serviceWorker' in navigator) || !navigator.serviceWorker) return;
+    var reg = swReg();
+    if (reg) { bindSWUpdate(reg); return; }
+    window.__weiqiSWReady = function (r) { bindSWUpdate(r); };
+  }
+
+  /* 进入应用时，若内容版本比上次看到的新，弹一次更新说明 */
+  function announceNewVersion() {
+    var seen = getSeenVersion();
+    if (!seen) { setSeenVersion(APP_VERSION); return; }
+    /* 有等待中的新 SW 时，交给底部提示条引导，避免弹窗叠加 */
+    if (pendingUpdate) return;
+    if (cmpVersion(APP_VERSION, seen) > 0) setTimeout(showWhatsNew, 600);
   }
 
   /* ---------------- 数据：导出 / 导入 / 清除 / 分享 ---------------- */
@@ -2212,6 +2424,7 @@
       row('me-clear', '清除数据', '', true) +
       '</div>' +
       '<div class="me-group">' +
+      row('me-update', '检查更新', '检查新版本') +
       row('me-changelog', '版本与更新', 'v' + esc(APP_VERSION)) +
       row('me-desktop', '放到桌面') +
       '</div>' +
@@ -2337,7 +2550,14 @@
     var btn = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!btn) return;
     var act = btn.dataset.act;
-    if (reviewState.active && act.indexOf('review-') !== 0) reviewState.active = false;
+    if (reviewState.active && act.indexOf('review-') !== 0) {
+      if (reviewState.record) {
+        game = liveGameBeforeReview;
+        liveGameBeforeReview = null;
+        reviewState.record = null;
+      }
+      reviewState.active = false;
+    }
 
     switch (act) {
       case 'tab-game': closeDialog(); go('game'); break;
@@ -2421,6 +2641,12 @@
         go('game', { lobby: true });
         break;
       case 'game-review': startReview(); break;
+      case 'record-open': {
+        var ridx = Number(btn.dataset.index) || 0;
+        var rrec = gameStore.records[ridx];
+        if (rrec) startReview(rrec);
+        break;
+      }
       case 'review-close':
         closeReview();
         break;
@@ -2593,6 +2819,8 @@
         break;
       }
       case 'close-dialog': closeDialog(); break;
+      case 'sw-update-now': applyUpdate(); break;
+      case 'sw-update-log': showWhatsNew(); break;
       case 'me-export': exportSave(); break;
       case 'me-import': {
         var fileInput = $('#import-file');
@@ -2614,6 +2842,7 @@
         break;
       case 'me-clear-yes': clearAll(); break;
       case 'me-share': shareProgress(); break;
+      case 'me-update': checkUpdate(); break;
       case 'me-changelog':
         showDialog(
           '<div class="sheet">' +
@@ -2663,6 +2892,8 @@
 
   function boot() {
     renderTabbar();
+    announceNewVersion();
+    setupSWUpdate();
     if (!state.name) {
       go('welcome');
       return;

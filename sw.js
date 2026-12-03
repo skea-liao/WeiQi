@@ -1,4 +1,7 @@
-const CACHE_NAME = 'weiqi-first-step-v24';
+/* 发版约定：每次发布需同步递增 CACHE_VERSION（与 js/app.js 的 APP_VERSION、
+ * js/changelog.js 最新条目保持一致），旧缓存会在 activate 时清理。 */
+const CACHE_VERSION = 'v26';
+const CACHE_NAME = 'weiqi-first-step-' + CACHE_VERSION;
 const ASSETS = [
   './',
   'index.html',
@@ -32,12 +35,34 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+/* 页面请求立即应用新版本（skipWaiting） */
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'weiqi-skip-waiting') self.skipWaiting();
+});
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  /* 导航请求（打开 / 刷新页面）：优先网络，保证拿到最新 HTML；失败回退缓存 */
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req).then((res) => {
+        if (res && res.status === 200) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      }).catch(() => {
+        return caches.match(req).then((hit) => hit || caches.match('./index.html'));
+      })
+    );
+    return;
+  }
+
+  /* 静态资源：优先缓存，命中即返回；未命中再走网络并写入缓存 */
   event.respondWith(
     caches.match(req).then((hit) => {
       if (hit) return hit;
@@ -47,7 +72,7 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
         }
         return res;
-      }).catch(() => caches.match('./index.html'));
+      });
     })
   );
 });

@@ -747,6 +747,42 @@ h1, h2, h3, p { margin: 0; }
 .tabbar button.on { color: var(--accent-2); background: rgba(196, 85, 58, 0.08); }
 .tabbar button.on .ti { filter: none; opacity: 1; transform: translateY(-1px); }
 
+/* ---------- 更新提示条 ---------- */
+.update-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  transform: translate(-50%, 16px);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 24px);
+  max-width: 500px;
+  padding: 10px 12px 10px 16px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: 0 14px 34px rgba(94, 70, 42, 0.22);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.update-bar.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.ub-text { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 700; color: var(--ink); }
+.ub-actions { display: flex; gap: 8px; flex: none; }
+.ub-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 800;
+  background: linear-gradient(160deg, #cf6244, var(--accent-2));
+  color: #fff8f2;
+}
+.ub-btn.ub-ghost { background: var(--card-2); color: var(--ink-2); }
+.ub-btn:active { transform: scale(0.96); }
+
 /* ---------- overlay / dialog ---------- */
 .overlay {
   position: fixed; inset: 0; z-index: 50;
@@ -975,10 +1011,28 @@ h1, h2, h3, p { margin: 0; }
 .record-list { display: grid; gap: 8px; }
 .record-row {
   display: flex; align-items: center; gap: 11px;
+  width: 100%;
   padding: 10px 13px;
   background: var(--card);
+  border: none;
   border-radius: 14px;
   box-shadow: var(--shadow-sm);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform .12s ease;
+}
+.record-row:active { transform: scale(.985); }
+.record-row.disabled { cursor: default; opacity: .72; }
+.record-row.disabled:active { transform: none; }
+.rec-go {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-2);
+  background: var(--accent-soft);
+  border-radius: 8px;
+  padding: 4px 8px;
 }
 .rec-badge {
   width: 30px; height: 30px; border-radius: 9px;
