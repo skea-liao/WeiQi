@@ -120,7 +120,9 @@
 │   ├── dom.js             # 最小 DOM 仿真，供 UI 流程测试使用
 │   ├── app-flow.js        # 真实 app.js 对局流程 + 存档归一化端到端测试
 │   ├── coach-flow.js      # 教练讲稿 / 提问卡 / 推演 / 复盘测试
-│   └── save-flow.js       # 导出 / 导入 / 清除 / 分享 端到端测试
+│   ├── save-flow.js       # 导出 / 导入 / 清除 / 分享 端到端测试
+│   ├── consistency.js     # 发版一致性检查（版本号 / 缓存号是否漂移）
+│   └── release.js         # 发布前工作区检查与推送提示
 └── js/
     ├── store.js           # localStorage 统一封装
     ├── engine.js          # 规则引擎
@@ -194,13 +196,16 @@ node -e "var h=require('http'),f=require('fs'),p=require('path');h.createServer(
 无需安装依赖，一条命令跑全部测试：
 
 ```bash
-npm test   # = node tests/run.js && node tests/app-flow.js && node tests/coach-flow.js && node tests/save-flow.js
+npm test        # = consistency.js + run.js + app-flow.js + coach-flow.js + save-flow.js
+npm run release # 发布前检查：先跑 npm test，再看工作区状态并提示推送
 ```
 
 - `tests/run.js`：引擎、AI、棋盘命中、死活与终局死子判定的单元测试。
 - `tests/app-flow.js`：用 `tests/dom.js` 的最小 DOM 仿真加载真实 `js/app.js`，派发点击驱动对局流程（开局、落子、电脑应手、停一手数子、悔棋、认输、重开），断言以 `localStorage` 存档与渲染结果为准，不改动生产代码。
 - `tests/coach-flow.js`：教练层测试，覆盖讲稿事实、提问卡目标、棋盘推演、全盘复盘等。
 - `tests/save-flow.js`：用同一套 DOM 仿真加载真实 `app.js`，驱动导出、导入（含非法文件拦截与旧档归一化）、清除二次确认与分享文案。
+- `tests/consistency.js`：发版一致性检查，校验 `APP_VERSION` / `package.json` / changelog 首条版本一致、`CACHE_VERSION` 合法、README 当前版本号与缓存号同步。
+- `tests/release.js`：发布前查看工作区是否干净并提示推送命令。
 
 
 
@@ -213,6 +218,14 @@ npm test   # = node tests/run.js && node tests/app-flow.js && node tests/coach-f
 - 当前版本：**v2.3.0**（Service Worker 缓存 `weiqi-first-step-v26`）
 - 每次改动业务脚本后，记得同步提升 `sw.js` 里的 `CACHE_VERSION` 版本号，保证老用户拿到新版本
 - 线上地址：<https://skea-liao.github.io/WeiQi/>
+
+### 发布规则（推送 = 发布到手机）
+
+- 推送前跑 `npm run release`：一致性检查 + 全量测试全绿，并确认工作区已提交。
+- 业务脚本（`js/`、`styles.css`、`index.html`、`sw.js`）有变 → 必 bump 四处版本号（`js/changelog.js` 首条 / `js/app.js` 的 `APP_VERSION` / `package.json` 的 `version` / `sw.js` 的 `CACHE_VERSION`），手机才会弹更新提示。
+- 纯文档改动 → 不必 bump，直接推。
+- 一个可独立交付的小改动单元一推，不推半成品。
+- 推送后 GitHub Pages 自动构建，手机下次打开即拉新版本。
 
 ## 六、已知限制
 
