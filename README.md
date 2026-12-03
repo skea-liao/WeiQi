@@ -87,7 +87,7 @@
 ### 3.5 PWA 离线能力
 
 - 支持「添加到主屏幕」，全屏竖屏启动
-- Service Worker 预缓存页面与全部脚本样式，断网也能打开已缓存版本（当前缓存版本 `weiqi-first-step-v23`）
+- Service Worker 预缓存页面与全部脚本样式，断网也能打开已缓存版本（当前缓存版本 `weiqi-first-step-v24`）
 
 ### 3.6 教练系统（v2.0 新增）
 
@@ -210,7 +210,7 @@ npm test   # = node tests/run.js && node tests/app-flow.js && node tests/coach-f
 
 - 仓库需为 **Public**（GitHub Pages 要求）
 - 每次 `push` 到 `main` 后自动构建发布，约 1–2 分钟生效，无需手动操作
-- 当前版本：**v2.1.0**（Service Worker 缓存 `weiqi-first-step-v23`）
+- 当前版本：**v2.1.0**（Service Worker 缓存 `weiqi-first-step-v24`）
 - 每次改动业务脚本后，记得同步提升 `sw.js` 里的 `CACHE_NAME` 版本号，保证老用户拿到新版本
 - 线上地址：<https://skea-liao.github.io/WeiQi/>
 

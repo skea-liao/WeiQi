@@ -2034,9 +2034,9 @@
 
   /* ---------------- 我的 ---------------- */
 
-  function changelogCard() {
+  function changelogHtml() {
     var log = typeof CHANGELOG !== 'undefined' && CHANGELOG.length ? CHANGELOG.slice(0, 3) : [];
-    var html = '<div class="note-card"><h3>版本 v' + esc(APP_VERSION) + '</h3>';
+    var html = '';
     for (var i = 0; i < log.length; i++) {
       var c = log[i];
       html += '<div style="margin-top:9px"><b>v' + esc(c.v) + '</b> · ' + esc(c.date) +
@@ -2049,7 +2049,7 @@
         html += '</div>';
       }
     }
-    return html + '</div>';
+    return html;
   }
 
   /* ---------------- 数据：导出 / 导入 / 清除 / 分享 ---------------- */
@@ -2178,56 +2178,44 @@
     var captureBadge = (state.stats.captures || 0) >= 10;
     var bookBadge = ld === LESSONS.length;
     var allBadge = lvd === LEVELS.length;
+    function row(act, label, value, danger) {
+      return '<button class="me-row' + (danger ? ' danger' : '') + '" data-act="' + act + '">' +
+        '<span class="me-label">' + label + '</span>' +
+        '<span class="me-value">' + (value || '') + '</span>' +
+        '</button>';
+    }
     return '' +
       '<div class="screen has-tabbar">' +
       '<div class="topbar"><div class="topbar-title">我的</div></div>' +
-      '<div class="card profile-card">' +
-      '<div class="profile-avatar">' + esc((state.name || '棋').slice(0, 1)) + '</div>' +
-      '<h2>' + esc(state.name || '小棋手') + '</h2>' +
-      '<p>从 ' + new Date(state.createdAt || Date.now()).toLocaleDateString('zh-CN') + ' 开始学棋</p>' +
-      '<div class="badge-row">' +
+      '<button class="me-user" data-act="edit-name">' +
+      '<span class="me-avatar">' + esc((state.name || '棋').slice(0, 1)) + '</span>' +
+      '<span class="me-user-meta">' +
+      '<span class="me-name">' + esc(state.name || '小棋手') + '</span>' +
+      '<span class="me-since">从 ' + new Date(state.createdAt || Date.now()).toLocaleDateString('zh-CN') + ' 开始学棋</span>' +
+      '<span class="me-badges">' +
       '<span class="badge ' + (firstBadge ? 'earned' : '') + '">首胜</span>' +
       '<span class="badge ' + (captureBadge ? 'earned jade' : '') + '">吃子达人</span>' +
       '<span class="badge ' + (bookBadge ? 'earned' : '') + '">学完全部讲解</span>' +
       '<span class="badge ' + (allBadge ? 'earned jade' : '') + '">全部通关</span>' +
+      '</span>' +
+      '</span>' +
+      '</button>' +
+      '<div class="me-group">' +
+      row('tab-path', '学习进度', lvd + ' / ' + LEVELS.length + ' 关 · ' + ld + ' / ' + LESSONS.length + ' 知识点') +
+      row('tab-path', '练习星星', totalStars() + ' / ' + (LEVELS.length * 3)) +
+      row('tab-game', '对局战绩', gameWins() + ' 胜 ' + gameLosses() + ' 负 · ' + (state.stats.moves || 0) + ' 手') +
       '</div>' +
-      '<div class="stat-rows" style="text-align:left">' +
-      '<div class="stat-row"><span>知识点</span><b>' + ld + ' / ' + LESSONS.length + ' 个</b></div>' +
-      '<div class="stat-row"><span>练习进度</span><b>' + lvd + ' / ' + LEVELS.length + ' 个</b></div>' +
-      '<div class="stat-row"><span>练习星星</span><b>' + totalStars() + ' / ' + (LEVELS.length * 3) + '</b></div>' +
-      '<div class="stat-row"><span>对局战绩</span><b>' + gameWins() + ' 胜 ' + gameLosses() + ' 负</b></div>' +
-      '<div class="stat-row"><span>累计落子</span><b>' + (state.stats.moves || 0) + ' 手</b></div>' +
-      '<div class="stat-row"><span>累计提子</span><b>' + (state.stats.captures || 0) + ' 颗</b></div>' +
+      '<div class="me-group">' +
+      row('me-export', '导出存档') +
+      row('me-import', '导入存档') +
+      row('me-share', '分享成绩') +
+      row('me-clear', '清除数据', '', true) +
       '</div>' +
-      '</div>' +
-      changelogCard() +
-      '<div class="note-card">' +
-      '<h3>数据</h3>' +
-      '<div class="stat-rows" style="text-align:left;margin-top:8px">' +
-      '<div class="stat-row"><span>已过关卡</span><b>' + lvd + ' / ' + LEVELS.length + '</b></div>' +
-      '<div class="stat-row"><span>对局记录</span><b>' + (gameStore.records ? gameStore.records.length : 0) + ' 局</b></div>' +
-      '</div>' +
-      '<div class="data-actions">' +
-      '<button class="btn ghost" data-act="me-export">导出存档</button>' +
-      '<button class="btn ghost" data-act="me-import">导入存档</button>' +
-      '<button class="btn danger span2" data-act="me-clear">清除数据</button>' +
-      '<button class="btn jade span2" data-act="me-share">分享成绩</button>' +
-      '</div>' +
-      '<p class="fade-note" style="margin-top:10px">存档为单个 JSON 文件，换手机后可在本页导入；导入与清除都会先让你确认。</p>' +
+      '<div class="me-group">' +
+      row('me-changelog', '版本与更新', 'v' + esc(APP_VERSION)) +
+      row('me-desktop', '放到桌面') +
       '</div>' +
       '<input type="file" id="import-file" accept="application/json" style="display:none">' +
-      '<div class="note-card">' +
-      '<h3>进度保存在哪里</h3>' +
-      '你的名字、学习进度和每个练习的星级都保存在这台手机的浏览器里。只要不清除浏览器数据、不用无痕模式，下次打开会自动接着上次的状态。需要换设备时，用上方「导出存档 / 导入存档」。' +
-      '</div>' +
-      '<div class="note-card">' +
-      '<h3>把「围棋第一步」放到桌面</h3>' +
-      'iPhone：Safari 底部「分享」→「添加到主屏幕」。<br>安卓：浏览器菜单里的「添加到主屏幕」。' +
-      '</div>' +
-      '<div style="display:flex;gap:10px;margin-top:18px">' +
-      '<button class="btn ghost" style="flex:1" data-act="edit-name">修改名字</button>' +
-      '<button class="btn ghost" style="flex:1" data-act="tab-path">去学习</button>' +
-      '</div>' +
       '<p class="fade-note">围棋第一步 · 为初学者做的小应用</p>' +
       '</div>';
   }
@@ -2626,6 +2614,24 @@
         break;
       case 'me-clear-yes': clearAll(); break;
       case 'me-share': shareProgress(); break;
+      case 'me-changelog':
+        showDialog(
+          '<div class="sheet">' +
+          '<h2>版本与更新</h2>' +
+          '<div class="sheet-log">' + changelogHtml() + '</div>' +
+          '<div class="sheet-actions"><button class="btn primary block" data-act="close-dialog">知道了</button></div>' +
+          '</div>'
+        );
+        break;
+      case 'me-desktop':
+        showDialog(
+          '<div class="sheet">' +
+          '<h2>把「围棋第一步」放到桌面</h2>' +
+          '<p>iPhone：Safari 底部「分享」→「添加到主屏幕」。<br>安卓：浏览器菜单里的「添加到主屏幕」。</p>' +
+          '<div class="sheet-actions"><button class="btn primary block" data-act="close-dialog">知道了</button></div>' +
+          '</div>'
+        );
+        break;
     }
   });
 
