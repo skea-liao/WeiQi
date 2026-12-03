@@ -2,6 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
+  var APP_VERSION = '2.0.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -81,8 +82,8 @@
       out.name = typeof obj.name === 'string' ? obj.name : '';
       out.createdAt = obj.createdAt || Date.now();
       out.stats = {
-        moves: (obj.stats && obj.stats.moves) || 0,
-        captures: (obj.stats && obj.stats.captures) || 0
+        moves: obj.stats && typeof obj.stats.moves === 'number' ? obj.stats.moves : 0,
+        captures: obj.stats && typeof obj.stats.captures === 'number' ? obj.stats.captures : 0
       };
 
       var lessons = {};
@@ -113,8 +114,10 @@
         if ((last.screen === 'play' || last.screen === 'levels') && last.levelId) {
           var lid = LEGACY_LEVEL_MAP[String(last.levelId)] || last.levelId;
           if (LEVEL_MAP[lid] && LevelUnlockedIn(out, lid)) {
-            if (last.session && last.session.board && last.screen === 'play') {
-              out.last = { screen: 'play', levelId: lid, session: last.session };
+            if (last.session && typeof last.session.board === 'string' && last.screen === 'play') {
+              var sm = typeof last.session.moves === 'number' && last.session.moves > 0
+                ? Math.floor(last.session.moves) : 0;
+              out.last = { screen: 'play', levelId: lid, session: { board: last.session.board, moves: sm } };
             } else {
               out.last = { screen: 'levels' };
             }
@@ -161,6 +164,28 @@
     };
   }
 
+  /* 清洗历史存档里的非法着手：非数组元素一律视为停一手，避免重建时把脏数据当坐标 */
+  function sanitizeMove(m) {
+    if (!Array.isArray(m)) return null;
+    var x = m[0], y = m[1];
+    if (typeof x !== 'number' || typeof y !== 'number') return null;
+    if (x < 0 || y < 0 || x > 36 || y > 36) return null;
+    return [x, y];
+  }
+
+  function sanitizeCurrent(cur) {
+    if (!cur || typeof cur !== 'object' || !Array.isArray(cur.moves)) return null;
+    if (GAME_SIZES.indexOf(cur.size) < 0) return null;
+    if (cur.moves.length > 800) return null;
+    var moves = [];
+    for (var i = 0; i < cur.moves.length; i++) moves.push(sanitizeMove(cur.moves[i]));
+    return {
+      size: cur.size,
+      difficulty: GAME_LEVELS.some(function (l) { return l.id === cur.difficulty; }) ? cur.difficulty : 'easy',
+      moves: moves
+    };
+  }
+
   function loadGameStore() {
     try {
       var obj = Store.read(GAME_KEY, null);
@@ -175,7 +200,9 @@
       out.settings.coachAutoReview = st.coachAutoReview === true;
       out.records = Array.isArray(obj.records)
         ? obj.records.filter(function (r) { return r && typeof r === 'object'; }).slice(0, 50) : [];
-      out.current = obj.current && typeof obj.current === 'object' ? obj.current : null;
+      out.current = sanitizeCurrent(obj.current);
+      /* 发现脏数据时顺手回写归一化结果，避免每次启动都带着坏档运行 */
+      if (JSON.stringify(out) !== JSON.stringify(obj)) Store.write(GAME_KEY, out);
       return out;
     } catch (e) {
       return defaultGameStore();
@@ -1999,6 +2026,24 @@
 
   /* ---------------- 我的 ---------------- */
 
+  function changelogCard() {
+    var log = typeof CHANGELOG !== 'undefined' && CHANGELOG.length ? CHANGELOG.slice(0, 3) : [];
+    var html = '<div class="note-card"><h3>版本 v' + esc(APP_VERSION) + '</h3>';
+    for (var i = 0; i < log.length; i++) {
+      var c = log[i];
+      html += '<div style="margin-top:9px"><b>v' + esc(c.v) + '</b> · ' + esc(c.date) +
+        (c.title ? ' · ' + esc(c.title) : '') + '</div>';
+      if (c.items && c.items.length) {
+        html += '<div style="padding-left:14px; color: var(--ink-3)">';
+        for (var j = 0; j < c.items.length; j++) {
+          html += '<div style="margin-top:3px">· ' + esc(c.items[j]) + '</div>';
+        }
+        html += '</div>';
+      }
+    }
+    return html + '</div>';
+  }
+
   function viewMe() {
     var ld = lessonsDoneCount(), lvd = levelsDoneCount();
     var firstBadge = lvd > 0;
@@ -2027,10 +2072,7 @@
       '<div class="stat-row"><span>累计提子</span><b>' + (state.stats.captures || 0) + ' 颗</b></div>' +
       '</div>' +
       '</div>' +
-      '<div class="note-card">' +
-      '<h3>新版说明</h3>' +
-      '讲解和练习已经合并成一条学习路径：每讲完一个知识点，马上进入对应的练习。你之前的学习记录、关卡星星和名字都已自动迁移，不会丢失。' +
-      '</div>' +
+      changelogCard() +
       '<div class="note-card">' +
       '<h3>进度保存在哪里</h3>' +
       '你的名字、学习进度和每个练习的星级都保存在这台手机的浏览器里。只要不清除浏览器数据、不用无痕模式，下次打开会自动接着上次的状态。' +

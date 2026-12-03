@@ -219,6 +219,56 @@ async function main() {
     assert.strictEqual(gs.current.difficulty, 'easy');
   });
 
+  /* ---------- 场景四：损坏存档的归一化 ---------- */
+  async function bootWith(stateVal, gameVal) {
+    ls = dom.createLocalStorage();
+    doc = dom.createDocument();
+    var w = global.window;
+    function def(k, v) { Object.defineProperty(w, k, { value: v, configurable: true, writable: true }); }
+    def('document', doc); def('localStorage', ls); def('navigator', { vibrate: function () {} });
+    def('scrollTo', function () {});
+    if (stateVal !== undefined) ls.setItem(STATE_KEY, stateVal);
+    if (gameVal !== undefined) ls.setItem(GAME_KEY, gameVal);
+    delete require.cache[require.resolve('../js/app.js')];
+    require('../js/app.js');
+    return doc;
+  }
+
+  await (async function () {
+    await bootWith(
+      JSON.stringify({ v: 2, name: '坏档', last: { screen: 'home' } }),
+      JSON.stringify({ v: 1, settings: { size: 999 }, records: [], current: { size: 999, moves: [[1, 1]] } }));
+    await t('损坏存档：棋盘尺寸越界时丢弃当前对局并回落默认设置', function () {
+      var gs = readGameStore();
+      assert.strictEqual(gs.current, null, '应丢弃越界对局');
+      assert.strictEqual(gs.settings.size, 5, '应回落默认棋盘');
+    });
+
+    await bootWith(
+      JSON.stringify({ v: 2, name: '坏档', last: { screen: 'home' } }),
+      JSON.stringify({ v: 1, settings: { size: 5 }, records: [], current: { size: 5, moves: [5, 'ab', null, [0, 0], [99, 99]] } }));
+    await t('损坏存档：非法着手被清洗为停一手，合法着手保留', function () {
+      assert.deepStrictEqual(readGameStore().current.moves, [null, null, null, [0, 0], null]);
+    });
+
+    await bootWith(
+      JSON.stringify({ v: 2, name: '坏档', stats: 'abc', levels: {}, last: { screen: 'play', levelId: 'p-capture-one', session: { board: {}, moves: -3 } } }),
+      undefined);
+    await t('损坏存档：续玩断点字段异常时放弃续玩，正常落到首页', function () {
+      var head = doc.querySelector('.home-head');
+      assert.ok(head, '应渲染首页');
+      assert.ok(head.textContent.indexOf('坏档') >= 0, '名字不应丢失');
+    });
+
+    await bootWith(
+      JSON.stringify({ v: 1, name: '旧档', stats: 'abc', lessons: {}, last: {} }),
+      undefined);
+    await t('旧版本迁移：stats 非对象时被归一化为 0', function () {
+      assert.strictEqual(readState().stats.moves, 0);
+      assert.strictEqual(readState().name, '旧档');
+    });
+  })();
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }

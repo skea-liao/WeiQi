@@ -620,4 +620,4 @@
   global.LEVELS = LEVELS;
   global.LEVEL_MAP = LEVEL_MAP;
   global.CHAPTERS = CHAPTERS;
-})(window);
+})(typeof window !== 'undefined' ? window : globalThis);

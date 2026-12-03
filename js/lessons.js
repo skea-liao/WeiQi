@@ -264,4 +264,4 @@
   ];
 
   global.LESSONS = LESSONS;
-})(window);
+})(typeof window !== 'undefined' ? window : globalThis);
