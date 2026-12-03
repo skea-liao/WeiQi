@@ -40,6 +40,69 @@
   }
 
   /**
+   * 更严的真眼判定（只给讲稿用，不动 engine，避免影响死活与终局数子）。
+   * engine 的 eyeAt 只看单点四邻，单颗子也会被算出「眼」；这里改为按空点连通区域判定：
+   * 一个眼位区域的正交边界必须全是本色（或界外），对角按贴边 / 角放宽。
+   */
+  function countTrueEyes(board, group) {
+    var color = group.color;
+    if (!color) return [];
+    var opp = other(color);
+    var seen = {};
+    var eyes = [];
+    var libs = group.liberties || [];
+    var i, j;
+    for (i = 0; i < libs.length; i++) {
+      var start = libs[i];
+      var sk = start[0] + ',' + start[1];
+      if (seen[sk]) continue;
+
+      var region = [];
+      var stack = [start];
+      seen[sk] = true;
+      while (stack.length) {
+        var cur = stack.pop();
+        region.push(cur);
+        var ons = [[cur[0], cur[1] - 1], [cur[0] + 1, cur[1]], [cur[0], cur[1] + 1], [cur[0] - 1, cur[1]]];
+        for (j = 0; j < 4; j++) {
+          var nx = ons[j][0], ny = ons[j][1];
+          if (!Go.inBounds(board, nx, ny) || board[ny][nx] !== 0) continue;
+          var kk = nx + ',' + ny;
+          if (seen[kk]) continue;
+          seen[kk] = true;
+          stack.push([nx, ny]);
+        }
+      }
+
+      var oppDiag = 0, edge = false, corner = false, ok = true;
+      for (j = 0; j < region.length; j++) {
+        var p = region[j];
+        var orth = [[p[0], p[1] - 1], [p[0] + 1, p[1]], [p[0], p[1] + 1], [p[0] - 1, p[1]]];
+        for (var a = 0; a < 4; a++) {
+          var ax = orth[a][0], ay = orth[a][1];
+          if (!Go.inBounds(board, ax, ay)) { edge = true; continue; }
+          var v = board[ay][ax];
+          if (v !== 0 && v !== color) { ok = false; break; }
+        }
+        if (!ok) break;
+        var diag = [[p[0] - 1, p[1] - 1], [p[0] + 1, p[1] - 1], [p[0] - 1, p[1] + 1], [p[0] + 1, p[1] + 1]];
+        var outDiag = 0;
+        for (var b = 0; b < 4; b++) {
+          var dx = diag[b][0], dy = diag[b][1];
+          if (!Go.inBounds(board, dx, dy)) { outDiag++; continue; }
+          if (board[dy][dx] === opp) oppDiag++;
+        }
+        if (outDiag >= 2) corner = true;
+      }
+      if (!ok) continue;
+      if (corner) { if (oppDiag === 0) eyes.push(start); }
+      else if (edge) { if (oppDiag <= 1) eyes.push(start); }
+      else if (oppDiag === 0) eyes.push(start);
+    }
+    return eyes;
+  }
+
+  /**
    * 单手解读：比较落子前后的提子、气数、连接、眼位变化，输出结构化事实。
    * @param {Array<Array<number>>} board 落子前棋盘
    * @param {number[]} move [x, y]
@@ -61,7 +124,7 @@
     var own = Go.groupAt(after, x, y);
     var ownLibs = own.liberties.length;
     var ownStones = own.stones.length;
-    var ownEyes = Go.countEyes(after, own).length;
+    var ownEyes = countTrueEyes(after, own).length;
 
     var selfLibsBefore = null, joinedStones = 0, i;
     for (i = 0; i < selfBefore.length; i++) {
@@ -82,8 +145,8 @@
       seenOpp[ok] = 1;
       var ogAfter = Go.groupAt(after, anchor[0], anchor[1]);
       if (!ogAfter.color || ogAfter.color !== opp) continue;
-      var beforeEyes = Go.countEyes(board, oppBefore[i].group).length;
-      var afterEyes = Go.countEyes(after, ogAfter).length;
+      var beforeEyes = countTrueEyes(board, oppBefore[i].group).length;
+      var afterEyes = countTrueEyes(after, ogAfter).length;
       if (afterEyes < beforeEyes) brokeEye += (beforeEyes - afterEyes);
       var libs = ogAfter.liberties.length;
       if (oppLibsMin === null || libs < oppLibsMin) oppLibsMin = libs;
@@ -234,45 +297,96 @@
   }
 
   /**
-   * 局面点评：只在「有故事」时说话（打吃 / 未活稳 / 可选形势）。
+   * 局面点评：只在「有故事」时说话。
+   * 与单手讲稿的区别：这条讲稿的 keyPoint 是「轮到学生下的下一手」，
+   * 供「先想后看」考校用，所以 actor 固定标 'user'（问的是学生）。
+   * @param {Array<Array<number>>} board 当前局面
+   * @param {Object} [opts] { moveNo, komi, color(轮到谁, 默认黑), rec(推荐点, 可选) }
    */
   function buildSituationNote(board, opts) {
     opts = opts || {};
+    var turn = opts.color == null ? BLACK : opts.color;
+    var rec = opts.rec || null;
     var groups = Go.collectGroups(board);
     var atari = [], unsettled = [];
     for (var i = 0; i < groups.length; i++) {
       var g = groups[i];
       var libs = g.liberties.length;
       if (libs === 1) atari.push(g);
-      else if (libs <= 4 && Go.countEyes(board, g).length < 2) unsettled.push(g);
+      else if (libs >= 2 && libs <= 4 && countTrueEyes(board, g).length < 2) unsettled.push(g);
     }
-    var note = mkNote('situation', opts.actor || 'ai', opts.moveNo);
+    var note = mkNote('situation', 'user', opts.moveNo);
 
+    /* 一口气的棋：能提就提（对方），不能提就救（自己） */
     if (atari.length) {
+      atari.sort(function (p, q) { return q.stones.length - p.stones.length; });
       var a = atari[0];
-      note.headline = cname(a.color) + '棋有一块只剩 1 口气';
-      note.detail = zoneName(board.length, a.stones[0][0], a.stones[0][1]) + '这块' + cname(a.color) + '棋（' + a.stones.length + ' 颗）只剩最后 1 口气，下 ● 就能提掉。';
-      note.keyPoint = a.liberties[0];
+      var z = zoneName(board.length, a.stones[0][0], a.stones[0][1]);
+      var kp = a.liberties[0];
+      if (a.color !== turn) {
+        note.headline = cname(a.color) + '棋有一块只剩 1 口气';
+        note.detail = z + '这块' + cname(a.color) + '棋（' + a.stones.length + ' 颗）只剩最后 1 口气，下 ● 就能提掉。';
+        note.tone = 'good';
+        note.libs = 1;
+        note.keyPoint = kp;
+        return speak(note);
+      }
+      note.headline = '你有一块棋只剩 1 口气，危险';
+      note.detail = z + '你这块' + cname(a.color) + '棋（' + a.stones.length + ' 颗）只剩 1 口气，下 ● 把它接出来才安全。';
+      note.tone = 'bad';
+      note.status = 'dead';
+      note.libs = 1;
+      note.keyPoint = kp;
       return speak(note);
     }
 
+    /* 气紧又没眼的棋：点出在哪一块、该走哪 */
     if (unsettled.length) {
+      unsettled.sort(function (p, q) { return p.liberties.length - q.liberties.length; });
       var u = unsettled[0];
+      var uz = zoneName(board.length, u.stones[0][0], u.stones[0][1]);
+      var uLibs = u.liberties.length;
+      if (u.color === turn) {
+        note.headline = '你这块棋还没活稳';
+        note.detail = uz + '你这块' + cname(u.color) + '棋（' + u.stones.length + ' 颗）只有 ' + uLibs + ' 口气、做不出两只眼，下 ● 先把手拉长。';
+        note.tone = 'bad';
+        note.libs = uLibs;
+        note.keyPoint = pickNear(u.liberties, rec);
+        return speak(note);
+      }
       note.headline = cname(u.color) + '棋还没活稳';
-      note.detail = zoneName(board.length, u.stones[0][0], u.stones[0][1]) + '这块' + cname(u.color) + '棋（' + u.stones.length + ' 颗）还有 ' + u.liberties.length + ' 口气，没做出两只眼。';
-      note.keyPoint = u.liberties[0] || null;
+      note.detail = uz + '这块' + cname(u.color) + '棋（' + u.stones.length + ' 颗）只有 ' + uLibs + ' 口气，下 ● 贴住它，让它做不出两只眼。';
+      note.libs = uLibs;
+      note.keyPoint = pickNear(u.liberties, rec);
       return speak(note);
     }
 
+    /* 均势无事：可选形势。不每手都刷屏，隔几手报一次，或差距拉大时报 */
     if (opts.includeScore) {
       var sc = Go.estimateScore(board, opts.komi || 0);
       var diff = sc.black - sc.white;
+      var no = opts.moveNo || 0;
+      if (no % 5 !== 0 && Math.abs(diff) < 10) return null;
       note.headline = '局面平稳';
-      note.detail = '盘面估算黑 ' + sc.black + ' 目、白 ' + sc.white + ' 目' + (diff >= 0 ? '，黑领先 ' + diff + ' 目。' : '，白领先 ' + (-diff) + ' 目。');
+      note.detail = '盘面估算黑 ' + sc.black + ' 目、白 ' + sc.white + ' 目' +
+        (diff > 0 ? '，黑领先 ' + diff + ' 目。' : (diff < 0 ? '，白领先 ' + (-diff) + ' 目。' : '，双方一样。'));
+      note.keyPoint = rec;
       return speak(note);
     }
 
     return null;
+  }
+
+  /* 推荐点里挑一个离目标最近的；没有推荐就用第一个 */
+  function pickNear(points, rec) {
+    if (!points || !points.length) return null;
+    if (!rec) return points[0];
+    var best = null, bd = 1e9;
+    for (var i = 0; i < points.length; i++) {
+      var d = Math.abs(points[i][0] - rec[0]) + Math.abs(points[i][1] - rec[1]);
+      if (d < bd) { bd = d; best = points[i]; }
+    }
+    return best;
   }
 
   /**
@@ -356,12 +470,24 @@
     }, 0);
   }
 
+  /* 这一手能不能「先想后看」：
+     局面讲稿问的就是学生下一手，一律可考；
+     单手讲稿要 actor=ai（电脑刚下完）且 keyPoint 不是它自己刚下的那点。 */
+  function askTarget(note) {
+    if (!note || !note.keyPoint) return null;
+    if (note.type === 'situation') return note.keyPoint;
+    if (note.actor !== 'ai') return null;
+    if (note.at && note.at[0] === note.keyPoint[0] && note.at[1] === note.keyPoint[1]) return null;
+    return note.keyPoint;
+  }
+
   global.Coach = {
     classifyMove: classifyMove,
     buildMoveNote: buildMoveNote,
     buildSituationNote: buildSituationNote,
     reviewGame: reviewGame,
     later: later,
+    askTarget: askTarget,
     zoneName: zoneName
   };
 })(typeof window !== 'undefined' ? window : globalThis);

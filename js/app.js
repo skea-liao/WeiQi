@@ -151,7 +151,14 @@
   ];
 
   function defaultGameStore() {
-    return { v: 1, settings: { size: 5, difficulty: 'easy', coachMode: 'auto' }, records: [], current: null };
+    return {
+      v: 1,
+      settings: {
+        size: 5, difficulty: 'easy', coachMode: 'auto',
+        coachStrict: false, coachAutoReview: false
+      },
+      records: [], current: null
+    };
   }
 
   function loadGameStore() {
@@ -164,6 +171,8 @@
       out.settings.difficulty = GAME_LEVELS.some(function (l) { return l.id === st.difficulty; })
         ? st.difficulty : 'easy';
       out.settings.coachMode = st.coachMode === 'manual' ? 'manual' : 'auto';
+      out.settings.coachStrict = st.coachStrict === true;
+      out.settings.coachAutoReview = st.coachAutoReview === true;
       out.records = Array.isArray(obj.records)
         ? obj.records.filter(function (r) { return r && typeof r === 'object'; }).slice(0, 50) : [];
       out.current = obj.current && typeof obj.current === 'object' ? obj.current : null;
@@ -685,7 +694,7 @@
       playSession = {
         levelId: id, kind: 'drill', board: db, moves: 0,
         capturedTotal: 0, lastMove: null, koPoint: null,
-        done: false, result: null, drillStep: 0,
+        done: false, result: null, drillStep: 0, variantIdx: null,
         say: level.drill.intro || level.goal
       };
       markLast({
@@ -751,7 +760,10 @@
     var level = LEVEL_MAP[route.levelId];
     if (!level) { go('path'); return ''; }
     if (level.type === 'quiz') {
-      if (level.drill && playSession && playSession.kind === 'drill') return viewDrill(level);
+      if (level.drill && playSession && playSession.kind === 'drill') {
+        if (playSession.variantIdx != null) return viewVariant(level);
+        return viewDrill(level);
+      }
       return viewQuiz(level);
     }
 
@@ -1046,6 +1058,14 @@
     var steps = drillSteps(level);
     var i = playSession.drillStep || 0;
     if (i >= steps.length) {
+      /* 推演走完还有变体判断：先考「换个形状还认不认得」 */
+      if (level.variants && level.variants.length) {
+        playSession.busy = false;
+        playSession.done = false;
+        playSession.variantIdx = 0;
+        render();
+        return;
+      }
       playSession.busy = false;
       playSession.done = true;
       renderDrillBoard();
@@ -1086,6 +1106,66 @@
     playSession.busy = true;
     renderDrillBoard();
     setTimeout(function () { advanceDrill(level); }, 620);
+  }
+
+  /* ---------------- 推演后的变体判断 ---------------- */
+
+  function viewVariant(level) {
+    var v = (level.variants || [])[playSession.variantIdx || 0];
+    if (!v) return viewDrill(level);
+    var figHTML = '<div class="fig-card"><div class="board-fig">' + boardHTML({
+      size: v.fig.size, black: v.fig.black, white: v.fig.white, marks: v.fig.marks, fig: true, animate: false
+    }) + '</div></div>';
+    var opts = (v.options || []).map(function (t, i) {
+      return '<button class="quiz-opt" data-act="variant-answer" data-i="' + i + '">' +
+        '<span class="opt-key">' + String.fromCharCode(65 + i) + '</span>' +
+        '<span class="opt-text">' + esc(t) + '</span></button>';
+    }).join('');
+    var total = level.variants.length;
+    return '' +
+      '<div class="screen">' +
+      '<div class="topbar">' +
+      '<button class="icon-btn" data-act="play-back" aria-label="返回">' + ICONS.back + '</button>' +
+      '<div class="topbar-title">练习 ' + practiceNo(level.id) + ' · ' + esc(level.title) + '</div>' +
+      '<span class="pill">变体 ' + ((playSession.variantIdx || 0) + 1) + ' / ' + total + '</span>' +
+      '</div>' +
+      '<div class="play-goal">' +
+      '<div class="g-label">换个形状，还认得出来吗</div>' +
+      '<div class="g-text">' + esc(v.question) + '</div>' +
+      '</div>' +
+      figHTML +
+      '<div class="quiz-options">' + opts + '</div>' +
+      '<div class="tip-bubble">' + esc(level.drill && level.drill.lesson ? level.drill.lesson : level.goal) + '</div>' +
+      '</div>';
+  }
+
+  function answerVariant(i) {
+    var level = LEVEL_MAP[playSession.levelId];
+    if (!level || playSession.variantIdx == null || playSession.done) return;
+    var v = (level.variants || [])[playSession.variantIdx];
+    if (!v) return;
+    var opts = document.querySelectorAll('.quiz-opt');
+    if (i === v.answer) {
+      if (opts[i]) opts[i].classList.add('correct');
+      vibrate(20);
+      var next = (playSession.variantIdx || 0) + 1;
+      setTimeout(function () {
+        if (next < (level.variants || []).length) {
+          playSession.variantIdx = next;
+          render();
+        } else {
+          winLevel(level);
+        }
+      }, 620);
+    } else {
+      playSession.wrong = (playSession.wrong || 0) + 1;
+      if (opts[i]) {
+        opts[i].classList.add('wrong');
+        setTimeout(function () { if (opts[i]) opts[i].classList.remove('wrong'); }, 600);
+      }
+      vibrate(40);
+      toast('再想想：' + (v.hint || '这形状和刚才那手像不像？'), 2600);
+    }
   }
 
   /* ---------------- 练习：答题关 ---------------- */
@@ -1294,7 +1374,7 @@
   }
 
   function maybeAIMove() {
-    if (!game || game.over || game.turn !== WHITE) return;
+    if (!game || game.over || game.paused || reviewState.active || game.turn !== WHITE) return;
     var token = ++aiToken;
     game.thinking = true;
     renderGameBoard();
@@ -1348,7 +1428,7 @@
 
     persistGame();
     renderGameBoard();
-    maybeCoachNote(beforeBoard, [x, y], color, game.moves.length);
+    maybeCoachNote(beforeBoard, game.board, [x, y], color, game.moves.length);
 
     if (captured > 0) {
       vibrate([15, 45, 15]);
@@ -1430,7 +1510,8 @@
     gameStore.current = null;
     saveGameStore();
     render();
-    showGameResultDialog();
+    if (gameStore.settings.coachAutoReview) setTimeout(startReview, 650);
+    else showGameResultDialog();
   }
 
   function undoGame() {
@@ -1522,24 +1603,43 @@
   var coachState = { note: null, open: false, ask: false };
   var reviewState = { active: false, size: 5, timeline: [], index: 0, summary: null, keyPoint: null, alt: null };
 
+  /* 这一手能不能「先想后看」，判定逻辑在 coach.js（Coach.askTarget） */
   function coachAskTarget(n) {
-    if (!n || n.actor !== 'ai' || !n.keyPoint) return null;
-    if (n.at && n.at[0] === n.keyPoint[0] && n.at[1] === n.keyPoint[1]) return null;
-    return n.keyPoint;
+    if (typeof Coach === 'undefined' || !Coach.askTarget) return null;
+    return Coach.askTarget(n);
   }
 
-  function maybeCoachNote(beforeBoard, move, color, moveNo) {
+  function maybeCoachNote(beforeBoard, afterBoard, move, color, moveNo) {
     if (typeof Coach === 'undefined' || !Coach.buildMoveNote) return;
-    var note = null;
-    try {
-      note = Coach.buildMoveNote(beforeBoard, move, color, {
-        actor: color === BLACK ? 'user' : 'ai', moveNo: moveNo
-      });
-    } catch (e) { note = null; }
-    if (!note) { coachState.ask = false; return; }
-    coachState.note = note;
     coachState.ask = false;
-    coachState.open = gameStore.settings.coachMode === 'auto';
+    /* 教练计算走异步：落子动画先画完，讲稿下一帧再出（方案性能红线） */
+    Coach.later(function () {
+      var note = null;
+      try {
+        note = Coach.buildMoveNote(beforeBoard, move, color, {
+          actor: color === BLACK ? 'user' : 'ai', moveNo: moveNo
+        });
+      } catch (e) { note = null; }
+      /* 这手没故事才看局面：死棋 / 未活 / 均势，且要能给出学生下一手 */
+      if (!note && afterBoard && color === WHITE && Coach.buildSituationNote) {
+        try {
+          note = Coach.buildSituationNote(afterBoard, {
+            moveNo: moveNo, komi: 0, color: BLACK, includeScore: true
+          });
+        } catch (e) { note = null; }
+      }
+      coachState.note = note;
+      coachState.ask = false;
+      coachState.open = !!note && gameStore.settings.coachMode === 'auto';
+      renderCoachPanel();
+      /* 讲稿出来了但当前停在旧 DOM 上，补一次棋盘高亮不必要；只保证面板可见 */
+    });
+  }
+
+  function closeCoach() {
+    coachState.note = null;
+    coachState.open = false;
+    coachState.ask = false;
     renderCoachPanel();
   }
 
@@ -1555,8 +1655,10 @@
         '<div class="coach-head">先想一想</div>' +
         '<div class="coach-line">你觉得现在该下哪？</div>' +
         '<div class="coach-detail">在棋盘上点一个交叉点，老师看看你想的和我想的是不是一处。</div>' +
+        '<div class="coach-row">' +
         '<button class="btn ghost coach-key" data-act="coach-reveal">直接看答案</button>' +
-        '</div>';
+        '<button class="btn ghost" data-act="coach-close">先不看</button>' +
+        '</div></div>';
       return;
     }
     if (!coachState.open) {
@@ -1565,12 +1667,16 @@
       return;
     }
     var cls = n.tone === 'good' ? 'good' : (n.tone === 'bad' ? 'bad' : '');
+    var canAsk = askPt && gameStore.settings.coachMode === 'manual';
     el.innerHTML = '<div class="coach-card ' + cls + '">' +
-      '<div class="coach-head">教练 · 第 ' + (n.moveNo || 0) + ' 手</div>' +
+      '<div class="coach-head"><span>教练 · 第 ' + (n.moveNo || 0) + ' 手</span>' +
+      '<button class="icon-btn coach-x" data-act="coach-close" aria-label="收起">✕</button></div>' +
       '<div class="coach-line">' + esc(n.headline) + '</div>' +
       '<div class="coach-detail">' + esc(n.detail) + '</div>' +
+      '<div class="coach-row">' +
+      (canAsk ? '<button class="btn ghost coach-key" data-act="coach-ask">考考我</button>' : '') +
       (n.keyPoint ? '<button class="btn ghost coach-key" data-act="coach-key">看要点</button>' : '') +
-      '</div>';
+      '</div></div>';
   }
 
   function showKeyPoint(pt) {
@@ -1591,19 +1697,38 @@
 
   function startReview() {
     if (!game || typeof Coach === 'undefined' || !Coach.reviewGame) { toast('暂时无法复盘'); return; }
-    var rev;
-    try {
-      rev = Coach.reviewGame(game.size, game.moves, {
-        outcome: game.result ? game.result.outcome : null,
-        komi: komiFor(game.size)
-      });
-    } catch (e) { toast('暂时无法复盘'); return; }
-    closeDialog();
-    var n = rev.timeline.length;
-    reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: n ? n - 1 : 0, summary: rev.summary, keyPoint: null, alt: null };
-    route.screen = 'game';
-    route.lobby = false;
+    cancelAI();   /* 复盘期间冻结实战：电脑不再落子（决策①：不污染实际对局） */
+    coachState.note = null;
+    coachState.open = false;
+    coachState.ask = false;
+    renderCoachPanel();
+    toast('正在整理棋谱…');
+    Coach.later(function () {
+      var rev;
+      try {
+        rev = Coach.reviewGame(game.size, game.moves, {
+          outcome: game.result ? game.result.outcome : null,
+          komi: komiFor(game.size),
+          strict: gameStore.settings.coachStrict === true
+        });
+      } catch (e) { toast('暂时无法复盘'); return; }
+      closeDialog();
+      var n = rev.timeline.length;
+      reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: n ? n - 1 : 0, summary: rev.summary, keyPoint: null, alt: null };
+      route.screen = 'game';
+      route.lobby = false;
+      render();
+    });
+  }
+
+  /* 退出复盘：恢复实战状态（对局未结束则把电脑的应手接回来） */
+  function closeReview() {
+    reviewState.active = false;
+    reviewState.keyPoint = null;
+    reviewState.alt = null;
     render();
+    if (game && game.over) showGameResultDialog();
+    else if (game && game.turn === WHITE) maybeAIMove();
   }
 
   function reviewStoneHtml(entry) {
@@ -1674,6 +1799,7 @@
       '<div class="review-nav">' +
       '<button class="btn ghost" data-act="review-prev"' + (rs.index <= 0 ? ' disabled' : '') + '>上一手</button>' +
       '<button class="btn ghost" data-act="review-next"' + (rs.index >= total - 1 ? ' disabled' : '') + '>下一手</button>' +
+      (game && !game.over ? '<button class="btn ghost" data-act="review-close">返回实战</button>' : '') +
       '</div>' +
       noteHtml +
       (canAlt ? '<div class="review-actions"><button class="btn ghost block" data-act="review-alt">如果换一手（看别的下法）</button></div>' : '') +
@@ -1804,6 +1930,12 @@
       '<div class="chip-row">' +
       '<button class="chip' + (s.coachMode !== 'manual' ? ' on' : '') + '" data-act="game-coach-mode" data-mode="auto">明棋<small>每手都讲</small></button>' +
       '<button class="chip' + (s.coachMode === 'manual' ? ' on' : '') + '" data-act="game-coach-mode" data-mode="manual">先想后看<small>点开才讲</small></button>' +
+      '</div>' +
+      '<div class="setting-list">' +
+      '<div class="setting-row"><div><b>复盘语言</b><small>默认说人话，严格模式会直接点出败着</small></div>' +
+      '<button class="chip' + (s.coachStrict ? ' on' : '') + '" data-act="coach-strict" data-v="' + (s.coachStrict ? 0 : 1) + '">' + (s.coachStrict ? '严格' : '宽松') + '</button></div>' +
+      '<div class="setting-row"><div><b>自动全盘复盘</b><small>对局结束自动进入复盘</small></div>' +
+      '<button class="chip' + (s.coachAutoReview ? ' on' : '') + '" data-act="coach-auto-review" data-v="' + (s.coachAutoReview ? 0 : 1) + '">' + (s.coachAutoReview ? '开' : '关') + '</button></div>' +
       '</div>' +
       '<button class="btn primary block" style="margin-top:20px" data-act="game-start">开始对局</button>' +
       recordBlock +
@@ -2058,6 +2190,16 @@
         }
         render();
         break;
+      case 'coach-strict':
+        gameStore.settings.coachStrict = btn.dataset.v === '1';
+        saveGameStore();
+        render();
+        break;
+      case 'coach-auto-review':
+        gameStore.settings.coachAutoReview = btn.dataset.v === '1';
+        saveGameStore();
+        render();
+        break;
       case 'game-start':
         startGame(gameStore.settings.size, gameStore.settings.difficulty);
         break;
@@ -2107,11 +2249,7 @@
         break;
       case 'game-review': startReview(); break;
       case 'review-close':
-        reviewState.active = false;
-        reviewState.keyPoint = null;
-        reviewState.alt = null;
-        render();
-        if (game && game.over) showGameResultDialog();
+        closeReview();
         break;
       case 'review-prev':
         if (reviewState.index > 0) {
@@ -2152,17 +2290,20 @@
         try { altMove = GoAI.chooseMove(ae.boardBefore, ae.color, { difficulty: 'easy' }); } catch (e1) { altMove = null; }
         if (!altMove) { toast('电脑没有找到更好的下法'); break; }
         if (altMove.x === ae.move[0] && altMove.y === ae.move[1]) { toast('电脑也觉得这手不错'); break; }
-        var altRes = Go.play(ae.boardBefore, altMove.x, altMove.y, ae.color, {});
-        if (!altRes.ok) { toast('这一手不能下'); break; }
-        var altNote = null;
-        try {
-          altNote = Coach.buildMoveNote(ae.boardBefore, [altMove.x, altMove.y], ae.color, {
-            actor: ae.color === BLACK ? 'user' : 'ai', moveNo: ae.moveNo
-          });
-        } catch (e2) { altNote = null; }
-        reviewState.alt = { move: [altMove.x, altMove.y], boardAfter: altRes.board, note: altNote, color: ae.color };
-        reviewState.keyPoint = null;
-        render();
+        toast('正在推演…');
+        Coach.later(function () {
+          var altRes = Go.play(ae.boardBefore, altMove.x, altMove.y, ae.color, {});
+          if (!altRes.ok) { toast('这一手不能下'); return; }
+          var altNote = null;
+          try {
+            altNote = Coach.buildMoveNote(ae.boardBefore, [altMove.x, altMove.y], ae.color, {
+              actor: ae.color === BLACK ? 'user' : 'ai', moveNo: ae.moveNo
+            });
+          } catch (e2) { altNote = null; }
+          reviewState.alt = { move: [altMove.x, altMove.y], boardAfter: altRes.board, note: altNote, color: ae.color };
+          reviewState.keyPoint = null;
+          render();
+        });
         break;
       }
 
@@ -2224,8 +2365,10 @@
         }
         break;
       case 'quiz-answer': answerQuiz(Number(btn.dataset.i)); break;
+      case 'variant-answer': answerVariant(Number(btn.dataset.i)); break;
       case 'coach-open':
-        if (coachAskTarget(coachState.note)) {
+        /* 先想后看：默认先进「考考我」，让学生先点一个点 */
+        if (coachAskTarget(coachState.note) && gameStore.settings.coachMode === 'manual') {
           coachState.ask = true;
           coachState.open = false;
         } else {
@@ -2233,6 +2376,14 @@
           coachState.open = true;
         }
         renderCoachPanel();
+        break;
+      case 'coach-ask':
+        coachState.ask = true;
+        coachState.open = false;
+        renderCoachPanel();
+        break;
+      case 'coach-close':
+        closeCoach();
         break;
       case 'coach-reveal':
         coachState.ask = false;

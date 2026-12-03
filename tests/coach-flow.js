@@ -1,0 +1,276 @@
+/* 教练系统回归：node tests/coach-flow.js
+ * 覆盖：实时提示（明棋）、先想后看考校、复盘冻结与返回实战、推演变体判断、设置持久化。 */
+'use strict';
+
+global.window = global;
+
+require('../js/store.js');
+require('../js/engine.js');
+require('../js/ai.js');
+require('../js/board.js');
+require('../js/lessons.js');
+require('../js/levels.js');
+require('../js/coach.js');
+
+var dom = require('./dom.js');
+var assert = require('assert');
+var Go = global.Go;
+
+var STATE_KEY = 'weiqi-first-step:v1';
+var GAME_KEY = 'weiqi-game:v1';
+
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+var doc = null, ls = null;
+var passed = 0, failed = 0;
+
+async function t(name, fn) {
+  try { await fn(); passed++; console.log('  ok  ' + name); }
+  catch (e) { failed++; console.log('  FAIL ' + name + ' :: ' + e.message); }
+}
+
+function boot(seed) {
+  ls = dom.createLocalStorage();
+  doc = dom.createDocument();
+  var def = function (k, v) {
+    Object.defineProperty(global, k, { value: v, configurable: true, writable: true });
+  };
+  def('window', global);
+  def('document', doc);
+  def('navigator', { vibrate: function () {} });
+  def('localStorage', ls);
+  def('scrollTo', function () {});
+  Object.keys(seed || {}).forEach(function (k) { ls.setItem(k, JSON.stringify(seed[k])); });
+  delete require.cache[require.resolve('../js/app.js')];
+  require('../js/app.js');
+}
+
+function $(sel) { return doc.querySelector(sel); }
+function clickAct(act) {
+  var el = doc.querySelector('[data-act="' + act + '"]');
+  if (!el) throw new Error('找不到按钮 data-act=' + act);
+  el.click();
+  return el;
+}
+function tap(b, x, y, size) {
+  var rect = b.getBoundingClientRect();
+  doc.__emit('click', { target: b, clientX: (x + 0.5) * rect.width / size, clientY: (y + 0.5) * rect.height / size });
+}
+function readGameStore() { return JSON.parse(ls.getItem(GAME_KEY)); }
+function readState() { return JSON.parse(ls.getItem(STATE_KEY)); }
+
+function baseState(coachMode) {
+  var levels = {};
+  // 把 p-net-quiz 之前的练习都标记为已通过，解锁枷这一关
+  var ids = ['p-place', 'p-capture-one', 'p-capture-two', 'p-edge-two', 'p-corner-capture',
+    'p-escape', 'p-connect', 'p-cut', 'p-suicide-trap', 'p-two-groups', 'p-edge-three',
+    'p-hunt-three', 'p-double-atari', 'p-ladder'];
+  ids.forEach(function (id) { levels[id] = { passed: true, stars: 3, at: 1 }; });
+  return {
+    v: 2, name: '测试棋手', createdAt: Date.now(),
+    lessons: {}, levels: levels, stats: { moves: 0, captures: 0 },
+    last: { screen: 'home' }
+  };
+}
+
+function baseStore(coachMode) {
+  return {
+    v: 1,
+    settings: { size: 5, difficulty: 'easy', coachMode: coachMode || 'auto', coachStrict: false, coachAutoReview: false },
+    records: [], current: null
+  };
+}
+
+async function startGame() {
+  clickAct('tab-game');
+  clickAct('game-start');
+  await sleep(60);
+}
+
+async function main() {
+  /* ---------- 明棋模式：落子后教练面板出讲稿 ---------- */
+  await boot({ [STATE_KEY]: baseState('auto'), [GAME_KEY]: baseStore('auto') });
+  clickAct('tab-game');
+
+  await t('大厅：有「明棋 / 先想后看」切换', function () {
+    assert.ok(doc.querySelector('[data-act="game-coach-mode"].on'), '应有当前模式高亮');
+  });
+
+  await t('明棋：设置里能切到「先想后看」', function () {
+    var chip = doc.querySelector('[data-act="game-coach-mode"][data-mode="manual"]');
+    assert.ok(chip, '应有「先想后看」按钮');
+    chip.click();
+    var st = readGameStore();
+    assert.strictEqual(st.settings.coachMode, 'manual');
+    assert.strictEqual(doc.querySelector('[data-act="game-coach-mode"].on').dataset.mode, 'manual');
+  });
+
+  await t('设置：复盘宽松度与自动复盘可持久化', function () {
+    clickAct('coach-strict');
+    clickAct('coach-auto-review');
+    var st = readGameStore();
+    assert.strictEqual(st.settings.coachStrict, true);
+    assert.strictEqual(st.settings.coachAutoReview, true);
+  });
+
+  clickAct('game-start');
+  await sleep(60);
+
+  await t('明棋：页面上有教练面板容器', function () {
+    assert.ok($('#coach-panel'), '应渲染 #coach-panel');
+    assert.strictEqual($('#coach-panel').innerHTML, '', '初始应无内容');
+  });
+
+  var saw = false;
+  for (var i = 0; i < 6 && !saw; i++) {
+    var b = doc.querySelector('#game-board-wrap .board[data-play]');
+    if (!b) break;
+    /* 找第一个空点下 */
+    var size = 5, done = false;
+    for (var y = 0; y < size && !done; y++) for (var x = 0; x < size; x++) {
+      if (!doc.querySelector('.stone.b[data-x="' + x + '"][data-y="' + y + '"]') &&
+          !doc.querySelector('.stone.w[data-x="' + x + '"][data-y="' + y + '"]')) {
+        tap(b, x, y, size); done = true; break;
+      }
+    }
+    if (!done) break;
+    await sleep(900);
+    var p = $('#coach-panel');
+    if (p && p.innerHTML.indexOf('coach-') >= 0 && p.innerHTML !== '') saw = true;
+  }
+  await t('明棋：落子后教练给出实时讲稿', function () { assert.ok(saw, '教练面板应出现讲稿'); });
+
+  /* ---------- 先想后看：先考校再给答案 ---------- */
+  await boot({ [STATE_KEY]: baseState('manual'), [GAME_KEY]: baseStore('manual') });
+  await startGame();
+
+  await t('先想后看：askTarget 判定逻辑正确', function () {
+    var b = Go.createBoard(9);
+    b[1][1] = 1; b[1][3] = 1; b[1][2] = 2;   // 白 (2,1) 剩 (2,0)/(2,2) 两气，黑下 (2,2) 成打吃
+    var before = Go.clone(b);
+    Go.play(b, 2, 2, 1, {});
+    var atari = Coach.buildMoveNote(before, [2, 2], 1, { actor: 'ai', moveNo: 4 });
+    assert.ok(atari, '打吃应生成讲稿');
+    assert.deepStrictEqual(Coach.askTarget(atari), atari.keyPoint, '打吃应可考校');
+    assert.deepStrictEqual(atari.keyPoint, [2, 0], '打吃的要点应是那最后一口气');
+
+    var cap = Go.createBoard(9);
+    cap[0][0] = 2; cap[1][0] = 1; cap[0][1] = 1;
+    var capBefore = Go.clone(cap);
+    Go.play(cap, 2, 0, 1, {});   // 黑提白 (0,0)
+    var capNote = Coach.buildMoveNote(capBefore, [2, 0], 1, { actor: 'ai', moveNo: 5 });
+    assert.strictEqual(Coach.askTarget(capNote), null, '提子这手不该考校（keyPoint 就是刚下的点）');
+
+    var st = Coach.buildSituationNote(b, { moveNo: 6, color: 1, includeScore: true });
+    assert.ok(st && st.keyPoint, '局面讲稿应给出学生下一手');
+    assert.deepStrictEqual(Coach.askTarget(st), st.keyPoint, '局面讲稿应可考校');
+  });
+
+  var triggered = false, asked = false, revealed = false;
+  for (var j = 0; j < 10 && !revealed; j++) {
+    var b2 = doc.querySelector('#game-board-wrap .board[data-play]');
+    if (!b2) break;
+    var sz = 5, done2 = false;
+    for (var y2 = 0; y2 < sz && !done2; y2++) for (var x2 = 0; x2 < sz; x2++) {
+      if (!doc.querySelector('.stone.b[data-x="' + x2 + '"][data-y="' + y2 + '"]') &&
+          !doc.querySelector('.stone.w[data-x="' + x2 + '"][data-y="' + y2 + '"]')) {
+        tap(b2, x2, y2, sz); done2 = true; break;
+      }
+    }
+    if (!done2) break;
+    await sleep(900);
+    var trg = doc.querySelector('[data-act="coach-open"]');
+    if (trg) {
+      triggered = true;
+      trg.click();
+      await sleep(30);
+      if ($('.coach-card.ask')) {
+        asked = true;
+        clickAct('coach-reveal');
+        await sleep(30);
+        if ($('.coach-card')) revealed = true;
+      } else if ($('.coach-card')) {
+        revealed = true;   // 这手不可考，点开直接讲
+      }
+    }
+  }
+  await t('先想后看：出现「老师有新提示」并能进入考校/看答案', function () {
+    assert.ok(triggered, '应出现老师有新提示');
+    assert.ok(revealed, '点击后应给出答案（考校或直接讲稿）');
+  });
+
+  /* ---------- 复盘：冻结实战 + 返回实战 ---------- */
+  await boot({ [STATE_KEY]: baseState('auto'), [GAME_KEY]: baseStore('auto') });
+  await startGame();
+  var b3 = doc.querySelector('#game-board-wrap .board[data-play]');
+  tap(b3, 0, 0, 5);
+  await sleep(1400);   // 电脑应一手
+  var movesBefore = readGameStore().current.moves.length;
+
+  clickAct('game-review');
+  await sleep(200);
+  await t('复盘：渲染出时间轴与「返回实战」', function () {
+    assert.ok($('.rv-timeline'), '应有手数时间轴');
+    assert.ok(doc.querySelector('[data-act="review-close"]'), '应有返回实战入口');
+  });
+
+  await sleep(2500);
+  await t('复盘：期间电脑不再落子（实战被冻结）', function () {
+    var now = readGameStore().current.moves.length;
+    assert.strictEqual(now, movesBefore, '复盘期间手数不应变化');
+  });
+
+  clickAct('review-close');
+  await sleep(200);
+  await t('返回实战：回到对局且未被污染', function () {
+    assert.ok(doc.querySelector('#game-board-wrap .board'), '应回到对局棋盘');
+    assert.strictEqual(readGameStore().current.moves.length, movesBefore, '手数保持不变');
+  });
+
+  /* ---------- 推演关：枷走完后出变体判断 ---------- */
+  await boot({ [STATE_KEY]: baseState('auto'), [GAME_KEY]: baseStore('auto') });
+  clickAct('tab-path');
+  await sleep(30);
+  var lvlBtn = doc.querySelector('[data-act="open-level"][data-id="p-net-quiz"]');
+  await t('枷：路径页能找到这一关', function () { assert.ok(lvlBtn, '应渲染 p-net-quiz 入口'); });
+  lvlBtn.click();
+  await sleep(80);
+
+  var drillBoard = function () { return doc.querySelector('#play-board-wrap .board[data-play]'); };
+  await t('枷：进入推演页', function () { assert.ok(drillBoard(), '应有推演棋盘'); });
+
+  var seq = [[1, 3], [3, 3], [3, 4]];
+  for (var k = 0; k < seq.length; k++) {
+    var db = drillBoard();
+    if (!db) break;
+    tap(db, seq[k][0], seq[k][1], 7);
+    await sleep(1500);          /* 电脑那手要等 620ms，学生步才解锁 */
+  }
+
+  await t('枷：推演走完后出现变体判断', function () {
+    assert.ok(doc.querySelector('.quiz-opt'), '变体应给出选项');
+    assert.ok($('.topbar-title').textContent.indexOf('接不归') < 0, '不应还是答题页');
+  });
+
+  await t('变体：答错会提示再想，答对过关', async function () {
+    var opts = doc.querySelectorAll('.quiz-opt');
+    assert.ok(opts.length >= 2, '变体至少两个选项');
+    opts[opts.length - 1].click();          // 选最后一个（错）
+    await sleep(120);
+    assert.ok(doc.querySelector('.quiz-opt'), '答错后应留在变体页');
+    var right = doc.querySelector('.quiz-opt[data-i="0"]');
+    right.click();
+    await sleep(900);
+    var dlg = $('#dialog-root');
+    assert.ok(dlg && dlg.innerHTML, '答对应弹出过关结算');
+    assert.ok(dlg.innerHTML.indexOf('★') >= 0, '结算应含星级');
+  });
+}
+
+main().then(function () {
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  if (failed) process.exit(1);
+}).catch(function (e) {
+  console.error('执行出错:', e && e.stack || e);
+  process.exit(1);
+});
