@@ -593,6 +593,12 @@ h1, h2, h3, p { margin: 0; }
 .chapter-pct { font-size: 12px; font-weight: 800; color: var(--jade); flex: none; }
 
 .path-chapter { margin-top: 18px; }
+.path-chapter.flash { animation: chapter-flash 1.4s ease; border-radius: 18px; }
+@keyframes chapter-flash {
+  0% { box-shadow: 0 0 0 0 rgba(47, 125, 107, 0); }
+  30% { box-shadow: 0 0 0 5px rgba(47, 125, 107, 0.5); }
+  100% { box-shadow: 0 0 0 0 rgba(47, 125, 107, 0); }
+}
 .chapter-head { display: flex; align-items: center; gap: 11px; margin: 0 2px 10px; }
 .chapter-badge {
   width: 30px; height: 30px; border-radius: 10px;
@@ -621,22 +627,13 @@ h1, h2, h3, p { margin: 0; }
 .path-step.locked { opacity: 0.55; }
 .path-step.teach { background: linear-gradient(150deg, #fffdf7, #fbf3e2); }
 .path-step.practice.next { border-color: rgba(196, 85, 58, 0.5); box-shadow: 0 6px 16px rgba(196, 85, 58, 0.16); }
-.step-ico {
-  width: 38px; height: 38px; border-radius: 12px;
-  background: var(--card-2);
-  display: grid; place-items: center;
-  flex: none;
-  color: var(--ink-2);
-}
-.path-step.teach .step-ico { background: #f7e9c8; color: #8a6114; }
-.path-step.practice .step-ico { background: var(--jade-soft); color: #256555; }
-.path-step.practice.done .step-ico { background: var(--jade); color: #fff; }
 .step-body { flex: 1; min-width: 0; display: block; }
 .step-body .step-no { display: block; font-size: 10.5px; letter-spacing: 0.1em; color: var(--ink-3); font-weight: 800; }
 .step-body b { display: block; font-size: 15px; margin: 1px 0 2px; }
 .step-body small { display: block; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .step-state { flex: none; color: var(--ink-3); display: grid; place-items: center; }
 .step-state.done { width: 24px; height: 24px; border-radius: 50%; background: var(--jade); color: #fff; }
+.step-state-wrap { flex: none; display: flex; align-items: center; gap: 7px; }
 .path-step .stars { font-size: 13px; }
 
 /* ---------- 答题关 ---------- */
@@ -1152,5 +1149,14 @@ h1, h2, h3, p { margin: 0; }
 }
 .rs-line { font-size: 14px; font-weight: 800; }
 .rs-advice { font-size: 13px; margin-top: 4px; line-height: 1.65; }
+.rs-block { display: flex; gap: 8px; margin-top: 8px; font-size: 13px; line-height: 1.6; }
+.rs-tag {
+  flex: none; align-self: flex-start; padding: 2px 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 800; background: rgba(34, 87, 95, .12); color: #22575f;
+}
+.rs-block.good .rs-tag { background: rgba(46, 125, 110, .14); color: #225f52; }
+.rs-block.bad .rs-tag { background: rgba(196, 69, 54, .12); color: #b44336; }
+.rs-block.ai .rs-tag { background: rgba(74, 96, 168, .12); color: #3a4a8c; }
+.ai-note { color: var(--ink-3); font-size: 12px; }
 
 

@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.4.0';
+  var APP_VERSION = '2.6.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -584,7 +584,7 @@
       var total = 0, done = 0;
       ch.units.forEach(function (u) { u.practice.forEach(function (pid) { total++; if (levelDone(pid)) done++; }); });
       var pct = total ? Math.round(done / total * 100) : 0;
-      return '<button class="chapter-row" data-act="tab-path">' +
+      return '<button class="chapter-row" data-act="tab-path" data-chapter="' + ci + '">' +
         '<span class="chapter-no">' + (ci + 1) + '</span>' +
         '<span class="chapter-info"><b>' + esc(ch.title) + '</b><small>' + esc(ch.subtitle) + '</small></span>' +
         '<span class="chapter-pct">' + done + '/' + total + '</span>' +
@@ -633,7 +633,6 @@
           if (!lesson) return;
           var done = lessonDone(tid);
           rows += '<button class="path-step teach' + (done ? ' done' : '') + '" data-act="open-lesson" data-id="' + tid + '" data-step="0">' +
-            '<span class="step-ico">' + ICONS.book + '</span>' +
             '<span class="step-body"><span class="step-no">讲解</span><b>' + esc(lesson.title) + '</b><small>' + esc(lesson.subtitle) + '</small></span>' +
             (done ? '<span class="step-state done">' + ICONS.check + '</span>' : '<span class="step-state">' + ICONS.book + '</span>') +
             '</button>';
@@ -648,9 +647,8 @@
           var cls = 'path-step practice' + (done ? ' done' : '') + (!unlocked ? ' locked' : '') + (isNext ? ' next' : '');
           var right = !unlocked
             ? '<span class="step-state">' + ICONS.lock + '</span>'
-            : done ? starsHTML(rec.stars || 1) : '<span class="pill accent">挑战</span>';
+            : done ? '<span class="step-state-wrap"><span class="step-state done">' + ICONS.check + '</span>' + starsHTML(rec.stars || 1) + '</span>' : '<span class="pill accent">挑战</span>';
           rows += '<button class="' + cls + '" data-act="open-level" data-id="' + pid + '">' +
-            '<span class="step-ico">' + (done ? ICONS.check : ICONS.board) + '</span>' +
             '<span class="step-body"><span class="step-no">练习 ' + practiceNo(pid) + ' · ' + esc(lv.tag) + '</span><b>' + esc(lv.title) + '</b><small>' + (unlocked ? esc(lv.goal) : '通过前面的练习后解锁') + '</small></span>' +
             right +
             '</button>';
@@ -658,7 +656,7 @@
       });
       var total = 0, done = 0;
       ch.units.forEach(function (u) { u.practice.forEach(function (pid) { total++; if (levelDone(pid)) done++; }); });
-      return '<div class="path-chapter">' +
+      return '<div class="path-chapter" id="path-chapter-' + ci + '">' +
         '<div class="chapter-head"><span class="chapter-badge">' + (ci + 1) + '</span><div><b>' + esc(ch.title) + '</b><small>' + esc(ch.subtitle) + '</small></div><span class="chapter-count">' + done + '/' + total + '</span></div>' +
         '<div class="step-list">' + rows + '</div>' +
         '</div>';
@@ -1774,11 +1772,11 @@
   }
 
   /* 面板头：‹ 第 N 手 › + 「新」角标 + 收起 */
-  function coachCardHead(no, latest, withClose) {
+  function coachCardHead(no, latest, withClose, label) {
     var badge = (no < latest) ? '<button class="coach-badge" data-act="coach-latest">新</button>' : '';
     return '<div class="coach-head">' +
       '<button class="coach-arrow" data-act="coach-prev"' + (no <= 1 ? ' disabled' : '') + '>‹</button>' +
-      '<span>教练 · 第 ' + no + ' 手</span>' +
+      '<span>教练 · 第 ' + no + ' 手' + (label ? ' · ' + label : '') + '</span>' +
       '<button class="coach-arrow" data-act="coach-next"' + (no >= latest ? ' disabled' : '') + '>›</button>' +
       badge +
       (withClose ? '<button class="icon-btn coach-x" data-act="coach-close" aria-label="收起">✕</button>' : '') +
@@ -1832,12 +1830,14 @@
       return;
     }
     el.hidden = false;
-    var cls = n.tone === 'good' ? 'good' : (n.tone === 'bad' ? 'bad' : '');
+    var label = n.type === 'situation' ? '轮到你了' : (n.actor === 'ai' ? '电脑下的' : '你下的');
+    var cls = n.actor === 'ai' ? '' : (n.tone === 'good' ? 'good' : (n.tone === 'bad' ? 'bad' : ''));
     var canAsk = askPt && !isAuto;
     el.innerHTML = '<div class="coach-card ' + cls + '">' +
-      coachCardHead(no, latest, true) +
+      coachCardHead(no, latest, true, label) +
       '<div class="coach-line">' + esc(n.headline) + '</div>' +
       '<div class="coach-detail">' + esc(n.detail) + '</div>' +
+      (n.actor === 'ai' && n.tone === 'good' ? '<div class="coach-detail ai-note">这是电脑的应手——它盯上了你的弱处，值得想想它为什么这么下。</div>' : '') +
       '<div class="coach-row">' +
       (canAsk ? '<button class="btn ghost coach-key" data-act="coach-ask">考考我</button>' : '') +
       (n.keyPoint ? '<button class="btn ghost coach-key" data-act="coach-key">看要点</button>' : '') +
@@ -1913,7 +1913,9 @@
         rev = Coach.reviewGame(g.size, g.moves, {
           outcome: g.result ? g.result.outcome : null,
           komi: komiFor(g.size),
-          strict: gameStore.settings.coachStrict === true
+          strict: gameStore.settings.coachStrict === true,
+          margin: (g.result && typeof g.result.black === 'number' && typeof g.result.white === 'number')
+            ? g.result.black - g.result.white : null
         });
       } catch (e) { toast('暂时无法复盘'); return; }
       closeDialog();
@@ -1981,7 +1983,7 @@
       var n = entry.note;
       var cls = n.tone === 'bad' ? 'bad' : (n.tone === 'good' ? 'good' : '');
       noteHtml = '<div class="coach-card ' + cls + '">' +
-        '<div class="coach-head">第 ' + (rs.index + 1) + ' 手 · ' + (entry.color === BLACK ? '黑' : '白') + '</div>' +
+        '<div class="coach-head">第 ' + (rs.index + 1) + ' 手 · ' + (entry.color === BLACK ? '黑' : '白') + ' · ' + (entry.actor === 'user' ? '你下的' : '电脑下的') + '</div>' +
         '<div class="coach-line">' + esc(n.headline) + '</div>' +
         '<div class="coach-detail">' + esc(n.detail) + '</div>' +
         (n.keyPoint ? '<button class="btn ghost coach-key" data-act="review-key">看要点</button>' : '') +
@@ -2000,8 +2002,19 @@
         '</div>';
     }
     var sum = rs.summary;
+    function rsBlock(label, items, cls) {
+      if (!items || !items.length) return '';
+      var txt = items.map(function (p) { return '第 ' + p.moveNo + ' 手 ' + (p.text || ''); }).join('；');
+      return '<div class="rs-block ' + cls + '"><span class="rs-tag">' + label + '</span>' + esc(txt) + '</div>';
+    }
     var sumHtml = sum
-      ? '<div class="review-summary"><div class="rs-line">' + esc(sum.overall) + '</div><div class="rs-advice">' + esc(sum.advice) + '</div></div>'
+      ? '<div class="review-summary">' +
+        '<div class="rs-line">' + esc(sum.overall) + '</div>' +
+        '<div class="rs-advice">' + esc(sum.advice) + '</div>' +
+        rsBlock('你的亮点', sum.highlights, 'good') +
+        rsBlock('你的问题', sum.mistakes, 'bad') +
+        rsBlock('电脑的好棋', sum.aiGood, 'ai') +
+        '</div>'
       : '';
     return '' +
       '<div class="screen has-tabbar review-screen">' +
@@ -2605,6 +2618,15 @@
     if (lastRenderedScreen !== route.screen) window.scrollTo(0, 0);
     lastRenderedScreen = route.screen;
 
+    if (route.screen === 'path' && route.chapter != null) {
+      var target = $('#path-chapter-' + route.chapter);
+      if (target) {
+        if (target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        target.classList.add('flash');
+        setTimeout(function () { target.classList.remove('flash'); }, 1400);
+      }
+    }
+
     if (route.screen === 'game' && !route.lobby && !reviewState.active && game && !game.over && game.turn === WHITE && !game.thinking) {
       setTimeout(function () { maybeAIMove(); }, 140);
     }
@@ -2848,7 +2870,12 @@
         break;
       }
       case 'tab-home': markLast({ screen: 'home' }); go('home'); break;
-      case 'tab-path': closeDialog(); markLast({ screen: 'path' }); go('path'); break;
+      case 'tab-path': {
+        closeDialog(); markLast({ screen: 'path' });
+        var ch = btn.dataset.chapter;
+        go('path', ch != null ? { chapter: Number(ch) || 0 } : {});
+        break;
+      }
       case 'tab-me': markLast({ screen: 'me' }); go('me'); break;
 
       case 'open-lesson': {

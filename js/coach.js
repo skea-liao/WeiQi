@@ -390,23 +390,30 @@
   }
 
   /**
-   * 全盘复盘：重放整盘，标出明显的好手 / 败着，给出宽松鼓励的总结。
+   * 全盘复盘：重放整盘，逐手区分「你的好棋 / 你的败着 / 电脑的好棋」，
+   * 最后给一份只针对学生、切中要害的综合评价。
    * @param {number} size
    * @param {Array<Array<number>|null>} moves
-   * @param {Object} [opts] { outcome, strict, komi }
+   * @param {Object} [opts] { outcome, strict, komi, margin, userColor }
    */
   function reviewGame(size, moves, opts) {
     opts = opts || {};
+    var userColor = opts.userColor == null ? BLACK : opts.userColor;
     var board = Go.createBoard(size);
     var timeline = [];
-    var i, k;
+    var i;
     for (i = 0; i < moves.length; i++) {
       var m = moves[i];
       var color = i % 2 === 0 ? BLACK : WHITE;
-      var entry = { moveNo: i + 1, color: color, move: m, boardBefore: board, boardAfter: board, note: null, captured: 0 };
+      var entry = {
+        moveNo: i + 1, color: color,
+        actor: color === userColor ? 'user' : 'ai',
+        move: m, boardBefore: board, boardAfter: board,
+        note: null, captured: 0, verdict: 'neutral'
+      };
       if (!m) { entry.pass = true; timeline.push(entry); continue; }
       var note = null;
-      try { note = buildMoveNote(board, m, color, { actor: color === BLACK ? 'user' : 'ai', moveNo: i + 1 }); } catch (e) { note = null; }
+      try { note = buildMoveNote(board, m, color, { actor: entry.actor, moveNo: i + 1 }); } catch (e) { note = null; }
       var res = Go.play(board, m[0], m[1], color, {});
       if (!res.ok) { entry.illegal = true; timeline.push(entry); continue; }
       entry.note = note;
@@ -416,48 +423,96 @@
       timeline.push(entry);
     }
 
-    var turning = [];
+    /* 败着常要等对方应一手才暴露，判定统一放在重放之后 */
+    var highlight = [], mistake = [], aiGood = [];
     for (i = 0; i < timeline.length; i++) {
       var t = timeline[i];
       if (t.illegal || t.pass || !t.move) continue;
-      if (t.captured >= 1) {
-        turning.push({ moveNo: t.moveNo, kind: 'good', text: (t.note && t.note.headline) || ('第 ' + t.moveNo + ' 手提子') });
-      }
       var next = timeline[i + 1];
-      if (t.color === BLACK && next && next.color === WHITE && next.captured >= 2) {
-        turning.push({ moveNo: t.moveNo, kind: 'bad', text: '第 ' + t.moveNo + ' 手后，白棋下一手提掉你 ' + next.captured + ' 颗子' });
+      var isUser = t.actor === 'user';
+      var gotCaptured = next && !next.pass && !next.illegal && next.color !== t.color && next.captured >= 2;
+      var selfBad = !!(t.note && t.note.tone === 'bad');
+
+      if (isUser && (gotCaptured || selfBad)) {
+        t.verdict = 'bad';
+        var foe = cname(other(t.color));
+        var text = selfBad && t.note
+          ? t.note.headline
+          : '那块棋被' + foe + '棋连提 ' + next.captured + ' 子';
+        mistake.push({ moveNo: t.moveNo, type: selfBad ? 'self' : 'captured', text: text });
+        continue;
+      }
+      if (t.captured >= 1 || (t.note && t.note.tone === 'good')) {
+        t.verdict = 'good';
+        var desc = (t.note && t.note.headline) ? t.note.headline : ('提掉 ' + t.captured + ' 子');
+        if (isUser) highlight.push({ moveNo: t.moveNo, text: desc });
+        else aiGood.push({ moveNo: t.moveNo, text: desc });
       }
     }
 
-    var seen = {};
-    var uniq = [];
-    for (i = 0; i < turning.length; i++) {
-      k = turning[i].moveNo + '|' + turning[i].kind;
-      if (seen[k]) continue;
-      seen[k] = 1;
-      uniq.push(turning[i]);
+    function nos(list) {
+      return list.map(function (p) { return '第 ' + p.moveNo + ' 手'; }).join('、');
     }
-    uniq.sort(function (p, q) { return p.moveNo - q.moveNo; });
-    var limit = opts.strict ? 6 : 3;
-    var picks = uniq.slice(0, limit);
+    function winText(margin) {
+      return (typeof margin === 'number' && margin > 0) ? ('你赢 ' + margin + ' 目') : '你赢了';
+    }
 
+    var outcome = opts.outcome;
+    var margin = typeof opts.margin === 'number' ? opts.margin : null;
     var overall;
-    if (!moves.length) overall = '还没有落子，先下起来吧。';
-    else if (opts.outcome === 'win') overall = '这盘你下得很稳，关键处抓住了机会。';
-    else if (opts.outcome === 'loss') overall = '有几步可以更好，但整盘敢于出手，值得肯定。';
-    else overall = '整盘有来有回，已经能看出你的思路。';
+    if (!moves.length) {
+      overall = '还没有落子，先下起来吧。';
+    } else if (mistake.length) {
+      var first = mistake[0];
+      var reason = first.type === 'self'
+        ? '第 ' + first.moveNo + ' 手那一下让自己的棋变危（' + first.text + '）'
+        : '第 ' + first.moveNo + ' 手后，' + first.text;
+      if (mistake.length > 1) reason += '；本盘这样的问题共 ' + mistake.length + ' 次（' + nos(mistake) + '）';
+      if (outcome === 'win') overall = '这盘' + winText(margin) + '，但 ' + reason + '。赢归赢，这个漏洞下次会被对手抓住。';
+      else if (outcome === 'loss') overall = '这盘的问题很集中：' + reason + '。把这一处的气算清，是最快的一截进步。';
+      else overall = '这盘的核心问题：' + reason + '。';
+    } else if (highlight.length) {
+      var h = highlight[0];
+      if (outcome === 'win') overall = '这盘' + winText(margin) + '，赢得干净：没送对手大礼，第 ' + h.moveNo + ' 手（' + h.text + '）最值钱。';
+      else if (outcome === 'loss') overall = '这盘虽然输了，但你没犯大错，第 ' + h.moveNo + ' 手（' + h.text + '）是亮点，输在最后的差距。';
+      else overall = '这盘双方都没犯大错，第 ' + h.moveNo + ' 手（' + h.text + '）是亮点。';
+    } else if (outcome === 'win') {
+      overall = '这盘' + winText(margin) + '，全程没给对手翻盘的机会。';
+    } else if (outcome === 'loss') {
+      overall = '这盘整体偏被动，好在没送出大礼，差距是一点一点被拉开的。';
+    } else {
+      overall = '这盘势均力敌，双方都没犯明显错误。';
+    }
 
     var advice;
-    var bad = picks.filter(function (p) { return p.kind === 'bad'; });
-    if (bad.length) advice = '重点看第 ' + bad[0].moveNo + ' 手前后：那附近被吃掉一片，下次先留意自己棋块的气。';
-    else if (picks.length) advice = '重点看第 ' + picks[0].moveNo + ' 手：那是一手好棋，记住这个感觉。';
-    else advice = '这盘没有特别大的失误，继续保持。';
+    if (mistake.length) {
+      if (mistake[0].type === 'self') advice = '落子前先把那块棋的气数一遍：少于 3 气就先长气，别急着贴上去。';
+      else advice = '以后遇到这种正面硬碰，先算「这手走完自己还剩几口气」，少于 2 气就换个地方下。';
+      if (mistake.length > 1) advice += ' 这盘同样的亏吃了 ' + mistake.length + ' 次，下次重点盯住。';
+    } else if (highlight.length) {
+      advice = '第 ' + highlight[0].moveNo + ' 手这种先算气、再出手的节奏，就是赢棋的习惯，保持住。';
+    } else if (aiGood.length) {
+      advice = '这盘你下得稳，但电脑第 ' + aiGood[0].moveNo + ' 手（' + aiGood[0].text + '）值得琢磨：它比你先看到了那一处。';
+    } else {
+      advice = '这盘没有明显失误，继续按你的节奏下。';
+    }
+
+    if (opts.strict === true && mistake.length) {
+      overall = '直说：' + overall;
+      advice += ' 这是本场最大失分点，下一步建议专练「先数气，再落子」。';
+    }
 
     return {
       size: size,
       timeline: timeline,
-      turningPoints: picks,
-      summary: { overall: overall, advice: advice, total: moves.length }
+      summary: {
+        overall: overall,
+        advice: advice,
+        total: moves.length,
+        highlights: highlight.slice(0, 4),
+        mistakes: mistake.slice(0, 4),
+        aiGood: aiGood.slice(0, 4)
+      }
     };
   }
 

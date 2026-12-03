@@ -166,6 +166,25 @@ async function main() {
     assert.deepStrictEqual(Coach.askTarget(st), st.keyPoint, '局面讲稿应可考校');
   });
 
+  await t('复盘：区分你的好棋 / 你的败着 / 电脑的好棋', function () {
+    /* 黑第 5 手脱离战场，白第 6 手提掉黑两子：败着应归你，提子应归电脑 */
+    var rev = Coach.reviewGame(9, [[0, 0], [1, 0], [0, 1], [0, 2], [8, 8], [1, 1]], { outcome: 'loss', margin: -6 });
+    assert.strictEqual(rev.timeline[4].actor, 'user', '第 5 手应是你下的');
+    assert.strictEqual(rev.timeline[5].actor, 'ai', '第 6 手应是电脑下的');
+    assert.strictEqual(rev.summary.mistakes.length, 1, '应只记一次你的败着');
+    assert.strictEqual(rev.summary.mistakes[0].moveNo, 5, '败着应是第 5 手');
+    assert.ok(rev.summary.overall.indexOf('第 5 手') >= 0, '综合评价要点名第 5 手');
+    var aiNos = rev.summary.aiGood.map(function (p) { return p.moveNo; });
+    assert.ok(aiNos.indexOf(6) >= 0, '电脑提子要记为电脑的好棋');
+    assert.ok(!rev.summary.highlights.some(function (p) { return p.moveNo === 6; }), '电脑的好棋不能算成你的亮点');
+
+    /* 黑第 3 手提掉白一子：好棋应归你 */
+    var rev2 = Coach.reviewGame(9, [[1, 0], [0, 0], [0, 1]], { outcome: 'win', margin: 8 });
+    assert.ok(rev2.summary.highlights.some(function (p) { return p.moveNo === 3; }), '你提子要记为你的好棋');
+    assert.strictEqual(rev2.summary.mistakes.length, 0, '这盘不该有你的败着');
+    assert.ok(rev2.summary.overall.indexOf('赢') >= 0, '赢棋的综合评价应提赢');
+  });
+
   var triggered = false, asked = false, revealed = false;
   for (var j = 0; j < 10 && !revealed; j++) {
     var b2 = doc.querySelector('#game-board-wrap .board[data-play]');
