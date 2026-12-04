@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.10.1';
+  var APP_VERSION = '2.11.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -357,18 +357,6 @@
 
   function practiceNo(id) { return PRACTICE_IDS.indexOf(id) + 1; }
 
-  function nextUnfinishedStep() {
-    for (var i = 0; i < PATH.length; i++) {
-      var s = PATH[i];
-      if (s.kind === 'teach') {
-        if (!lessonDone(s.id)) return s;
-      } else {
-        if (!levelDone(s.id)) return s;
-      }
-    }
-    return null;
-  }
-
   function stepIndexOf(kind, id) {
     for (var i = 0; i < PATH.length; i++) {
       if (PATH[i].kind === kind && PATH[i].id === id) return i;
@@ -568,43 +556,6 @@
 
   /* ---------------- 首页 ---------------- */
 
-  function getContinueTarget() {
-    var last = state.last || {};
-    if (last.screen === 'play' && last.levelId && levelIdExists(last.levelId) && last.session && isPracticeUnlocked(last.levelId)) {
-      var lv = LEVEL_MAP[last.levelId];
-      return {
-        kind: 'play', levelId: lv.id,
-        kicker: '继续练习',
-        title: '练习 ' + practiceNo(lv.id) + ' · ' + lv.title,
-        desc: lv.type === 'quiz' ? '上次停在这道题，接着答。' : '上次下到第 ' + (last.session.moves || 0) + ' 手，接着来。'
-      };
-    }
-    if (last.screen === 'lesson' && last.lessonId && LESSON_MAP[last.lessonId]) {
-      var ls = LESSON_MAP[last.lessonId];
-      return {
-        kind: 'lesson', lessonId: ls.id, step: last.step || 0,
-        kicker: '继续学习',
-        title: ls.title,
-        desc: '上次看到第 ' + ((last.step || 0) + 1) + ' 张图。'
-      };
-    }
-    var next = nextUnfinishedStep();
-    if (!next) {
-      return { kind: 'done', kicker: '已经全部完成', title: '全部通关！', desc: '随时回来复习，或者挑战满星。' };
-    }
-    if (next.kind === 'teach') {
-      var lesson = LESSON_MAP[next.id];
-      return { kind: 'lesson', lessonId: lesson.id, step: 0, kicker: '从这里继续', title: lesson.title, desc: lesson.subtitle };
-    }
-    var level = LEVEL_MAP[next.id];
-    return {
-      kind: 'play', levelId: level.id,
-      kicker: '继续练习',
-      title: '练习 ' + practiceNo(level.id) + ' · ' + level.title,
-      desc: level.goal
-    };
-  }
-
   function levelIdExists(id) { return !!LEVEL_MAP[id]; }
 
   /* 从棋谚池随机取一条，避免与上一次相同（进入即换）。 */
@@ -654,13 +605,7 @@
 
   function viewHome() {
     if (!homeProverb) homeProverb = pickProverb();
-    var target = getContinueTarget();
     var dayNo = Math.max(1, Math.ceil((Date.now() - (state.createdAt || Date.now())) / 86400000));
-
-    var contBtn = '';
-    if (target.kind === 'lesson') contBtn = '<button class="btn primary block" data-act="open-lesson" data-id="' + target.lessonId + '" data-step="' + (target.step || 0) + '">继续</button>';
-    else if (target.kind === 'play') contBtn = '<button class="btn primary block" data-act="open-level" data-id="' + target.levelId + '">继续</button>';
-    else contBtn = '<button class="btn primary block" data-act="tab-path">回顾学习路径</button>';
 
     var prov = homeProverb ? (homeProverb.t + (homeProverb.d ? '——' + homeProverb.d : '')) : '';
 
@@ -699,12 +644,6 @@
       '<span class="ec-ico">' + ICONS.board + '</span>' +
       '<b>自由对局</b><small>空盘开局，和电脑下一盘</small>' +
       '</button>' +
-      '</div>' +
-      '<div class="continue-card">' +
-      '<div class="cc-label">' + esc(target.kicker) + '</div>' +
-      '<h3>' + esc(target.title) + '</h3>' +
-      '<p>' + esc(target.desc) + '</p>' +
-      contBtn +
       '</div>' +
       '<div class="section-title"><h2>七章进阶路</h2><span>讲一段，练一手</span></div>' +
       '<div class="chapter-list">' + chapterRows + '</div>' +
@@ -3440,8 +3379,8 @@
       case 'tree-variant-answer': answerTreeVariant(Number(btn.dataset.i)); break;
       case 'back-path':
         closeDialog();
-        markLast({ screen: 'path' });
-        go('path');
+        markLast({ screen: 'home' });
+        go('home');
         break;
 
       case 'open-level': openLevel(btn.dataset.id); break;
