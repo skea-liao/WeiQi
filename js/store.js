@@ -44,6 +44,7 @@
       },
       game: {
         records: Array.isArray(game.records) ? game.records : [],
+        routes: Array.isArray(game.routes) ? game.routes : [],
         settings: game.settings && typeof game.settings === 'object' ? game.settings : {},
         current: game.current || null
       }

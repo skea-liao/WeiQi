@@ -1141,6 +1141,41 @@ h1, h2, h3, p { margin: 0; }
 .log-c { flex: none; font-size: 11.5px; color: var(--ink-3); }
 .log-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .log-row.good .log-t { color: #8a6a1f; }
+
+/* ---------- 经典棋局（批次 2） ---------- */
+.classic-screen { padding-bottom: 24px; }
+.classic-filter-row { margin-top: 12px; }
+.classic-filter-row:first-of-type { margin-top: 14px; }
+.classic-list { margin-top: 16px; display: grid; gap: 12px; }
+.classic-card {
+  display: flex; align-items: center; gap: 14px; width: 100%;
+  padding: 12px 14px; border-radius: 18px; text-align: left;
+  background: var(--card); border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.classic-card:active { transform: scale(0.985); }
+.classic-thumb { flex: none; width: 86px; height: 86px; }
+.classic-thumb .board { border-radius: 10px; box-shadow: inset 0 0 0 1px rgba(88, 58, 28, 0.18); }
+.classic-info { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.classic-info b { font-size: 16px; font-weight: 800; }
+.classic-info small { font-size: 11.5px; color: var(--ink-3); }
+.classic-meta { font-size: 12px; color: var(--ink-2); }
+.classic-go {
+  flex: none; font-size: 12px; font-weight: 800; color: #225f52;
+  background: var(--jade-soft); border-radius: 10px; padding: 6px 10px;
+}
+.classic-brief { font-size: 13px; color: var(--ink-2); margin: 10px 2px 0; line-height: 1.6; }
+.classic-game-screen { padding-bottom: 24px; }
+/* 19 路等大盘：容器可滑动，棋盘保持正方形 */
+.board-scroll {
+  overflow: auto; -webkit-overflow-scrolling: touch;
+  max-width: 100%; margin-top: 12px;
+}
+.classic-coach { margin-top: 12px; }
+.classic-coach-row { margin-top: 10px; }
+.classic-tools { margin-top: 12px; }
+.classic-tools .btn { flex: 1; }
+
 .log-row.bad .log-t { color: var(--accent-2); }
 .log-row.none .log-t { color: var(--ink-3); }
 .log-empty { font-size: 13px; color: var(--ink-3); padding: 18px 0; }

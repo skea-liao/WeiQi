@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.11.3';
+  var APP_VERSION = '2.12.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -167,7 +167,7 @@
         size: 5, difficulty: 'easy', coachMode: 'auto',
         coachStrict: false, coachAutoReview: false
       },
-      records: [], current: null
+      records: [], routes: [], current: null
     };
   }
 
@@ -180,6 +180,70 @@
     return [x, y];
   }
 
+  /* 清洗摆子列表 [color, x, y]，返回合法子数组（或 null） */
+  function cleanStones(list) {
+    var stones = [];
+    if (!Array.isArray(list)) return null;
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      if (!Array.isArray(s) || s.length < 3) continue;
+      var color = s[0], x = s[1], y = s[2];
+      if (color !== BLACK && color !== WHITE) continue;
+      if (typeof x !== 'number' || typeof y !== 'number') continue;
+      if (x < 1 || y < 1 || x > 36 || y > 36) continue;
+      stones.push([color, x, y]);
+    }
+    return stones;
+  }
+
+  /* 对局存档里的 setup：对象 { stones: [...] }（与 baseBoardFromGame 一致） */
+  function sanitizeSetupObj(setup) {
+    if (!setup || typeof setup !== 'object' || !Array.isArray(setup.stones)) return null;
+    var stones = cleanStones(setup.stones);
+    return stones && stones.length ? { stones: stones } : null;
+  }
+
+  /* 经典标识：{ id, setup }，setup 为原始摆子数组 */
+  function sanitizeClassic(c) {
+    if (!c || typeof c !== 'object' || typeof c.id !== 'string' || !Array.isArray(c.setup)) return null;
+    var stones = cleanStones(c.setup);
+    if (!stones || !stones.length) return null;
+    return { id: c.id, setup: stones };
+  }
+
+  /* 路线记录：最多 50 条，超出丢最旧 */
+  function sanitizeRoutes(routes) {
+    if (!Array.isArray(routes)) return [];
+    var out = [];
+    for (var i = 0; i < routes.length && out.length < 50; i++) {
+      var r = routes[i];
+      if (!r || typeof r !== 'object') continue;
+      var stones = cleanStones(r.setup);
+      if (!stones || !stones.length) continue;
+      var moves = [];
+      if (Array.isArray(r.moves)) {
+        for (var j = 0; j < r.moves.length; j++) {
+          var m = sanitizeMove(r.moves[j]);
+          if (m) moves.push(m);
+        }
+      }
+      var res = r.result && typeof r.result === 'object' ? r.result : null;
+      out.push({
+        classicId: typeof r.classicId === 'string' ? r.classicId : '',
+        size: typeof r.size === 'number' && r.size > 0 ? r.size : 13,
+        setup: stones,
+        moves: moves,
+        result: {
+          outcome: res && (res.outcome === 'win' || res.outcome === 'loss' || res.outcome === 'draw') ? res.outcome : 'draw',
+          reason: res && typeof res.reason === 'string' ? res.reason : 'goal',
+          moveCount: typeof res.moveCount === 'number' ? res.moveCount : moves.length
+        },
+        at: typeof r.at === 'number' ? r.at : 0
+      });
+    }
+    return out.slice(-50);
+  }
+
   function sanitizeCurrent(cur) {
     if (!cur || typeof cur !== 'object' || !Array.isArray(cur.moves)) return null;
     if (GAME_SIZES.indexOf(cur.size) < 0) return null;
@@ -189,7 +253,9 @@
     return {
       size: cur.size,
       difficulty: GAME_LEVELS.some(function (l) { return l.id === cur.difficulty; }) ? cur.difficulty : 'easy',
-      moves: moves
+      moves: moves,
+      setup: sanitizeSetupObj(cur.setup),
+      classic: sanitizeClassic(cur.classic)
     };
   }
 
@@ -208,6 +274,7 @@
       out.settings.coachAutoReview = st.coachAutoReview === true;
       out.records = Array.isArray(obj.records)
         ? obj.records.filter(function (r) { return r && typeof r === 'object'; }).slice(0, 50) : [];
+      out.routes = sanitizeRoutes(obj.routes);
       out.current = sanitizeCurrent(obj.current);
       /* 发现脏数据时顺手回写归一化结果，避免每次启动都带着坏档运行 */
       if (JSON.stringify(out) !== JSON.stringify(obj)) Store.write(GAME_KEY, out);
@@ -277,6 +344,7 @@
       size: cur.size,
       difficulty: cur.difficulty || 'easy',
       setup: cur.setup || null,
+      classic: cur.classic || null,
       moves: cur.moves.slice(),
       board: null,
       captures: { b: 0, w: 0 },
@@ -289,6 +357,10 @@
       deadSet: {}
     };
     rebuildGame(g);
+    /* 经典对局：凭存档里的 classic.id 找回题目定义（anchor/目标等） */
+    if (g.classic && typeof Classic !== 'undefined') {
+      g.classicGame = Classic.getById(g.classic.id) || null;
+    }
     return g;
   }
 
@@ -296,7 +368,13 @@
     if (!game || game.over) {
       gameStore.current = null;
     } else {
-      gameStore.current = { size: game.size, difficulty: game.difficulty, setup: game.setup || null, moves: game.moves };
+      gameStore.current = {
+        size: game.size,
+        difficulty: game.difficulty,
+        setup: game.setup || null,
+        classic: game.classic || null,
+        moves: game.moves
+      };
     }
     saveGameStore();
   }
@@ -382,6 +460,11 @@
   var homeProverbIdx = -1;
   /* 首页「七章进阶路」手风琴展开状态：key=章节索引，默认全收起。 */
   var homeAccordion = {};
+
+  /* 经典棋局：列表筛选 + 教练形势条模式 + 路线回放返回目标 */
+  var classicFilter = { size: 'all', difficulty: 'all' };
+  var classicCoachMode = 'light';
+  var reviewReturnScreen = null;
 
   var TAB_SCREENS = { home: 1, classic: 1, game: 1, me: 1 };
 
@@ -1876,6 +1959,7 @@
 
     persistGame();
     renderGameBoard();
+    if (game.classicGame) renderClassicBoard();
     maybeCoachNote(beforeBoard, game.board, [x, y], color, game.moves.length);
 
     if (captured > 0) {
@@ -1900,7 +1984,10 @@
     persistGame();
     renderGameBoard();
     toast(byWhite ? '电脑停了一手' : '你停了一手');
-    if (game.passStreak >= 2) { endGameByScore(); return; }
+    if (game.passStreak >= 2) {
+      if (game.classicGame) { classicSettle('score'); return; }
+      endGameByScore(); return;
+    }
     if (!byWhite) maybeAIMove();
   }
 
@@ -1982,6 +2069,7 @@
     lastScoreMoves = null;   /* 手数变了，形势条重新起算 */
     persistGame();
     renderGameBoard();
+    if (game.classicGame) renderClassicBoard();
     toast('已悔棋，重新落子吧');
   }
 
@@ -2345,6 +2433,8 @@
   /* 退出复盘：恢复实战状态（对局未结束则把电脑的应手接回来） */
   function closeReview() {
     var rec = reviewState.record;
+    var backTo = reviewReturnScreen;
+    reviewReturnScreen = null;
     reviewState.active = false;
     reviewState.keyPoint = null;
     reviewState.alt = null;
@@ -2352,11 +2442,13 @@
     if (rec) {
       game = liveGameBeforeReview;
       liveGameBeforeReview = null;
+      if (backTo === 'classic') { go('classic'); return; }
       route.screen = 'game';
       route.lobby = true;
       render();
       return;
     }
+    if (backTo === 'classic') { go('classic'); return; }
     render();
     if (game && game.over) showGameResultDialog();
     else if (game && game.turn === WHITE) maybeAIMove();
@@ -2640,6 +2732,338 @@
       '</div>' +
       '</div>'
     );
+  }
+
+  /* ---------------- 经典棋局（批次 2） ---------------- */
+
+  /* 列表筛选维度：棋盘 9/13/19、难度 入门/进阶/死活（首批仅 1 局，筛选条占位） */
+  var CLASSIC_FILTER_SIZES = [
+    { id: 'all', name: '全部' },
+    { id: '9', name: '9 路' },
+    { id: '13', name: '13 路' },
+    { id: '19', name: '19 路' }
+  ];
+  var CLASSIC_FILTER_DIFFS = [
+    { id: 'all', name: '全部' },
+    { id: 'beginner', name: '入门' },
+    { id: 'advanced', name: '进阶' },
+    { id: 'life-death', name: '死活' }
+  ];
+
+  function classicMatchesFilter(g, f) {
+    if (f.size !== 'all' && String(g.size) !== f.size) return false;
+    if (f.difficulty !== 'all' && g.difficulty !== f.difficulty) return false;
+    return true;
+  }
+
+  function classicPlayCount(id) {
+    var n = 0;
+    for (var i = 0; i < gameStore.routes.length; i++) {
+      if (gameStore.routes[i].classicId === id) n++;
+    }
+    return n;
+  }
+
+  /* 小棋盘缩略：只画摆子，不带交互 */
+  function classicMiniBoard(g) {
+    var black = [], white = [];
+    for (var i = 0; i < g.setup.length; i++) {
+      var s = g.setup[i];
+      if (s[0] === BLACK) { black.push([s[1] - 1, s[2] - 1]); }
+      else { white.push([s[1] - 1, s[2] - 1]); }
+    }
+    return boardHTML({ size: g.size, black: black, white: white, fig: true, mini: true });
+  }
+
+  /* 摆好固定局面开一局：setup 静默写盘（不判提子/自杀），黑先 */
+  function startClassic(id) {
+    var g = Classic.getById(id);
+    if (!g) { go('classic'); return; }
+    cancelAI();
+    var setupStones = g.setup.slice();
+    game = {
+      size: g.size,
+      difficulty: gameStore.settings.difficulty || 'easy',
+      setup: { stones: setupStones },
+      classic: { id: g.id, setup: setupStones },
+      classicGame: g,
+      board: null,
+      moves: [],
+      captures: { b: 0, w: 0 },
+      lastMove: null,
+      koPoint: null,
+      turn: g.toMove,
+      over: false,
+      thinking: false,
+      passStreak: 0,
+      deadSet: {}
+    };
+    game.board = baseBoardFromGame(game);
+    coachState.viewNo = 0; coachState.latestNo = 0; coachState.open = false;
+    coachState.ask = false; coachState.stuck = false; coachState.collapsed = false;
+    lastScoreMoves = null;
+    persistGame();
+    closeDialog();
+    go('classic-game');
+    maybeAIMove();
+  }
+
+  /* 路线记录：本盘结束存一条尝试（最近 50 条，超出丢最旧） */
+  function pushClassicRoute() {
+    if (!game || !game.classic) return;
+    gameStore.routes.push({
+      classicId: game.classic.id,
+      size: game.size,
+      setup: game.classic.setup,
+      moves: game.moves.slice(),
+      result: {
+        outcome: game.result.outcome,
+        reason: game.result.reason,
+        moveCount: game.moves.length
+      },
+      at: Date.now()
+    });
+    gameStore.routes = gameStore.routes.slice(-50);
+  }
+
+  /* 结束本盘：reason = score（围棋规则结束：认输 / 双方连续 pass）/ manual（手动结束）。
+     结算口径统一数子（中国规则：子 + 围空 + 贴目），与普通对局 endGameByScore 同口径，
+     不跑死活判定，Go.analyzeLife 不参与经典局结算。 */
+  function classicSettle(reason) {
+    if (!game || game.over || !game.classicGame) return;
+    cancelAI();
+    game.over = true;
+    var komi = komiFor(game.size);
+    game.deadSet = computeDeadSet(game.board);
+    var sc = GoAI.estimate(game.board, komi, game.deadSet);
+    var black = sc.black;
+    var white = sc.white;
+    var outcome = black > white ? 'win' : (white > black ? 'loss' : 'draw');
+    game.result = {
+      outcome: outcome,
+      reason: reason,
+      moveCount: game.moves.length,
+      black: black,
+      white: white,
+      komi: komi,
+      stones: { b: sc.stones.b, w: sc.stones.w },
+      territory: { b: sc.territory.b, w: sc.territory.w },
+      dead: sc.dead
+    };
+    pushClassicRoute();
+    gameStore.current = null;
+    saveGameStore();
+    render();
+    showClassicResultDialog();
+  }
+
+  /* 轻教练形势条：基于当前局面讲形势，不剧透正解。
+     light=轻提示（默认）；answer=点出要点；off=关闭 */
+  function classicCoachNote() {
+    if (!game || game.over) return null;
+    ensureCoachNotes(game, game.moves.length);
+    var notes = game._coachNotes || [];
+    for (var i = notes.length - 1; i >= 0; i--) {
+      if (notes[i]) return notes[i];
+    }
+    try {
+      return Coach.buildSituationNote(game.board, { color: game.turn, komi: komiFor(game.size) });
+    } catch (e) { return null; }
+  }
+
+  function renderClassicBoard() {
+    if (!game) return;
+    var holder = $('#classic-board-holder');
+    if (!holder) return;
+    var st = collectStones(game.board);
+    var marks = [];
+    var kp = null;
+    if (classicCoachMode === 'answer') {
+      var note = classicCoachNote();
+      if (note && note.keyPoint) kp = note.keyPoint;
+    }
+    if (kp) marks.push({ kind: 'ring', x: kp[0], y: kp[1] });
+    holder.innerHTML = boardHTML({
+      size: game.size,
+      black: st.black,
+      white: st.white,
+      lastMove: game.lastMove,
+      marks: marks,
+      play: true,
+      animate: true
+    });
+    var s = $('#classic-status-text');
+    if (s) s.innerHTML = gameStatusText();
+  }
+
+  function classicCoachBarHtml() {
+    if (classicCoachMode === 'off') return '';
+    var note = classicCoachNote();
+    if (!note) return '';
+    var cls = note.tone === 'bad' ? 'bad' : (note.tone === 'good' ? 'good' : '');
+    var kpHint = (classicCoachMode === 'answer' && note.keyPoint)
+      ? '<div class="sub-tip">要点在棋盘 ● 处，试试先想再点。</div>' : '';
+    return '<div class="classic-coach coach-card ' + cls + '">' +
+      '<div class="coach-head">教练 · 形势</div>' +
+      '<div class="coach-line">' + esc(note.headline) + '</div>' +
+      '<div class="coach-detail">' + esc(note.detail) + '</div>' +
+      kpHint + '</div>';
+  }
+
+  function viewClassic() {
+    var sizes = CLASSIC_FILTER_SIZES.map(function (s) {
+      return '<button class="chip' + (classicFilter.size === s.id ? ' on' : '') +
+        '" data-act="classic-filter-size" data-size="' + s.id + '">' + s.name + '</button>';
+    }).join('');
+    var diffs = CLASSIC_FILTER_DIFFS.map(function (d) {
+      return '<button class="chip' + (classicFilter.difficulty === d.id ? ' on' : '') +
+        '" data-act="classic-filter-diff" data-diff="' + d.id + '">' + d.name + '</button>';
+    }).join('');
+
+    var games = CLASSIC_GAMES.filter(function (g) {
+      return classicMatchesFilter(g, classicFilter);
+    });
+
+    var cards = games.map(function (g) {
+      var goalTxt = g.goal === 'live' ? '黑先做活' : '黑先取胜';
+      return '<button class="classic-card" data-act="classic-open" data-id="' + g.id + '">' +
+        '<div class="classic-thumb">' + classicMiniBoard(g) + '</div>' +
+        '<div class="classic-info">' +
+        '<b>' + esc(g.name) + '</b>' +
+        '<small>' + esc(g.source) + '</small>' +
+        '<span class="classic-meta">' + g.size + ' 路 · ' + esc(goalTxt) +
+        ' · 已试 ' + classicPlayCount(g.id) + ' 次</span>' +
+        '</div>' +
+        '<span class="classic-go">对弈</span>' +
+        '</button>';
+    }).join('');
+
+    if (!cards) {
+      cards = '<div class="note-card" style="margin-top:16px"><h3>这个筛选下还没有棋局</h3>' +
+        '<p>换个棋盘或难度看看。</p></div>';
+    }
+
+    /* 我的尝试：路线记录列表，点任意一条回放 */
+    var routes = gameStore.routes.filter(function (r) { return r.classicId; });
+    var routeRows = routes.slice().reverse().map(function (r, i) {
+      var real = gameStore.routes.length - 1 - i;
+      var label = r.result.outcome === 'win' ? '胜' : (r.result.outcome === 'loss' ? '负' : '和');
+      var cls = r.result.outcome === 'win' ? 'win' : (r.result.outcome === 'loss' ? 'loss' : 'draw');
+      var d = new Date(r.at || Date.now());
+      var md = (d.getMonth() + 1) + '月' + d.getDate() + '日';
+      return '<button class="record-row" data-act="classic-route" data-index="' + real + '">' +
+        '<span class="rec-badge ' + cls + '">' + label + '</span>' +
+        '<span class="rec-info"><b>' + r.size + ' 路 · ' + r.result.moveCount + ' 手</b>' +
+        '<small>' + md + ' · ' + esc(r.result.reason) + '</small></span>' +
+        '<span class="rec-go">回放</span>' +
+        '</button>';
+    }).join('');
+
+    var routeBlock = routes.length
+      ? '<div class="section-title"><h2>我的尝试</h2><span>共 ' + routes.length + ' 条 · 点一条回放</span></div>' +
+        '<div class="record-list">' + routeRows + '</div>'
+      : '';
+
+    return '' +
+      '<div class="screen has-tabbar classic-screen">' +
+      '<div class="topbar"><div class="topbar-title">经典棋局</div>' +
+      '<div class="topbar-sub">固定局面反复试走 · 同一盘棋，无数种下法</div></div>' +
+      '<div class="chip-row classic-filter-row">' + sizes + '</div>' +
+      '<div class="chip-row classic-filter-row">' + diffs + '</div>' +
+      '<div class="classic-list">' + cards + '</div>' +
+      routeBlock +
+      '</div>';
+  }
+
+  function viewClassicGame() {
+    if (!game || !game.classicGame) { go('classic'); return ''; }
+    var g = game.classicGame;
+    var diffChips = GAME_LEVELS.map(function (l) {
+      return '<button class="chip diff' + (game.difficulty === l.id ? ' on' : '') +
+        '" data-act="classic-diff" data-level="' + l.id + '">' +
+        '<b>' + l.name + '</b><small>' + l.desc + '</small></button>';
+    }).join('');
+
+    var coachChips = '' +
+      '<button class="chip' + (classicCoachMode === 'light' ? ' on' : '') +
+        '" data-act="classic-coach-mode" data-mode="light">轻提示</button>' +
+      '<button class="chip' + (classicCoachMode === 'answer' ? ' on' : '') +
+        '" data-act="classic-coach-mode" data-mode="answer">求正解</button>' +
+      '<button class="chip' + (classicCoachMode === 'off' ? ' on' : '') +
+        '" data-act="classic-coach-mode" data-mode="off">关闭</button>';
+
+    return '' +
+      '<div class="screen classic-game-screen">' +
+      '<div class="topbar">' +
+      '<button class="icon-btn" data-act="classic-back" aria-label="返回列表">' + ICONS.back + '</button>' +
+      '<div class="topbar-title">' + esc(g.name) + '</div>' +
+      '<span class="pill">' + g.size + ' 路</span>' +
+      '</div>' +
+      '<p class="classic-brief">' + esc(g.brief || '') + '</p>' +
+      '<div class="chip-row"><span class="chip-label">难度</span>' + diffChips + '</div>' +
+      '<div class="board-scroll" id="classic-board-wrap"><div id="classic-board-holder"></div></div>' +
+      '<div id="classic-coach-slot">' + classicCoachBarHtml() + '</div>' +
+      '<div class="play-status"><span class="dot' + (game.turn === WHITE ? ' white-dot' : '') + '"></span>' +
+      '<span id="classic-status-text">' + gameStatusText() + '</span></div>' +
+      '<div class="chip-row classic-coach-row">' + coachChips + '</div>' +
+      '<div class="game-tools classic-tools">' +
+      '<button class="btn ghost" data-act="classic-undo">悔一手</button>' +
+      '<button class="btn ghost" data-act="classic-pass">停一手</button>' +
+      '<button class="btn ghost" data-act="classic-resign">认输</button>' +
+      '<button class="btn ghost" data-act="classic-end">结束本盘</button>' +
+      '<button class="btn ghost" data-act="classic-again">再来一盘</button>' +
+      '<button class="btn ghost" data-act="classic-switch">换局</button>' +
+      '</div>' +
+      '<p class="fade-note">你执黑先行，电脑执白。' +
+      (game.size >= 13 ? '棋盘较大，可以上下左右滑动。' : '') + '</p>' +
+      '</div>';
+  }
+
+  function showClassicResultDialog() {
+    if (!game || !game.result) return;
+    var r = game.result;
+    var title, detail, medalCls = 'win-medal', medalTxt = ICONS.check;
+    if (r.outcome === 'win') {
+      title = '黑胜';
+      medalTxt = '胜';
+      detail = '黑 ' + r.black + ' 子，白 ' + r.white + ' 子（贴目 ' + r.komi + '）。共 ' + r.moveCount + ' 手。';
+    } else if (r.outcome === 'loss') {
+      title = '白胜';
+      medalCls += ' fail';
+      medalTxt = '败';
+      detail = '黑 ' + r.black + ' 子，白 ' + r.white + ' 子（贴目 ' + r.komi + '）。共 ' + r.moveCount + ' 手，换个下法再来一次。';
+    } else {
+      title = '和局';
+      medalTxt = '和';
+      detail = '黑 ' + r.black + ' 子，白 ' + r.white + ' 子（贴目 ' + r.komi + '）。共 ' + r.moveCount + ' 手。';
+    }
+    showDialog(
+      '<div class="sheet">' +
+      '<div class="' + medalCls + '">' + medalTxt + '</div>' +
+      '<h2>' + title + '</h2>' +
+      '<p>' + detail + '</p>' +
+      '<div class="sheet-actions">' +
+      '<button class="btn primary block" data-act="classic-again">再来一盘</button>' +
+      '<button class="btn ghost block" data-act="classic-switch">换局</button>' +
+      '<button class="btn ghost block" data-act="classic-routes">看路线</button>' +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  /* 回放一条路线：复用复盘（recordGame 支持 setup 还原初始局面） */
+  function openClassicRoute(idx) {
+    var r = gameStore.routes[idx];
+    if (!r) { toast('这条尝试已经不在了'); return; }
+    var rec = {
+      size: r.size,
+      line: r.moves.slice(),
+      setup: { stones: r.setup },
+      reason: r.result.reason,
+      result: r.result.outcome
+    };
+    reviewReturnScreen = 'classic';
+    startReview(rec);
   }
 
   /* ---------------- 我的 ---------------- */
@@ -3013,10 +3437,15 @@
       case 'lesson': html = viewLesson(); break;
       case 'play': html = viewPlay(); break;
       case 'game': html = reviewState.active ? viewReview() : viewGame(); break;
+      case 'classic': html = viewClassic(); break;
+      case 'classic-game': html = viewClassicGame(); break;
       case 'me': html = viewMe(); break;
       default: html = viewHome();
     }
     $('#app').innerHTML = html;
+
+    /* 经典对弈页：棋盘与教练形势条在视图渲染后补一次 */
+    if (route.screen === 'classic-game') renderClassicBoard();
 
     /* 恢复存档等场景：视图已渲染但没走 renderGameBoard，这里补一次形势条初始化 */
     if (route.screen === 'game' && !route.lobby) updateScoreBar(false);
@@ -3043,7 +3472,7 @@
       }
     }
 
-    if (route.screen === 'game' && !route.lobby && !reviewState.active && game && !game.over && game.turn === WHITE && !game.thinking) {
+    if ((route.screen === 'game' || route.screen === 'classic-game') && !route.lobby && !reviewState.active && game && !game.over && game.turn === WHITE && !game.thinking) {
       setTimeout(function () { maybeAIMove(); }, 140);
     }
   }
@@ -3119,7 +3548,7 @@
   document.addEventListener('click', function (e) {
     var boardEl = e.target.closest ? e.target.closest('.board[data-play]') : null;
     if (boardEl) {
-      if (route.screen === 'game') handleGameTap(e);
+      if (route.screen === 'game' || route.screen === 'classic-game') handleGameTap(e);
       else handleBoardTap(e);
       return;
     }
@@ -3222,6 +3651,104 @@
         game = null;
         go('game', { lobby: true });
         break;
+
+      /* ---------------- 经典棋局 ---------------- */
+      case 'tab-classic':
+        closeDialog(); markLast({ screen: 'classic' }); go('classic');
+        break;
+      case 'classic-filter-size':
+        classicFilter.size = btn.dataset.size || 'all';
+        render();
+        break;
+      case 'classic-filter-diff':
+        classicFilter.difficulty = btn.dataset.diff || 'all';
+        render();
+        break;
+      case 'classic-open':
+        startClassic(btn.dataset.id);
+        break;
+      case 'classic-back':
+        closeDialog();
+        if (game && !game.over) persistGame();
+        cancelAI();
+        go('classic');
+        break;
+      case 'classic-diff': {
+        if (!game || game.over) break;
+        game.difficulty = btn.dataset.level || 'easy';
+        persistGame();
+        render();
+        break;
+      }
+      case 'classic-coach-mode':
+        classicCoachMode = btn.dataset.mode === 'answer' ? 'answer'
+          : (btn.dataset.mode === 'off' ? 'off' : 'light');
+        render();
+        break;
+      case 'classic-undo':
+        if (game && !game.over && game.classicGame) undoGame();
+        break;
+      case 'classic-pass':
+        if (game && !game.over && game.classicGame) gameApplyPass(false);
+        break;
+      case 'classic-resign':
+        if (game && !game.over && game.classicGame) {
+          showDialog(
+            '<div class="sheet">' +
+            '<h2>认输这盘？</h2>' +
+            '<p>认输按失败结算，这盘尝试会记进路线记录。</p>' +
+            '<div class="sheet-actions">' +
+            '<button class="btn primary block" data-act="classic-resign-yes">认输结算</button>' +
+            '<button class="btn ghost block" data-act="close-dialog">继续下</button>' +
+            '</div>' +
+            '</div>'
+          );
+        }
+        break;
+      case 'classic-resign-yes':
+        closeDialog();
+        classicSettle('score');
+        break;
+      case 'classic-end':
+        if (game && !game.over && game.classicGame) {
+          showDialog(
+            '<div class="sheet">' +
+            '<h2>结束本盘？</h2>' +
+            '<p>按数子结算（子 + 围空 + 贴目 ' + komiFor(game.size) + '）定胜负，这盘尝试会记进路线记录。</p>' +
+            '<div class="sheet-actions">' +
+            '<button class="btn primary block" data-act="classic-end-yes">结束并结算</button>' +
+            '<button class="btn ghost block" data-act="close-dialog">继续下</button>' +
+            '</div>' +
+            '</div>'
+          );
+        }
+        break;
+      case 'classic-end-yes':
+        closeDialog();
+        classicSettle('manual');
+        break;
+      case 'classic-again':
+        closeDialog();
+        if (game && game.classic) startClassic(game.classic.id);
+        else if (gameStore.current && gameStore.current.classic) startClassic(gameStore.current.classic.id);
+        else go('classic');
+        break;
+      case 'classic-switch':
+        closeDialog();
+        game = null;
+        gameStore.current = null;
+        saveGameStore();
+        go('classic');
+        break;
+      case 'classic-routes':
+        closeDialog();
+        go('classic');
+        break;
+      case 'classic-route': {
+        var ridx = Number(btn.dataset.index) || 0;
+        openClassicRoute(ridx);
+        break;
+      }
       case 'game-review': startReview(); break;
       case 'game-coach-log': openCoachLog(); break;
       case 'record-open': {
@@ -3298,10 +3825,6 @@
         break;
       }
       case 'tab-home': markLast({ screen: 'home' }); go('home'); break;
-      case 'tab-classic':
-        closeDialog(); markLast({ screen: 'classic' });
-        toast('经典棋局即将开放，敬请期待');
-        break;
       case 'home-accordion': {
         var ci = Number(btn.dataset.chapter);
         if (homeAccordion[ci]) delete homeAccordion[ci];

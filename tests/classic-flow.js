@@ -1,0 +1,289 @@
+/* 经典棋局流程回归：node tests/classic-flow.js
+ * 覆盖：列表渲染、点卡进对弈、摆子静默写盘、黑先、落子不自动结算、
+ * 两种结束（手动 / 认输 / 连续 pass 均数子结算）、再来一盘回原局、换局回列表、
+ * 路线记录与回放、刷新后局面与路线不丢、旧档归一化。 */
+'use strict';
+
+global.window = global; // lessons.js / classics.js 直接引用 window
+
+require('../js/store.js');
+require('../js/engine.js');
+require('../js/ai.js');
+require('../js/board.js');
+require('../js/lessons.js');
+require('../js/levels.js');
+require('../js/coach.js');
+require('../js/classics.js');
+
+var dom = require('./dom.js');
+var assert = require('assert');
+var Go = global.Go;
+
+var STATE_KEY = 'weiqi-first-step:v1';
+var GAME_KEY = 'weiqi-game:v1';
+var CLASSIC_ID = 'classic-dragon-01';
+
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+var doc = null;
+var ls = null;
+var passed = 0, failed = 0;
+
+async function t(name, fn) {
+  try { await fn(); passed++; console.log('  ok  ' + name); }
+  catch (e) { failed++; console.log('  FAIL ' + name + ' :: ' + e.message); }
+}
+
+function boot(seed) {
+  ls = dom.createLocalStorage();
+  doc = dom.createDocument();
+  var w = global.window;
+  function def(k, v) { Object.defineProperty(w, k, { value: v, configurable: true, writable: true }); }
+  def('document', doc);
+  def('navigator', { vibrate: function () {} });
+  def('localStorage', ls);
+  def('scrollTo', function () {});
+  Object.keys(seed || {}).forEach(function (k) { ls.setItem(k, JSON.stringify(seed[k])); });
+  delete require.cache[require.resolve('../js/app.js')];
+  require('../js/app.js');
+}
+
+function $(sel) { return doc.querySelector(sel); }
+
+function clickAct(act) {
+  var el = doc.querySelector('[data-act="' + act + '"]');
+  if (!el) throw new Error('找不到按钮 data-act=' + act);
+  el.click();
+  return el;
+}
+
+function classicBoardEl() {
+  var b = doc.querySelector('#classic-board-holder .board[data-play]');
+  if (!b) throw new Error('找不到经典对弈棋盘');
+  return b;
+}
+
+/* 把交叉点 (x,y)（0 基）换算成点击坐标 */
+function tap(b, x, y, size) {
+  var rect = b.getBoundingClientRect();
+  var cx = (x + 0.5) * rect.width / size;
+  var cy = (y + 0.5) * rect.height / size;
+  doc.__emit('click', { target: b, clientX: cx, clientY: cy });
+}
+
+function readGameStore() { return JSON.parse(ls.getItem(GAME_KEY)); }
+
+function countStones() {
+  return {
+    black: doc.querySelectorAll('#classic-board-holder .stone.b').length,
+    white: doc.querySelectorAll('#classic-board-holder .stone.w').length
+  };
+}
+
+function baseSeed() {
+  return {
+    [STATE_KEY]: {
+      v: 2, name: '经典棋手', createdAt: Date.now(),
+      lessons: {}, levels: {}, stats: { moves: 0, captures: 0 },
+      last: { screen: 'home' }
+    },
+    [GAME_KEY]: { v: 1, settings: { size: 13, difficulty: 'easy' }, records: [], routes: [], current: null }
+  };
+}
+
+async function main() {
+  /* ---------- 场景一：列表 → 点卡进对弈 ---------- */
+  boot(baseSeed());
+
+  await t('Tabbar「经典」落地：列表标题、筛选条与卡片', function () {
+    clickAct('tab-classic');
+    assert.ok($('.topbar-title') && $('.topbar-title').textContent.indexOf('经典棋局') >= 0,
+      '应有「经典棋局」标题');
+    assert.ok($('[data-act="classic-filter-size"]'), '应有棋盘筛选条');
+    assert.ok($('[data-act="classic-filter-diff"]'), '应有难度筛选条');
+    var card = doc.querySelector('[data-act="classic-open"]');
+    assert.ok(card, '应有经典卡片');
+    assert.ok(card.textContent.indexOf('边上长龙求活') >= 0, '卡片应含局名');
+    assert.ok(card.textContent.indexOf('13 路') >= 0, '卡片应含路数');
+    assert.ok(card.textContent.indexOf('黑先做活') >= 0, '卡片应含目标');
+    assert.ok(card.textContent.indexOf('赵治勋') >= 0, '卡片应含来源');
+    assert.ok(card.querySelector('.classic-thumb .board'), '卡片应有小棋盘缩略');
+  });
+
+  await t('筛选条占位：切到 19 路时首批 1 局被过滤并给出空态', function () {
+    clickAct('classic-filter-size');
+    var sizeBtn = doc.querySelector('[data-act="classic-filter-size"][data-size="19"]');
+    sizeBtn.click();
+    assert.ok(!doc.querySelector('[data-act="classic-open"]'), '19 路下首批无局');
+    assert.ok($('.note-card'), '应给出空态提示');
+    var allBtn = doc.querySelector('[data-act="classic-filter-size"][data-size="all"]');
+    allBtn.click();
+    assert.ok(doc.querySelector('[data-act="classic-open"]'), '切回全部后卡片回来');
+  });
+
+  clickAct('classic-open');
+  await t('点卡进对弈：固定局面静默摆上盘，黑先行走', function () {
+    var b = classicBoardEl();
+    assert.strictEqual(b.getAttribute('data-size'), '13', '应为 13 路棋盘');
+    var st = countStones();
+    assert.strictEqual(st.black, 6, '黑子应为 6 颗');
+    assert.strictEqual(st.white, 10, '白子应为 10 颗');
+    assert.ok($('#classic-status-text').textContent.indexOf('轮到你落子') >= 0, '应轮到黑先');
+    var gs = readGameStore();
+    assert.ok(gs.current, '进行中对局应静默写盘');
+    assert.strictEqual(gs.current.classic.id, CLASSIC_ID, '存档应带 classic 标识');
+    assert.strictEqual(gs.current.setup.stones.length, 16, 'setup 应保存 16 子');
+    assert.deepStrictEqual(gs.current.moves, [], '开局应无着手');
+  });
+
+  /* ---------- 场景二：落子不自动结算 ---------- */
+  /* 0 基 (1,3) = 1 基 (2,4)，仅作一次合法落子，验证不再自动结算 */
+  tap(classicBoardEl(), 1, 3, 13);
+  await t('黑走一手：不自动结算，对局继续（旧口径在此会提前判活）', function () {
+    var gs = readGameStore();
+    assert.ok(gs.current, '落子后不应自动结算，当前对局仍在');
+    assert.strictEqual(gs.routes.length, 0, '不应因落子而记路线');
+    assert.strictEqual(gs.current.moves.length, 1, '应记下这 1 手');
+    assert.ok($('#classic-status-text').textContent.indexOf('对局结束') < 0, '对局未结束');
+  });
+
+  /* ---------- 场景三：手动结束（数子结算） ---------- */
+  clickAct('classic-end');
+  await t('结束本盘：二次确认后按数子结算', function () {
+    assert.ok($('[data-act="classic-end-yes"]'), '应有结束确认按钮');
+    clickAct('classic-end-yes');
+    var gs = readGameStore();
+    assert.strictEqual(gs.current, null, '结算后清空当前对局');
+    assert.strictEqual(gs.routes.length, 1, '应记第一条路线');
+    var r = gs.routes[0];
+    assert.strictEqual(r.classicId, CLASSIC_ID);
+    assert.ok(['win', 'loss', 'draw'].indexOf(r.result.outcome) >= 0, '应有数子结果');
+    assert.strictEqual(r.result.reason, 'manual', '手动结束记 manual');
+    assert.strictEqual(r.result.moveCount, 1, '应记 1 手');
+    assert.ok($('[data-act="classic-again"]'), '结果页应提供再来一盘');
+    assert.ok($('.sheet h2').textContent.indexOf('胜') >= 0 ||
+      $('.sheet h2').textContent.indexOf('和') >= 0 ||
+      $('.sheet h2').textContent.indexOf('负') >= 0, '应显示数子结果标题');
+  });
+
+  clickAct('classic-again');
+  await t('再来一盘：回到同一固定局面', function () {
+    var st = countStones();
+    assert.strictEqual(st.black, 6, '黑子复位');
+    assert.strictEqual(st.white, 10, '白子复位');
+    assert.deepStrictEqual(readGameStore().current.moves, [], '着手清零');
+    assert.strictEqual(readGameStore().current.classic.id, CLASSIC_ID);
+  });
+
+  /* ---------- 场景四：认输（数子结算，reason=score） ---------- */
+  clickAct('classic-resign');
+  await t('认输：按数子结算，outcome 记失败、reason 记 score', function () {
+    assert.ok($('[data-act="classic-resign-yes"]'), '应有认输确认按钮');
+    clickAct('classic-resign-yes');
+    var gs = readGameStore();
+    assert.strictEqual(gs.routes.length, 2, '应记第二条路线');
+    assert.strictEqual(gs.routes[1].result.outcome, 'loss', '认输记失败');
+    assert.strictEqual(gs.routes[1].result.reason, 'score', '认输并入 score');
+  });
+
+  clickAct('classic-again');
+
+  /* ---------- 场景五：连续 pass（自然终局，数子结算） ---------- */
+  await t('连续停手：两次 pass 触发自然终局，数子结算 reason=score', function () {
+    clickAct('classic-pass');
+    clickAct('classic-pass');
+    var gs = readGameStore();
+    assert.strictEqual(gs.current, null, '连续 pass 后应结算');
+    assert.strictEqual(gs.routes.length, 3, '应记第三条路线');
+    assert.strictEqual(gs.routes[2].result.reason, 'score', '自然终局记 score');
+    assert.ok(['win', 'loss', 'draw'].indexOf(gs.routes[2].result.outcome) >= 0, '应有数子结果');
+  });
+
+  /* ---------- 场景六：换局回列表 + 路线列表与回放 ---------- */
+  clickAct('classic-switch');
+  await t('换局：回到列表，我的尝试列出路线', function () {
+    assert.ok($('.topbar-title').textContent.indexOf('经典棋局') >= 0, '回到列表');
+    assert.ok($('.section-title').textContent.indexOf('我的尝试') >= 0, '应有路线区');
+    assert.strictEqual(doc.querySelectorAll('[data-act="classic-route"]').length, 3, '应列 3 条尝试');
+  });
+
+  await t('点路线进入回放：复盘时间轴与手数一致', async function () {
+    var first = doc.querySelector('[data-act="classic-route"]');
+    var idx = first.dataset.index;
+    first.click();
+    await sleep(60);
+    assert.ok($('.review-screen'), '应进入复盘页');
+    var routes = readGameStore().routes;
+    assert.strictEqual(doc.querySelectorAll('.rv-pill').length, routes[idx].moves.length,
+      '复盘手数应与路线记录一致');
+  });
+
+  await t('回放退出：回到经典列表', function () {
+    clickAct('review-close');
+    assert.ok($('.topbar-title').textContent.indexOf('经典棋局') >= 0, '应回到列表');
+    assert.strictEqual($('.review-screen'), null, '不应停在复盘页');
+  });
+
+  /* ---------- 场景七：刷新后局面与路线不丢 ---------- */
+  var saved = readGameStore();
+  boot(baseSeed());
+  ls.setItem(GAME_KEY, JSON.stringify(saved));
+  delete require.cache[require.resolve('../js/app.js')];
+  require('../js/app.js');
+
+  await t('刷新恢复：进行中经典对局回到对弈页，路线保留', function () {
+    clickAct('tab-classic');
+    clickAct('classic-open');
+    var st = countStones();
+    assert.strictEqual(st.black, 6, '恢复后黑子仍在');
+    assert.strictEqual(st.white, 10, '恢复后白子仍在');
+    assert.ok(readGameStore().routes.length === 3, '路线记录应保留');
+  });
+
+  /* ---------- 场景八：旧档归一化 ---------- */
+  boot({
+    [STATE_KEY]: {
+      v: 2, name: '旧档', createdAt: Date.now(),
+      lessons: {}, levels: {}, stats: { moves: 0, captures: 0 },
+      last: { screen: 'home' }
+    },
+    [GAME_KEY]: {
+      v: 1, settings: { size: 13, difficulty: 'easy' }, records: [],
+      current: null
+    }
+  });
+
+  await t('旧档无 routes/classic 字段：归一化兜底不崩', function () {
+    var gs = readGameStore();
+    assert.ok(Array.isArray(gs.routes), 'routes 应归一化为数组');
+    assert.strictEqual(gs.routes.length, 0);
+    clickAct('tab-classic');
+    assert.ok(doc.querySelector('[data-act="classic-open"]'), '列表正常渲染');
+  });
+
+  await t('旧档进行中对局无 classic 字段：归一化后照常续玩', function () {
+    boot({
+      [STATE_KEY]: {
+        v: 2, name: '旧档', createdAt: Date.now(),
+        lessons: {}, levels: {}, stats: { moves: 0, captures: 0 },
+        last: { screen: 'game' }
+      },
+      [GAME_KEY]: {
+        v: 1, settings: { size: 13, difficulty: 'easy' }, records: [],
+        current: { size: 13, difficulty: 'easy', moves: [[2, 2]] }
+      }
+    });
+    clickAct('tab-game');
+    var nb = doc.querySelector('#game-board-wrap .board[data-play]');
+    assert.ok(nb, '旧档对局应照常渲染普通棋盘');
+    assert.strictEqual(readGameStore().current.classic, null, '无 classic 字段归一化为 null');
+  });
+
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch(function (e) {
+  console.error('测试运行异常：', e && e.stack || e);
+  process.exit(1);
+});
