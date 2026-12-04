@@ -1,6 +1,6 @@
 {
   "name": "weiqi-first-step",
-  "version": "2.11.1",
+  "version": "2.11.2",
   "private": true,
   "description": "围棋第一步 · 纯静态 PWA",
   "scripts": {
