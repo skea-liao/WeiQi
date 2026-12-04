@@ -86,6 +86,14 @@ h1, h2, h3, p { margin: 0; }
 .icon-btn:active { transform: scale(0.94); }
 .topbar-title { font-size: 18px; font-weight: 700; letter-spacing: 0.02em; }
 .topbar-sub { margin-left: auto; font-size: 13px; color: var(--ink-3); }
+.topbar.sticky {
+  position: sticky;
+  top: calc(env(safe-area-inset-top));
+  z-index: 20;
+  margin: calc(-18px - env(safe-area-inset-top)) -18px 14px;
+  padding: calc(18px + env(safe-area-inset-top)) 18px 12px;
+  background: var(--bg);
+}
 
 .btn {
   display: inline-flex;

@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.11.0';
+  var APP_VERSION = '2.11.1';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -696,7 +696,7 @@
 
     return '' +
       '<div class="screen has-tabbar">' +
-      '<div class="topbar"><div class="topbar-title">学习路径</div><div class="topbar-sub">' + totalStars() + ' / ' + (LEVELS.length * 3) + ' 星</div></div>' +
+      '<div class="topbar sticky"><button class="icon-btn" data-act="path-back" aria-label="返回主页">' + ICONS.back + '</button><div class="topbar-title">学习路径</div><div class="topbar-sub">' + totalStars() + ' / ' + (LEVELS.length * 3) + ' 星</div></div>' +
       '<div class="levels-summary">' +
       '<div class="ring" style="--p:' + pct + '"><span>' + pct + '%</span></div>' +
       '<div><b>' + (lvd === LEVELS.length ? '全部通关！' : '已通过 ' + lvd + ' / ' + LEVELS.length + ' 个练习') + '</b>' +
@@ -3386,6 +3386,11 @@
       case 'open-level': openLevel(btn.dataset.id); break;
       case 'replay-level': replayLevel(btn.dataset.id); break;
       case 'play-back':
+        closeDialog();
+        markLast({ screen: 'home' });
+        go('home');
+        break;
+      case 'path-back':
         closeDialog();
         markLast({ screen: 'home' });
         go('home');
