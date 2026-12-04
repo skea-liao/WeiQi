@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.8.1';
+  var APP_VERSION = '2.8.2';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -803,7 +803,8 @@
         '<button class="btn ghost" data-act="tree-retry">重试</button>';
     } else if (st === 'failed' || st === 'shown') {
       buttons = '<button class="btn ghost" data-act="tree-undo">回退一步</button>' +
-        '<button class="btn primary" data-act="tree-retry">再来一次</button>';
+        '<button class="btn ghost" data-act="tree-retry">再来一次</button>' +
+        (isLast ? '' : '<button class="btn primary" data-act="tree-next">看正确下法</button>');
     } else if (st === 'solved') {
       buttons = isLast
         ? '<button class="btn primary block" data-act="tree-finish">学完了</button>'
