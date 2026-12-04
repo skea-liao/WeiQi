@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.8.0';
+  var APP_VERSION = '2.8.1';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -710,6 +710,13 @@
 
   /* ---------------- 解树课 ---------------- */
 
+  /* 解树颜色：用户色取帧数据 color（缺省黑）；AI 色取 reveal/followUp 的 color，缺省为用户色的对方 */
+  function treeUserColor(fr) { return fr.color || BLACK; }
+  function treeAiColor(fr, who) {
+    var mv = who === 'followUp' ? fr.followUp : fr.reveal;
+    return (mv && mv.color) || (fr.color === WHITE ? BLACK : WHITE);
+  }
+
   function treeInitBoard(fr) {
     var src = fr.board || { size: 9, black: fr.tree ? [] : [], white: [] };
     if (!fr.board) {
@@ -745,7 +752,7 @@
     if (!treeSession || treeSession.state !== 'idle') return;
     var fr = treeFrame();
     if (!fr || fr.at === 'elsewhere') return;
-    var res = Go.play(treeSession.board, fr.at[0], fr.at[1], BLACK, { koPoint: null });
+    var res = Go.play(treeSession.board, fr.at[0], fr.at[1], treeUserColor(fr), { koPoint: null });
     if (res.ok) {
       treeSession.board = res.board;
       treeSession.history.push({ at: fr.at, board: treeSession.board });
@@ -754,18 +761,18 @@
     render();
     setTimeout(function () {
       if (fr.reveal && fr.reveal.by === 'ai' && fr.reveal.at) {
-        var r2 = Go.play(treeSession.board, fr.reveal.at[0], fr.reveal.at[1], WHITE, { koPoint: null });
+        var r2 = Go.play(treeSession.board, fr.reveal.at[0], fr.reveal.at[1], treeAiColor(fr, 'reveal'), { koPoint: null });
         if (r2.ok) {
           treeSession.board = r2.board;
           treeSession.history.push({ at: fr.reveal.at, board: treeSession.board });
         }
       }
       updateTreeSay(fr.reveal ? fr.reveal.say : fr.say);
-      treeSession.state = 'failed';
+      treeSession.state = fr.verdict === 'bad' ? 'failed' : 'solved';
       render();
       if (fr.followUp) {
         setTimeout(function () {
-          var r3 = Go.play(treeSession.board, fr.followUp.at[0], fr.followUp.at[1], WHITE, { koPoint: null });
+          var r3 = Go.play(treeSession.board, fr.followUp.at[0], fr.followUp.at[1], treeAiColor(fr, 'followUp'), { koPoint: null });
           if (r3.ok) {
             treeSession.board = r3.board;
             treeSession.history.push({ at: fr.followUp.at, board: treeSession.board });
@@ -894,7 +901,7 @@
         return;
       }
     }
-    var res = Go.play(treeSession.board, x, y, BLACK, { koPoint: null });
+    var res = Go.play(treeSession.board, x, y, treeUserColor(fr), { koPoint: null });
     if (!res.ok) {
       var bEl = $('#tree-board-wrap .board');
       if (bEl) { bEl.classList.remove('shake'); void bEl.offsetWidth; bEl.classList.add('shake'); }
@@ -911,7 +918,7 @@
     var fr = treeFrame();
     if (fr.reveal) {
       if (fr.reveal.by === 'ai' && fr.reveal.at) {
-        var aiColor = WHITE;
+        var aiColor = treeAiColor(fr, 'reveal');
         var res = Go.play(treeSession.board, fr.reveal.at[0], fr.reveal.at[1], aiColor, { koPoint: null });
         if (res.ok) {
           treeSession.board = res.board;
@@ -924,7 +931,7 @@
       if (fr.followUp) {
         setTimeout(function () {
           if (fr.followUp.by === 'ai' && fr.followUp.at) {
-            var res2 = Go.play(treeSession.board, fr.followUp.at[0], fr.followUp.at[1], WHITE, { koPoint: null });
+            var res2 = Go.play(treeSession.board, fr.followUp.at[0], fr.followUp.at[1], treeAiColor(fr, 'followUp'), { koPoint: null });
             if (res2.ok) {
               treeSession.board = res2.board;
               treeSession.history.push({ at: fr.followUp.at, board: treeSession.board });
@@ -962,7 +969,7 @@
       updateTreeSay('正确做法：脱先，别接。看黑棋怎么提——');
       render();
       setTimeout(function () {
-        var res = Go.play(treeSession.board, fr.reveal.at[0], fr.reveal.at[1], WHITE, { koPoint: null });
+        var res = Go.play(treeSession.board, fr.reveal.at[0], fr.reveal.at[1], treeAiColor(fr, 'reveal'), { koPoint: null });
         if (res.ok) {
           treeSession.board = res.board;
           treeSession.history.push({ at: fr.reveal.at, board: treeSession.board });
@@ -972,7 +979,7 @@
         render();
         if (fr.followUp) {
           setTimeout(function () {
-            var res2 = Go.play(treeSession.board, fr.followUp.at[0], fr.followUp.at[1], WHITE, { koPoint: null });
+            var res2 = Go.play(treeSession.board, fr.followUp.at[0], fr.followUp.at[1], treeAiColor(fr, 'followUp'), { koPoint: null });
             if (res2.ok) {
               treeSession.board = res2.board;
               treeSession.history.push({ at: fr.followUp.at, board: treeSession.board });
@@ -983,7 +990,7 @@
         }
       }, 800);
     } else {
-      var res = Go.play(treeSession.board, fr.at[0], fr.at[1], BLACK, { koPoint: null });
+      var res = Go.play(treeSession.board, fr.at[0], fr.at[1], treeUserColor(fr), { koPoint: null });
       if (res.ok) {
         treeSession.board = res.board;
         treeSession.history.push({ at: fr.at, board: treeSession.board });

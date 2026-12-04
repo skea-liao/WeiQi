@@ -169,5 +169,20 @@ t('两课 candidates 非空', function () {
   });
 });
 
+t('两课帧与应手均显式指定颜色', function () {
+  ['t-connect-die', 't-endgame-gain'].forEach(function (id) {
+    var l = findLesson(id);
+    l.tree.frames.forEach(function (f, i) {
+      assert.ok(f.color === 1 || f.color === 2, id + ' frame ' + i + ' has explicit color');
+      if (f.reveal && f.reveal.at) {
+        assert.ok(f.reveal.color === 1 || f.reveal.color === 2, id + ' frame ' + i + ' reveal has explicit color');
+      }
+      if (f.followUp && f.followUp.at) {
+        assert.ok(f.followUp.color === 1 || f.followUp.color === 2, id + ' frame ' + i + ' followUp has explicit color');
+      }
+    });
+  });
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

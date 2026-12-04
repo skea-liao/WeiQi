@@ -12,6 +12,7 @@
     return { size: size || 9, black: black || [], white: white || [], marks: marks || [] };
   }
   function M(x, y, kind, label) { return { x: x, y: y, kind: kind, label: label || '' }; }
+  var B = 1, W = 2;
 
   var LESSONS = [
     L('t-board', '棋盘与落子', '棋子下在交叉点上，黑棋先行', [
@@ -136,26 +137,26 @@
         {
           candidates: [M(1, 1, 'letter', '接')],
           say: '白棋在 (1,1) 接上，数一数还剩几口气？',
-          by: 'user', at: [1, 1],
+          by: 'user', at: [1, 1], color: W,
           hint: '就下标记的接点',
           verdict: 'bad',
           reveal: {
-            by: 'ai', at: [0, 2],
+            by: 'ai', at: [0, 2], color: B,
             say: '黑棋填掉最后一口气，白棋 3 颗子全被提走！这就是接不归。'
           }
         },
         {
           candidates: [M(1, 1, 'letter', '接')],
           say: '正确做法：脱先，别接。下到别处，看黑棋怎么提。',
-          by: 'user', at: 'elsewhere',
+          by: 'user', at: 'elsewhere', color: W,
           hint: '别接，下到别处去',
           verdict: 'good',
           reveal: {
-            by: 'ai', at: [1, 1],
+            by: 'ai', at: [1, 1], color: B,
             say: '黑棋提掉 (2,1) 的白子——只损一子。'
           },
           followUp: {
-            by: 'ai', at: [0, 2],
+            by: 'ai', at: [0, 2], color: B,
             say: '再提 (1,2) 的白子。比接上损三子好——弃一子保全局。'
           }
         }
@@ -308,7 +309,7 @@
           board: { size: 9, black: [[1, 0], [2, 0], [3, 0], [0, 1], [0, 2], [0, 3], [3, 1], [1, 3], [2, 3], [3, 3]], white: [[5, 1], [5, 2], [5, 3], [6, 2], [4, 4], [5, 4], [6, 4], [7, 2], [7, 3], [7, 4], [4, 2]] },
           candidates: [M(3, 2, 'ring')],
           say: '封角：黑棋下 (3,2)，把角上 5 目圈进地盘。',
-          by: 'user', at: [3, 2],
+          by: 'user', at: [3, 2], color: B,
           hint: '就下标记的点',
           verdict: 'good',
           reveal: { say: '角上 5 目归黑。这是后手官子——对方可以不理。' }
@@ -317,7 +318,7 @@
           board: { size: 9, black: [[3, 2], [5, 2]], white: [[4, 2]] },
           candidates: [M(4, 3, 'ring')],
           say: '先手打吃：黑棋下 (4,3)，白棋只剩一口气。',
-          by: 'user', at: [4, 3],
+          by: 'user', at: [4, 3], color: B,
           hint: '打吃白棋',
           verdict: 'good',
           reveal: { say: '白棋被打吃，必须应。先手比后手大——对方不敢不理。' }
