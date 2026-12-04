@@ -93,12 +93,12 @@
 - 对局数据独立存储，**升级对局功能不会影响学习进度**
 - **存档导出 / 导入 / 清除**：「我的」页数据区可把学习进度与对局记录导出为单个 JSON 文件，换设备后导入恢复；导入与清除都需二次确认，非法文件一律拦截不覆盖
 - **分享成绩**：一键生成文本成绩（昵称 + 过关进度 + 累计手数 + 最近对局），优先系统分享，不支持则复制到剪贴板
-- **版本号与更新日志**：「我的」页显示当前版本（v2.12.3）与更新记录（列出全部历史批次）；发版时需同步四处：`js/changelog.js` 追加一条、`js/app.js` 的 `APP_VERSION`、`package.json` 的 `version`、`sw.js` 的 `CACHE_VERSION`
+- **版本号与更新日志**：「我的」页显示当前版本（v2.12.4）与更新记录（列出全部历史批次）；发版时需同步四处：`js/changelog.js` 追加一条、`js/app.js` 的 `APP_VERSION`、`package.json` 的 `version`、`sw.js` 的 `CACHE_VERSION`
 
 ### 3.6 PWA 离线能力
 
 - 支持「添加到主屏幕」，全屏竖屏启动
-- Service Worker 预缓存页面与全部脚本样式，断网也能打开已缓存版本（当前缓存版本 `weiqi-first-step-v47`）
+- Service Worker 预缓存页面与全部脚本样式，断网也能打开已缓存版本（当前缓存版本 `weiqi-first-step-v48`）
 
 ### 3.7 教练系统（v2.0 新增）
 
@@ -144,6 +144,7 @@
 │   ├── save-flow.js       # 导出 / 导入 / 清除 / 分享 端到端测试
 │   ├── tree-flow.js       # 解树课数据校验（分支合法 / 应手有效 / 文案非空）
 │   ├── classic-flow.js    # 经典棋局流程端到端测试（列表 / 对弈 / 三种结束 / 路线）
+│   ├── review-note-flow.js # 复盘笔记（整盘/单手追加、时间戳、条数、删除、旧档兼容）
 │   ├── consistency.js     # 发版一致性检查（版本号 / 缓存号是否漂移）
 │   └── release.js         # 发布前工作区检查与推送提示
 └── js/
@@ -221,7 +222,7 @@ node -e "var h=require('http'),f=require('fs'),p=require('path');h.createServer(
 无需安装依赖，一条命令跑全部测试：
 
 ```bash
-npm test        # = consistency.js + run.js + app-flow.js + coach-flow.js + save-flow.js + tree-flow.js + classic-flow.js
+npm test        # = consistency.js + run.js + app-flow.js + coach-flow.js + save-flow.js + tree-flow.js + classic-flow.js + review-note-flow.js
 npm run release # 发布前检查：先跑 npm test，再看工作区状态并提示推送
 ```
 
@@ -231,6 +232,7 @@ npm run release # 发布前检查：先跑 npm test，再看工作区状态并�
 - `tests/save-flow.js`：用同一套 DOM 仿真加载真实 `app.js`，驱动导出、导入（含非法文件拦截与旧档归一化）、清除二次确认与分享文案。
 - `tests/tree-flow.js`：解树课数据校验，遍历断言每课分支落子合法、应手有效、文案非空。
 - `tests/classic-flow.js`：经典棋局流程端到端测试（列表 / 对弈 / 两种结束 / 数子结算 / 路线记录与回放）。
+- `tests/review-note-flow.js`：复盘笔记端到端测试（整盘/单手反复追加、时间戳、按局隔离、记录行条数、单手跳转、删除确认、刷新保留与旧档兜底）。
 - `tests/consistency.js`：发版一致性检查，校验 `APP_VERSION` / `package.json` / changelog 首条版本一致、`CACHE_VERSION` 合法、README 当前版本号与缓存号同步。
 - `tests/release.js`：发布前查看工作区是否干净并提示推送命令。
 
@@ -242,7 +244,7 @@ npm run release # 发布前检查：先跑 npm test，再看工作区状态并�
 
 - 仓库需为 **Public**（GitHub Pages 要求）
 - 每次 `push` 到 `main` 后自动构建发布，约 1–2 分钟生效，无需手动操作
-- 当前版本：**v2.12.3**（Service Worker 缓存 `weiqi-first-step-v47`）
+- 当前版本：**v2.12.4**（Service Worker 缓存 `weiqi-first-step-v48`）
 - 每次改动业务脚本后，记得同步提升 `sw.js` 里的 `CACHE_VERSION` 版本号，保证老用户拿到新版本
 - 线上地址：<https://skea-liao.github.io/WeiQi/>
 

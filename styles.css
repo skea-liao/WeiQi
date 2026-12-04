@@ -1063,6 +1063,55 @@ h1, h2, h3, p { margin: 0; }
 .rec-info { flex: 1; min-width: 0; }
 .rec-info b { display: block; font-size: 13.5px; }
 .rec-info small { display: block; font-size: 11px; color: var(--ink-3); }
+.rec-notes {
+  display: inline-block; margin-left: 5px; padding: 1px 6px;
+  border-radius: 999px; font-size: 10px; font-weight: 700;
+  color: var(--jade-2, #256555); background: var(--jade-soft);
+}
+
+/* ---------- 复盘笔记 ---------- */
+.review-note-actions { display: flex; gap: 10px; margin-top: 10px; }
+.review-note-actions .btn { flex: 1; }
+.review-note-actions .btn[disabled] { opacity: .4; }
+.note-textarea {
+  width: 100%; box-sizing: border-box;
+  padding: 12px 14px; border-radius: 14px;
+  border: 1.5px solid var(--line, #e3e6e8);
+  background: var(--bg-2, #f6f7f8); color: var(--ink);
+  font: inherit; font-size: 15px; line-height: 1.6;
+  resize: vertical; min-height: 104px;
+}
+.note-textarea:focus { outline: none; border-color: var(--accent); }
+.rv-notes { margin-top: 18px; }
+.rv-notes-empty { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--ink-3); }
+.rv-note {
+  display: flex; align-items: flex-start; gap: 8px;
+  margin-bottom: 8px; padding: 11px 13px;
+  background: var(--card); border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+}
+.rv-note-main {
+  flex: 1; min-width: 0; padding: 0; border: none; background: none;
+  font: inherit; text-align: left; color: inherit; cursor: pointer;
+}
+.rv-note-head { display: flex; align-items: center; gap: 8px; }
+.rv-note-tag {
+  flex: none; padding: 1px 8px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 800;
+  color: #22575f; background: var(--jade-soft);
+}
+.rv-note-tag.move { color: #3a4a8c; background: rgba(74, 96, 168, .12); }
+.rv-note-head time { font-size: 10.5px; color: var(--ink-3); }
+.rv-note-text {
+  display: block; margin-top: 5px;
+  font-size: 13.5px; line-height: 1.65; color: var(--ink-2);
+  white-space: pre-wrap; word-break: break-word;
+}
+.rv-note-del {
+  flex: none; padding: 4px 6px; border: none; background: none;
+  font: inherit; font-size: 11px; color: var(--ink-3); cursor: pointer;
+}
+.rv-note-del:active { color: var(--accent-2); }
 
 /* ---------- 教练提示面板 ---------- */
 .coach-panel { margin-top: 12px; }

@@ -1,6 +1,6 @@
 /* 测试调度器：一致性检查前置，其余脚本并行执行，避免串行累加。
  * 用法：
- *   node tests/parallel.js            # 全量（consistency + 6 个并行）
+ *   node tests/parallel.js            # 全量（consistency + 7 个并行）
  *   node tests/parallel.js coach-flow # 只跑指定子集（按脚本名，可多个）
  * package.json 中 `npm test` 即指向本文件，npm test -- <名> 可传子集。 */
 'use strict';
@@ -9,7 +9,7 @@ var cp = require('child_process');
 var path = require('path');
 
 var root = path.join(__dirname, '..');
-var SCRIPTS = ['run', 'app-flow', 'coach-flow', 'save-flow', 'tree-flow', 'classic-flow'];
+var SCRIPTS = ['run', 'app-flow', 'coach-flow', 'save-flow', 'tree-flow', 'classic-flow', 'review-note-flow'];
 
 function runOne(name) {
   return new Promise(function (resolve) {
