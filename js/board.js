@@ -8,13 +8,15 @@
    * @param {number} size 路数
    * @param {number} clientX 视口横坐标
    * @param {number} clientY 视口纵坐标
-   * @param {{tolerance?:number}} [opts] tolerance 容错（单位：格），默认 0.45
+   * @param {{tolerance?:number, margin?:number}} [opts] tolerance 容错（单位：格），默认 0.45；margin 坐标边距（格）
    * @returns {{x:number,y:number,valid:boolean,dist:number,raw:{px:number,py:number}}}
    */
   function hitPoint(rect, size, clientX, clientY, opts) {
     var tolerance = (opts && typeof opts.tolerance === 'number') ? opts.tolerance : 0.45;
-    var px = (clientX - rect.left) / rect.width * size;
-    var py = (clientY - rect.top) / rect.height * size;
+    var m = (opts && typeof opts.margin === 'number') ? opts.margin : 0;
+    var span = size + 2 * m;
+    var px = (clientX - rect.left) / rect.width * span - m;
+    var py = (clientY - rect.top) / rect.height * span - m;
     var x = Math.round(px - 0.5);
     var y = Math.round(py - 0.5);
     var cx = x + 0.5, cy = y + 0.5;

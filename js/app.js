@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.8.3';
+  var APP_VERSION = '2.9.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -414,19 +414,32 @@
 
   /* ---------------- 棋盘渲染 ---------------- */
 
-  function cellPct(size, factor) {
-    return (100 / size * factor).toFixed(4) + '%';
+  /* m：为坐标留出的边距（以路为单位），默认 0 */
+  function cellPct(size, factor, m) {
+    return (100 / (size + 2 * (m || 0)) * factor).toFixed(4) + '%';
   }
-  function posPct(size, i) {
-    return ((i + 0.5) / size * 100).toFixed(4) + '%';
+  function posPct(size, i, m) {
+    m = m || 0;
+    return ((i + 0.5 + m) / (size + 2 * m) * 100).toFixed(4) + '%';
   }
 
-  function gridSVG(size) {
-    var s = '<svg class="grid" viewBox="0 0 ' + size + ' ' + size + '" preserveAspectRatio="none" aria-hidden="true">';
+  var COL_LABELS = 'ABCDEFGHJKLMNOPQRSTUVWXYZ';
+
+  function gridSVG(size, m) {
+    m = m || 0;
+    var lo = 0.5 + m, hi = size - 0.5 + m;
+    /* viewBox 从 0 起：内容坐标即相对位置，与 posPct 保持一致 */
+    var s = '<svg class="grid" viewBox="0 0 ' + (size + 2 * m) + ' ' + (size + 2 * m) + '" preserveAspectRatio="none" aria-hidden="true">';
     for (var i = 0; i < size; i++) {
-      var p = i + 0.5;
-      s += '<line x1="0.5" y1="' + p + '" x2="' + (size - 0.5) + '" y2="' + p + '" stroke="#4a3724" stroke-width="0.035" stroke-opacity="0.7"/>';
-      s += '<line x1="' + p + '" y1="0.5" x2="' + p + '" y2="' + (size - 0.5) + '" stroke="#4a3724" stroke-width="0.035" stroke-opacity="0.7"/>';
+      var p = i + 0.5 + m;
+      s += '<line x1="' + lo + '" y1="' + p + '" x2="' + hi + '" y2="' + p + '" stroke="#4a3724" stroke-width="0.035" stroke-opacity="0.7"/>';
+      s += '<line x1="' + p + '" y1="' + lo + '" x2="' + p + '" y2="' + hi + '" stroke="#4a3724" stroke-width="0.035" stroke-opacity="0.7"/>';
+    }
+    if (m > 0) {
+      for (var k = 0; k < size; k++) {
+        s += '<text x="' + (k + 0.5 + m) + '" y="' + (m * 0.5) + '" text-anchor="middle" dominant-baseline="central" font-size="0.5" fill="#4a3724" fill-opacity="0.85">' + COL_LABELS[k] + '</text>';
+        s += '<text x="' + (m * 0.5) + '" y="' + (k + 0.5 + m) + '" text-anchor="middle" dominant-baseline="central" font-size="0.5" fill="#4a3724" fill-opacity="0.85">' + (size - k) + '</text>';
+      }
     }
     var hoshi = [];
     if (size === 19) {
@@ -445,7 +458,7 @@
       hoshi = [[2, 2]];
     }
     hoshi.forEach(function (p) {
-      s += '<circle cx="' + (p[0] + 0.5) + '" cy="' + (p[1] + 0.5) + '" r="0.075" fill="#4a3724" fill-opacity="0.82"/>';
+      s += '<circle cx="' + (p[0] + 0.5 + m) + '" cy="' + (p[1] + 0.5 + m) + '" r="0.075" fill="#4a3724" fill-opacity="0.82"/>';
     });
     s += '</svg>';
     return s;
@@ -462,33 +475,39 @@
     var targets = opts.targets || [];
     var lastMove = opts.lastMove || null;
     var animate = opts.animate !== false;
+    /* 坐标边距：仅在需要时开启（如解树课），m 以路为单位 */
+    var cm = opts.coords ? 0.9 : 0;
+    /* 手数编号：键为 "x,y"，渲染在棋子上 */
+    var numbers = opts.numbers || {};
     /* 死子高亮：键为 "x,y"，命中则棋子半透明（终局估算用） */
     var dead = opts.dead || {};
 
-    var html = '<div class="board' + (opts.mini ? ' mini' : '') + (opts.fig ? ' fig' : '') + '"' +
-      (opts.play ? ' data-play="1" data-size="' + size + '"' : '') +
-      ' role="img" aria-label="围棋棋盘">' + gridSVG(size);
+    var html = '<div class="board' + (opts.mini ? ' mini' : '') + (opts.fig ? ' fig' : '') + (cm ? ' coords' : '') + '"' +
+      (opts.play ? ' data-play="1" data-size="' + size + '" data-margin="' + cm + '"' : '') +
+      ' role="img" aria-label="围棋棋盘">' + gridSVG(size, cm);
 
     function stone(a, cls) {
       var isLast = !!lastMove && a[0] === lastMove[0] && a[1] === lastMove[1];
       var isDead = !!dead[a[0] + ',' + a[1]];
-      return '<span class="stone ' + cls + (isLast ? ' last' : ' still') + (isDead ? ' dead' : '') + '" style="left:' +
-        posPct(size, a[0]) + ';top:' + posPct(size, a[1]) + ';width:' + cellPct(size, 0.92) + ';height:' + cellPct(size, 0.92) + '"></span>';
+      var num = numbers[a[0] + ',' + a[1]];
+      var inner = num ? '<span class="stone-num">' + num + '</span>' : '';
+      return '<span class="stone ' + cls + (isLast ? ' last' : ' still') + (num ? ' has-num' : '') + (isDead ? ' dead' : '') + '" style="left:' +
+        posPct(size, a[0], cm) + ';top:' + posPct(size, a[1], cm) + ';width:' + cellPct(size, 0.92, cm) + ';height:' + cellPct(size, 0.92, cm) + '">' + inner + '</span>';
     }
     black.forEach(function (p) { html += stone(p, 'b'); });
     white.forEach(function (p) { html += stone(p, 'w'); });
 
     targets.forEach(function (p) {
-      html += '<span class="mark target" style="left:' + posPct(size, p[0]) + ';top:' + posPct(size, p[1]) +
-        ';width:' + cellPct(size, MARK_FACTOR.target) + ';height:' + cellPct(size, MARK_FACTOR.target) + '"></span>';
+      html += '<span class="mark target" style="left:' + posPct(size, p[0], cm) + ';top:' + posPct(size, p[1], cm) +
+        ';width:' + cellPct(size, MARK_FACTOR.target, cm) + ';height:' + cellPct(size, MARK_FACTOR.target, cm) + '"></span>';
     });
 
     marks.forEach(function (m) {
       var kind = m.kind || 'dot';
       var f = MARK_FACTOR[kind] || 0.3;
       var extra = kind === 'ring' && !animate ? ' static' : '';
-      html += '<span class="mark ' + kind + extra + '" style="left:' + posPct(size, m.x) + ';top:' + posPct(size, m.y) +
-        ';width:' + cellPct(size, f) + ';height:' + cellPct(size, f) + '">' + (m.label || '') + '</span>';
+      html += '<span class="mark ' + kind + extra + '" style="left:' + posPct(size, m.x, cm) + ';top:' + posPct(size, m.y, cm) +
+        ';width:' + cellPct(size, f, cm) + ';height:' + cellPct(size, f, cm) + '">' + (m.label || '') + '</span>';
     });
 
     html += '</div>';
@@ -737,15 +756,36 @@
     var tree = lesson.tree;
     treeSession = {
       kind: 'tree', lessonId: lesson.id, tree: tree,
-      frameIdx: 0, board: null, state: 'idle',
+      frameIdx: 0, board: null, state: tree.observe ? 'observe' : 'idle',
       history: [], firstContact: !state.lessons[lesson.id],
       variantIdx: null, say: tree.intro || ''
     };
     treeSession.board = treeInitBoard(tree.frames[0]);
     if (!treeSession.say) treeSession.say = tree.frames[0].say;
-    if (treeSession.firstContact && tree.frames.length > 1) {
+    if (treeSession.firstContact && tree.frames.length > 1 && !tree.observe) {
       setTimeout(function () { treeAutoDemo(); }, 800);
     }
+  }
+
+  function treeStart() {
+    if (!treeSession || treeSession.state !== 'observe') return;
+    treeSession.state = 'idle';
+    updateTreeSay(treeFrame().say);
+    render();
+    if (treeSession.firstContact && treeSession.tree.frames.length > 1) {
+      setTimeout(function () { treeAutoDemo(); }, 800);
+    }
+  }
+
+  /* 手数编号：先铺本帧棋盘上已有的手数（fr.numbers），再按落子顺序续编，numFrom 指定起始手数 */
+  function treeNumbers(fr) {
+    var nums = {};
+    if (fr.numbers) for (var k in fr.numbers) nums[k] = fr.numbers[k];
+    var base = fr.numFrom || 1;
+    treeSession.history.forEach(function (h, i) {
+      nums[h.at[0] + ',' + h.at[1]] = base + i;
+    });
+    return nums;
   }
 
   function treeAutoDemo() {
@@ -792,6 +832,7 @@
     if (!treeSession || treeSession.lessonId !== lesson.id) startTreeLesson(lesson);
     var tree = treeSession.tree;
     if (treeSession.variantIdx != null) return viewTreeVariant(lesson);
+    if (treeSession.state === 'observe') return viewTreeObserve(lesson);
     var fr = treeFrame();
     var st = treeSession.state;
     var stones = collectStones(treeSession.board);
@@ -829,6 +870,7 @@
       '<div class="board-wrap" id="tree-board-wrap">' + boardHTML({
         size: (fr.board ? fr.board.size : 9), black: stones.black, white: stones.white,
         marks: fr.candidates || [], lastMove: treeSession.history.length ? treeSession.history[treeSession.history.length - 1].at : null,
+        coords: true, numbers: treeNumbers(fr),
         play: true, animate: true
       }) + '</div>' +
       (st === 'failed' ? '<div class="tree-verdict bad">这一手不对，看看后果</div>' : '') +
@@ -837,6 +879,33 @@
       '<div class="play-tools tree-tools">' + buttons + '</div>' +
       '<div class="tip-bubble" id="tree-tip">' + esc(treeSession.say) + '</div>' +
       '</div>' +
+      '</div>';
+  }
+
+  /* 解树课的观察屏：先看形状、找弱棋、数气，再动手 */
+  function viewTreeObserve(lesson) {
+    var tree = treeSession.tree;
+    var ob = tree.observe || {};
+    var stones = collectStones(treeInitBoard(tree.frames[0]));
+    var marks = ob.marks || [];
+    return '' +
+      '<div class="screen">' +
+      '<div class="topbar">' +
+      '<button class="icon-btn" data-act="back-path" aria-label="返回">' + ICONS.back + '</button>' +
+      '<div class="topbar-title">' + esc(lesson.title) + '</div>' +
+      '<span class="pill">先观察</span>' +
+      '</div>' +
+      '<div class="play-goal">' +
+      '<div class="g-label">别急着下，先看清楚</div>' +
+      '<div class="g-text" id="tree-say">' + esc(ob.say || treeSession.say) + '</div>' +
+      '</div>' +
+      '<div class="board-wrap observe-board" id="tree-board-wrap">' + boardHTML({
+        size: (tree.size || (tree.frames[0].board ? tree.frames[0].board.size : 9)),
+        black: stones.black, white: stones.white,
+        marks: marks, coords: true, animate: false
+      }) + '</div>' +
+      '<div class="tip-bubble" id="tree-tip">' + esc(ob.note || '找出双方的弱棋，数一数各有几口气。') + '</div>' +
+      '<button class="btn primary block observe-start" data-act="tree-start">我看明白了，开始动手</button>' +
       '</div>';
   }
 
@@ -1236,7 +1305,7 @@
     if (!playSession || playSession.done || playSession.busy || playSession.kind === 'quiz') return;
     var rect = b.getBoundingClientRect();
     var size = Number(b.dataset.size) || 9;
-    var hit = BoardHit.hitPoint(rect, size, e.clientX, e.clientY);
+    var hit = BoardHit.hitPoint(rect, size, e.clientX, e.clientY, { margin: Number(b.dataset.margin) || 0 });
     if (!hit.valid) return;
     playMove(hit.x, hit.y);
   }
@@ -1244,7 +1313,7 @@
   function treeMoveFromTap(b, e) {
     var rect = b.getBoundingClientRect();
     var size = Number(b.dataset.size) || 9;
-    var hit = BoardHit.hitPoint(rect, size, e.clientX, e.clientY);
+    var hit = BoardHit.hitPoint(rect, size, e.clientX, e.clientY, { margin: Number(b.dataset.margin) || 0 });
     if (!hit.valid) return;
     treeMove(hit.x, hit.y);
   }
@@ -2394,7 +2463,7 @@
     if (!b) return;
     var rect = b.getBoundingClientRect();
     var size = game.size;
-    var hit = BoardHit.hitPoint(rect, size, e.clientX, e.clientY);
+    var hit = BoardHit.hitPoint(rect, size, e.clientX, e.clientY, { margin: Number(b.dataset.margin) || 0 });
     if (!hit.valid) return;
     if (asking) { coachGuess(hit.x, hit.y); return; }
     gameApplyMove(hit.x, hit.y, BLACK);
@@ -3261,6 +3330,7 @@
         if (lesson3) completeLesson(lesson3);
         break;
       }
+      case 'tree-start': treeStart(); break;
       case 'tree-undo': treeUndo(); break;
       case 'tree-solution': treeShowSolution(); break;
       case 'tree-retry': treeRetry(); break;
