@@ -290,9 +290,17 @@ async function main() {
     assert.ok($('#coach-panel').innerHTML.indexOf('第 2 手') >= 0, '应显示第 2 手');
   });
 
-  await t('提示记录：可翻回上一手', function () {
+  await t('提示记录：可翻回上一手，棋盘随之锁定', function () {
     clickAct('coach-prev');
     assert.ok($('#coach-panel').innerHTML.indexOf('第 1 手') >= 0, '应显示第 1 手');
+    assert.ok(!doc.querySelector('#game-board-wrap .board[data-play]'), '回看历史时棋盘不应可落子');
+    assert.ok(doc.querySelector('[data-act="coach-latest"]'), '应有「回到当前」按钮');
+  });
+
+  await t('提示记录：一键回到当前，棋盘恢复可落子', function () {
+    clickAct('coach-latest');
+    assert.ok($('#coach-panel').innerHTML.indexOf('第 2 手') >= 0, '应回到第 2 手');
+    assert.ok(doc.querySelector('#game-board-wrap .board[data-play]'), '应恢复可落子');
   });
 
   playAny();
@@ -301,11 +309,6 @@ async function main() {
     return c && c.moves.length >= 4;   /* 用户第 3 手 + 电脑第 4 手 */
   }, 3000);
 
-  await t('提示记录：电脑落子不顶掉正在回看的那手', function () {
-    assert.ok($('#coach-panel').innerHTML.indexOf('第 1 手') >= 0, '应仍停在第 1 手');
-    assert.ok(doc.querySelector('[data-act="coach-latest"]'), '应有「新」角标');
-  });
-
   await t('提示记录：弹层列出每一手', async function () {
     clickAct('game-coach-log');
     await waitFor(function () { return doc.querySelectorAll('.log-row').length > 0; }, 1500);
@@ -313,12 +316,13 @@ async function main() {
     assert.ok(rows.length >= 4, '应列出至少 4 手，实际 ' + rows.length);
   });
 
-  await t('提示记录：点任一手跳转主面板', function () {
+  await t('提示记录：点任一手跳转主面板并锁定棋盘', function () {
     var row0 = doc.querySelector('.log-row[data-i="0"]');
     assert.ok(row0, '应有第 1 手行');
     row0.click();
     assert.ok(!$('#dialog-root').innerHTML, '弹层应关闭');
     assert.ok($('#coach-panel').innerHTML.indexOf('第 1 手') >= 0, '应跳到第 1 手');
+    assert.ok(!doc.querySelector('#game-board-wrap .board[data-play]'), '跳回历史手时棋盘应锁定');
   });
 
   await t('提示记录：明棋可收起，收起后不再自动弹出', function () {
