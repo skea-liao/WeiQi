@@ -82,7 +82,7 @@
 - **题源**：首批内置赵治勋《死活百科全书（初级篇）》problem 85「边上长龙求活」（13 路，黑先做活），坐标已引擎双向验证
 - **列表页**：棋盘（9/13/19）与难度（入门/进阶/死活）筛选条，卡片含局名、来源、路数、目标、小棋盘缩略与试玩次数
 - **对弈**：顶部条（返回/局名/路数）、对局前与局内可换难度（AI 带扰动）、教练形势条（默认轻提示，可切求正解/关闭，不剧透）、操作条（悔一手/认输/结束本盘/再来一盘/换局）
-- **结束与结算**：手动结束（二次确认）、认输、死活判定三种方式；结算按「黑龙活没活」口径（几眼算活、被提算死，对齐 `Go.analyzeLife`），不数子
+- **结束与结算**：两种结束方式——手动结束（二次确认）、围棋规则结束（认输或双方连续 pass）；两种结束均统一按数子结算（中国规则：子 + 围空 + 贴目，复用 `GoAI.estimate` 口径），不依赖 `Go.analyzeLife` 死活判定
 - **结果页**：结果 + 手数 + 三出口（再来一盘/换局/看路线）
 - **路线记录**：每盘结束存一条尝试（最近 50 条），「我的尝试」列表点击进入逐手回放；旧档无字段自动归一化，导出/导入自动覆盖新字段
 
@@ -221,7 +221,7 @@ node -e "var h=require('http'),f=require('fs'),p=require('path');h.createServer(
 无需安装依赖，一条命令跑全部测试：
 
 ```bash
-npm test        # = consistency.js + run.js + app-flow.js + coach-flow.js + save-flow.js + tree-flow.js
+npm test        # = consistency.js + run.js + app-flow.js + coach-flow.js + save-flow.js + tree-flow.js + classic-flow.js
 npm run release # 发布前检查：先跑 npm test，再看工作区状态并提示推送
 ```
 
@@ -230,6 +230,7 @@ npm run release # 发布前检查：先跑 npm test，再看工作区状态并�
 - `tests/coach-flow.js`：教练层测试，覆盖讲稿事实、提问卡目标、棋盘推演、全盘复盘等。
 - `tests/save-flow.js`：用同一套 DOM 仿真加载真实 `app.js`，驱动导出、导入（含非法文件拦截与旧档归一化）、清除二次确认与分享文案。
 - `tests/tree-flow.js`：解树课数据校验，遍历断言每课分支落子合法、应手有效、文案非空。
+- `tests/classic-flow.js`：经典棋局流程端到端测试（列表 / 对弈 / 两种结束 / 数子结算 / 路线记录与回放）。
 - `tests/consistency.js`：发版一致性检查，校验 `APP_VERSION` / `package.json` / changelog 首条版本一致、`CACHE_VERSION` 合法、README 当前版本号与缓存号同步。
 - `tests/release.js`：发布前查看工作区是否干净并提示推送命令。
 
