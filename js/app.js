@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.12.0';
+  var APP_VERSION = '2.12.1';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3000,7 +3000,8 @@
       '<span class="pill">' + g.size + ' 路</span>' +
       '</div>' +
       '<p class="classic-brief">' + esc(g.brief || '') + '</p>' +
-      '<div class="chip-row"><span class="chip-label">难度</span>' + diffChips + '</div>' +
+      '<div class="section-title"><h2>难度</h2><span>入门最友好</span></div>' +
+      '<div class="chip-row">' + diffChips + '</div>' +
       '<div class="board-scroll" id="classic-board-wrap"><div id="classic-board-holder"></div></div>' +
       '<div id="classic-coach-slot">' + classicCoachBarHtml() + '</div>' +
       '<div class="play-status"><span class="dot' + (game.turn === WHITE ? ' white-dot' : '') + '"></span>' +
