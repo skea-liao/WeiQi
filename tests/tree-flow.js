@@ -184,5 +184,26 @@ t('两课帧与应手均显式指定颜色', function () {
   });
 });
 
+t('接不归第 2 帧提子过程与话术一致', function () {
+  var l = findLesson('t-connect-die');
+  var fr = l.tree.frames[1];
+  /* 白脱先后：黑 (1,1) 应先提 (2,1)（该子此前只剩这一口气），再打吃 (1,2) */
+  var b = Go.createBoard(9);
+  var B = 1, W = 2;
+  l.tree.black.concat(l.tree.white).forEach(function (p) {
+    var c = l.tree.black.indexOf(p) >= 0 ? B : W;
+    var r = Go.play(b, p[0], p[1], c, { koPoint: null });
+    b = r.board;
+  });
+  var r1 = Go.play(b, 3, 3, W, { koPoint: null });
+  assert.ok(r1.ok, '白脱先合法');
+  var r2 = Go.play(r1.board, fr.reveal.at[0], fr.reveal.at[1], fr.reveal.color, { koPoint: null });
+  assert.ok(r2.ok, '黑 (1,1) 合法');
+  assert.deepStrictEqual(r2.captured, [[2, 1]], '黑 (1,1) 提掉的正是 (2,1)');
+  var r3 = Go.play(r2.board, fr.followUp.at[0], fr.followUp.at[1], fr.followUp.color, { koPoint: null });
+  assert.ok(r3.ok, '黑 (0,2) 合法');
+  assert.deepStrictEqual(r3.captured, [[1, 2]], '黑 (0,2) 提掉的正是 (1,2)');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
