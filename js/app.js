@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.12.1';
+  var APP_VERSION = '2.12.2';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -2416,7 +2416,8 @@
           komi: komiFor(g.size),
           strict: gameStore.settings.coachStrict === true,
           margin: (g.result && typeof g.result.black === 'number' && typeof g.result.white === 'number')
-            ? g.result.black - g.result.white : null
+            ? g.result.black - g.result.white : null,
+          setup: g.setup && Array.isArray(g.setup.stones) ? g.setup.stones : null
         });
       } catch (e) { toast('暂时无法复盘'); return; }
       closeDialog();

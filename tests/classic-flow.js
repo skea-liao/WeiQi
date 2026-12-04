@@ -208,14 +208,26 @@ async function main() {
   });
 
   await t('点路线进入回放：复盘时间轴与手数一致', async function () {
-    var first = doc.querySelector('[data-act="classic-route"]');
-    var idx = first.dataset.index;
+    var gs = readGameStore();
+    var withMove = -1;
+    for (var i = 0; i < gs.routes.length; i++) {
+      if (gs.routes[i].moves.some(function (m) { return m; })) { withMove = i; break; }
+    }
+    assert.ok(withMove >= 0, '应存在带着手数的路线');
+    var first = doc.querySelector('[data-act="classic-route"][data-index="' + withMove + '"]');
+    var idx = withMove;
     first.click();
     await sleep(60);
     assert.ok($('.review-screen'), '应进入复盘页');
     var routes = readGameStore().routes;
     assert.strictEqual(doc.querySelectorAll('.rv-pill').length, routes[idx].moves.length,
       '复盘手数应与路线记录一致');
+    /* 复盘棋盘 = 初始固定摆子 + 重放的新子（setup 加载修复的回归断言） */
+    assert.ok(doc.querySelector('.review-board .board'), '应有复盘棋盘');
+    assert.strictEqual(doc.querySelectorAll('.review-board .stone.b').length, 7,
+      '复盘棋盘黑子 = 初始 6 + 新下 1');
+    assert.strictEqual(doc.querySelectorAll('.review-board .stone.w').length, 10,
+      '复盘棋盘白子 = 初始 10');
   });
 
   await t('回放退出：回到经典列表', function () {

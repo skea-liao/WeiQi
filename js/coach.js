@@ -389,17 +389,32 @@
     return best;
   }
 
+  /* 起始盘：先静默摆上 setup 子（[color,x,y]，1 基），不走 Go.play，避免误判提子/自杀 */
+  function createBoardWithSetup(size, setup) {
+    var board = Go.createBoard(size);
+    if (Array.isArray(setup)) {
+      for (var i = 0; i < setup.length; i++) {
+        var s = setup[i];
+        if (!Array.isArray(s) || s.length < 3) continue;
+        var color = s[0], x = s[1], y = s[2];
+        if (color !== BLACK && color !== WHITE) continue;
+        if (x < 1 || y < 1 || x > size || y > size) continue;
+        board[y - 1][x - 1] = color;
+      }
+    }
+    return board;
+  }
+
   /**
-   * 全盘复盘：重放整盘，逐手区分「你的好棋 / 你的败着 / 电脑的好棋」，
-   * 最后给一份只针对学生、切中要害的综合评价。
+   * 复盘：从空盘（或带 setup 的固定局面）逐手重放，生成时间线。
    * @param {number} size
    * @param {Array<Array<number>|null>} moves
-   * @param {Object} [opts] { outcome, strict, komi, margin, userColor }
+   * @param {Object} [opts] { outcome, strict, komi, margin, userColor, setup }
    */
   function reviewGame(size, moves, opts) {
     opts = opts || {};
     var userColor = opts.userColor == null ? BLACK : opts.userColor;
-    var board = Go.createBoard(size);
+    var board = createBoardWithSetup(size, opts.setup);
     var timeline = [];
     var i;
     for (i = 0; i < moves.length; i++) {
