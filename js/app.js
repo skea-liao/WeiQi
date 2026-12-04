@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.9.1';
+  var APP_VERSION = '2.10.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -226,8 +226,28 @@
   var aiTimer = null;
   var aiToken = 0;
 
-  function rebuildGame(g) {
+  /* 起始盘公共入口：无 setup 时等价 Go.createBoard(size)；
+     有 setup（经典棋局固定初始局面）时先静默写棋盘数组（直接写 board[y][x]，
+     不走 Go.play，避免误判提子 / 自杀），再由调用方按 moves 重放。
+     setup.stones 为 [color, x, y]，坐标 1 基（x 列 1..size，y 行 1..size）。 */
+  function baseBoardFromGame(g) {
     var board = Go.createBoard(g.size);
+    var setup = g.setup;
+    if (setup && Array.isArray(setup.stones) && setup.stones.length) {
+      for (var i = 0; i < setup.stones.length; i++) {
+        var s = setup.stones[i];
+        if (!Array.isArray(s) || s.length < 3) continue;
+        var color = s[0], x = s[1], y = s[2];
+        if (color !== BLACK && color !== WHITE) continue;
+        if (x < 1 || y < 1 || x > g.size || y > g.size) continue;
+        board[y - 1][x - 1] = color;
+      }
+    }
+    return board;
+  }
+
+  function rebuildGame(g) {
+    var board = baseBoardFromGame(g);
     var caps = { b: 0, w: 0 }, ko = null, last = null;
     for (var i = 0; i < g.moves.length; i++) {
       var m = g.moves[i];
@@ -256,6 +276,7 @@
     var g = {
       size: cur.size,
       difficulty: cur.difficulty || 'easy',
+      setup: cur.setup || null,
       moves: cur.moves.slice(),
       board: null,
       captures: { b: 0, w: 0 },
@@ -275,7 +296,7 @@
     if (!game || game.over) {
       gameStore.current = null;
     } else {
-      gameStore.current = { size: game.size, difficulty: game.difficulty, moves: game.moves };
+      gameStore.current = { size: game.size, difficulty: game.difficulty, setup: game.setup || null, moves: game.moves };
     }
     saveGameStore();
   }
@@ -368,7 +389,13 @@
   var treeSession = null;
   var lastRenderedScreen = null;
 
-  var TAB_SCREENS = { home: 1, path: 1, game: 1, me: 1 };
+  /* 首页动态棋谚：进入首页即换，避免与上一次相同（进入即换，不设定时）。 */
+  var homeProverb = null;
+  var homeProverbIdx = -1;
+  /* 首页「七章进阶路」手风琴展开状态：key=章节索引，默认全收起。 */
+  var homeAccordion = {};
+
+  var TAB_SCREENS = { home: 1, classic: 1, game: 1, me: 1 };
 
   function go(screen, extra) {
     route = Object.assign({ screen: screen }, extra || {});
@@ -580,27 +607,76 @@
 
   function levelIdExists(id) { return !!LEVEL_MAP[id]; }
 
+  /* 从棋谚池随机取一条，避免与上一次相同（进入即换）。 */
+  function pickProverb() {
+    var pool = (typeof PROVERBS !== 'undefined' && PROVERBS) ? PROVERBS : [];
+    if (!pool.length) return null;
+    var idx;
+    if (pool.length === 1) {
+      idx = 0;
+    } else {
+      do {
+        idx = Math.floor(Math.random() * pool.length);
+      } while (idx === homeProverbIdx);
+    }
+    homeProverbIdx = idx;
+    return pool[idx];
+  }
+
+  /* 首页手风琴某一章展开后的子内容（讲解课 + 练习关，紧凑可点）。 */
+  function homeChapterBody(ci) {
+    var ch = CHAPTERS[ci];
+    var rows = '';
+    ch.units.forEach(function (u) {
+      u.teach.forEach(function (tid) {
+        var lesson = LESSON_MAP[tid];
+        if (!lesson) return;
+        var done = lessonDone(tid);
+        rows += '<button class="h-step teach' + (done ? ' done' : '') + '" data-act="open-lesson" data-id="' + tid + '" data-step="0">' +
+          '<span class="hs-body"><b>' + esc(lesson.title) + '</b><small>' + esc(lesson.subtitle) + '</small></span>' +
+          (done ? '<span class="hs-state done">' + ICONS.check + '</span>' : '<span class="hs-state">' + ICONS.book + '</span>') +
+          '</button>';
+      });
+      u.practice.forEach(function (pid) {
+        var lv = LEVEL_MAP[pid];
+        if (!lv) return;
+        var rec = state.levels[pid];
+        var done = !!(rec && rec.passed);
+        var unlocked = isPracticeUnlocked(pid);
+        rows += '<button class="h-step practice' + (done ? ' done' : '') + (!unlocked ? ' locked' : '') + '" data-act="open-level" data-id="' + pid + '">' +
+          '<span class="hs-body"><b>' + esc(lv.title) + '</b><small>' + (unlocked ? esc(lv.goal) : '通过前面的练习后解锁') + '</small></span>' +
+          (unlocked ? (done ? '<span class="hs-state done">' + ICONS.check + '</span>' : '<span class="pill accent">挑战</span>') : '<span class="hs-state">' + ICONS.lock + '</span>') +
+          '</button>';
+      });
+    });
+    return '<div class="h-chapter-body">' + rows + '</div>';
+  }
+
   function viewHome() {
-    var ld = lessonsDoneCount(), lvd = levelsDoneCount();
-    var lPct = Math.round(ld / LESSONS.length * 100);
-    var gPct = Math.round(lvd / LEVELS.length * 100);
+    if (!homeProverb) homeProverb = pickProverb();
     var target = getContinueTarget();
     var dayNo = Math.max(1, Math.ceil((Date.now() - (state.createdAt || Date.now())) / 86400000));
 
     var contBtn = '';
-    if (target.kind === 'lesson') contBtn = '<button class="btn primary" data-act="open-lesson" data-id="' + target.lessonId + '" data-step="' + (target.step || 0) + '">继续学习</button>';
-    else if (target.kind === 'play') contBtn = '<button class="btn primary" data-act="open-level" data-id="' + target.levelId + '">继续练习</button>';
-    else contBtn = '<button class="btn primary" data-act="tab-path">回顾学习路径</button>';
+    if (target.kind === 'lesson') contBtn = '<button class="btn primary block" data-act="open-lesson" data-id="' + target.lessonId + '" data-step="' + (target.step || 0) + '">继续</button>';
+    else if (target.kind === 'play') contBtn = '<button class="btn primary block" data-act="open-level" data-id="' + target.levelId + '">继续</button>';
+    else contBtn = '<button class="btn primary block" data-act="tab-path">回顾学习路径</button>';
+
+    var prov = homeProverb ? (homeProverb.t + (homeProverb.d ? '——' + homeProverb.d : '')) : '';
 
     var chapterRows = CHAPTERS.map(function (ch, ci) {
       var total = 0, done = 0;
       ch.units.forEach(function (u) { u.practice.forEach(function (pid) { total++; if (levelDone(pid)) done++; }); });
-      var pct = total ? Math.round(done / total * 100) : 0;
-      return '<button class="chapter-row" data-act="tab-path" data-chapter="' + ci + '">' +
+      var open = !!homeAccordion[ci];
+      return '<div class="chapter-row-wrap">' +
+        '<button class="chapter-row' + (open ? ' open' : '') + '" data-act="home-accordion" data-chapter="' + ci + '">' +
         '<span class="chapter-no">' + (ci + 1) + '</span>' +
         '<span class="chapter-info"><b>' + esc(ch.title) + '</b><small>' + esc(ch.subtitle) + '</small></span>' +
         '<span class="chapter-pct">' + done + '/' + total + '</span>' +
-        '</button>';
+        '<span class="chapter-arrow">' + (open ? '▾' : '›') + '</span>' +
+        '</button>' +
+        (open ? homeChapterBody(ci) : '') +
+        '</div>';
     }).join('');
 
     return '' +
@@ -609,24 +685,29 @@
       '<div class="avatar">' + esc((state.name || '棋').slice(0, 1)) + '</div>' +
       '<div class="home-hello"><small>第 ' + dayNo + ' 天 · 慢慢来</small><b>你好，' + esc(state.name || '小棋手') + '</b></div>' +
       '</div>' +
+      (prov ? '<div class="proverb-quote"><b>棋谚</b><p>' + esc(prov) + '</p></div>' : '') +
+      '<div class="entry-grid">' +
+      '<button class="entry-card" data-act="home-open-path">' +
+      '<span class="ec-ico">' + ICONS.book + '</span>' +
+      '<b>学习知识练习</b><small>七章进阶，讲练一体</small>' +
+      '</button>' +
+      '<button class="entry-card" data-act="tab-classic">' +
+      '<span class="ec-ico">' + ICONS.path + '</span>' +
+      '<b>经典棋局</b><small>固定局面反复试走</small>' +
+      '</button>' +
+      '<button class="entry-card" data-act="tab-game">' +
+      '<span class="ec-ico">' + ICONS.board + '</span>' +
+      '<b>自由对局</b><small>空盘开局，和电脑下一盘</small>' +
+      '</button>' +
+      '</div>' +
       '<div class="continue-card">' +
       '<div class="cc-label">' + esc(target.kicker) + '</div>' +
       '<h3>' + esc(target.title) + '</h3>' +
       '<p>' + esc(target.desc) + '</p>' +
       contBtn +
       '</div>' +
-      '<div class="stat-grid">' +
-      '<div class="card stat-card"><div class="num">' + ld + '<small> / ' + LESSONS.length + '</small></div><div class="lbl">已学知识点</div>' + progressBar(lPct) + '</div>' +
-      '<div class="card stat-card"><div class="num">' + lvd + '<small> / ' + LEVELS.length + '</small></div><div class="lbl">已通过练习</div>' + progressBar(gPct, true) + '</div>' +
-      '</div>' +
-      '<button class="game-entry" data-act="tab-game">' +
-      '<span class="ge-ico">' + ICONS.board + '</span>' +
-      '<span><b>和电脑下一盘</b><small>' + (gameStore.current ? '上次的对局还在，接着下' : '5 路小棋盘起步，你执黑先行') + '</small></span>' +
-      '<span class="ge-arrow">›</span>' +
-      '</button>' +
       '<div class="section-title"><h2>七章进阶路</h2><span>讲一段，练一手</span></div>' +
       '<div class="chapter-list">' + chapterRows + '</div>' +
-      '<div class="proverb"><b>棋谚</b> · 金角银边草肚皮——先占角，再走边，最后进中间。</div>' +
       '<p class="fade-note">进度已保存在本机，下次打开会自动接着来</p>' +
       '</div>';
   }
@@ -2073,6 +2154,7 @@
     var g = {
       size: rec.size,
       difficulty: rec.difficulty || 'easy',
+      setup: rec.setup || null,
       moves: line.map(sanitizeMove),
       board: null,
       captures: { b: 0, w: 0 },
@@ -2127,7 +2209,7 @@
     var need = Math.min(upto == null ? game.moves.length : upto, game.moves.length);
     var arr = game._coachNotes || [];
     if (arr.length >= need) return arr;
-    var board = Go.createBoard(game.size), ko = null, i, m, color, res;
+    var board = baseBoardFromGame(game), ko = null, i, m, color, res;
     for (i = 0; i < need; i++) {
       if (arr[i] !== undefined) {
         m = game.moves[i];
@@ -2994,7 +3076,7 @@
     var tab = $('#tabbar');
     var items = [
       { id: 'home', label: '首页', icon: ICONS.home },
-      { id: 'path', label: '学习', icon: ICONS.path },
+      { id: 'classic', label: '经典', icon: ICONS.path },
       { id: 'game', label: '对局', icon: ICONS.board },
       { id: 'me', label: '我的', icon: ICONS.user }
     ];
@@ -3005,6 +3087,9 @@
 
   function render() {
     var html = '';
+    if (route.screen === 'home' && lastRenderedScreen !== 'home') {
+      homeProverb = pickProverb();
+    }
     switch (route.screen) {
       case 'welcome': html = viewWelcome(); break;
       case 'home': html = viewHome(); break;
@@ -3297,6 +3382,22 @@
         break;
       }
       case 'tab-home': markLast({ screen: 'home' }); go('home'); break;
+      case 'tab-classic':
+        closeDialog(); markLast({ screen: 'classic' });
+        toast('经典棋局即将开放，敬请期待');
+        break;
+      case 'home-accordion': {
+        var ci = Number(btn.dataset.chapter);
+        if (homeAccordion[ci]) delete homeAccordion[ci];
+        else homeAccordion[ci] = true;
+        render();
+        break;
+      }
+      case 'home-open-path': {
+        CHAPTERS.forEach(function (_, i) { homeAccordion[i] = true; });
+        go('path', { chapter: 0 });
+        break;
+      }
       case 'tab-path': {
         closeDialog(); markLast({ screen: 'path' });
         var ch = btn.dataset.chapter;

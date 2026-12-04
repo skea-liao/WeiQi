@@ -252,34 +252,41 @@ h1, h2, h3, p { margin: 0; }
 .continue-card p { font-size: 13.5px; color: rgba(249,242,228,0.7); position: relative; z-index: 1; max-width: 78%; }
 .continue-card .btn { margin-top: 16px; position: relative; z-index: 1; min-height: 46px; }
 
-.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
-.stat-card { padding: 16px; border-radius: 18px; }
-.stat-card .num { font-size: 26px; font-weight: 900; letter-spacing: -0.02em; }
-.stat-card .num small { font-size: 13px; font-weight: 700; color: var(--ink-3); letter-spacing: 0; }
-.stat-card .lbl { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
-.progress-track { height: 7px; border-radius: 99px; background: var(--bg-2); overflow: hidden; margin-top: 10px; }
-.progress-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #d78a5f, var(--accent)); transition: width 0.5s ease; }
-.progress-fill.jade { background: linear-gradient(90deg, #59a996, var(--jade)); }
-
-.quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
-.quick-card {
-  padding: 16px;
-  border-radius: 18px;
-  text-align: left;
-  display: block;
-  transition: transform 0.12s ease;
+/* 棋谚引语：进入首页动态随机取一条 */
+.proverb-quote {
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(155deg, #fff8ea, #f7e6c9);
+  border: 1px solid var(--line);
   position: relative;
   overflow: hidden;
 }
-.quick-card:active { transform: scale(0.97); }
-.quick-card .q-ico { font-size: 26px; display: block; margin-bottom: 16px; }
-.quick-card b { display: block; font-size: 15.5px; }
-.quick-card small { display: block; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
-.quick-card.book { background: linear-gradient(155deg, #fff8ea, #f7e6c9); }
-.quick-card.play { background: linear-gradient(155deg, #eaf6f1, #d7ece3); }
+.proverb-quote b { font-size: 12px; letter-spacing: 0.16em; color: var(--accent-2); font-weight: 800; }
+.proverb-quote p { margin: 4px 0 0; font-size: 14px; color: var(--ink-1); line-height: 1.5; font-weight: 600; }
 
-.proverb { margin-top: 18px; padding: 14px 16px; border-radius: 16px; background: rgba(255, 253, 248, 0.65); border: 1px dashed var(--line); font-size: 13px; color: var(--ink-2); }
-.proverb b { color: var(--accent-2); }
+/* 三入口卡：等宽、视觉主角 */
+.entry-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+.entry-card {
+  padding: 16px 10px;
+  border-radius: 18px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  transition: transform 0.12s ease;
+  border: 1px solid var(--line);
+}
+.entry-card:active { transform: scale(0.96); }
+.entry-card .ec-ico { display: grid; place-items: center; margin-bottom: 4px; color: var(--accent-2); }
+.entry-card b { font-size: 13px; font-weight: 800; }
+.entry-card small { font-size: 11px; color: var(--ink-3); line-height: 1.35; }
+.entry-card:nth-child(1) { background: linear-gradient(155deg, #fff8ea, #f7e6c9); }
+.entry-card:nth-child(2) { background: linear-gradient(155deg, #eaf6f1, #d7ece3); }
+.entry-card:nth-child(3) { background: linear-gradient(155deg, #eef2ff, #dde6ff); }
+
+/* progress-track/fill 仍被其他页面复用，保留 */
 
 /* ---------- lesson list ---------- */
 .lesson-list { display: grid; gap: 12px; }
@@ -603,6 +610,35 @@ h1, h2, h3, p { margin: 0; }
 .chapter-info b { display: block; font-size: 14.5px; }
 .chapter-info small { font-size: 11.5px; color: var(--ink-3); }
 .chapter-pct { font-size: 12px; font-weight: 800; color: var(--jade); flex: none; }
+
+/* 首页手风琴 */
+.chapter-row-wrap { display: grid; }
+.chapter-row.open { border-radius: 15px 15px 4px 4px; }
+.chapter-arrow { flex: none; color: var(--ink-3); font-size: 14px; width: 16px; text-align: right; }
+.h-chapter-body {
+  display: grid; gap: 8px;
+  padding: 4px 12px 12px 16px;
+  margin: 0 2px 8px;
+}
+.h-step {
+  display: flex; align-items: center; gap: 11px;
+  width: 100%; text-align: left;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--card);
+  border: 1px solid rgba(232, 220, 198, 0.6);
+  transition: transform 0.12s ease;
+}
+.h-step:active { transform: scale(0.98); }
+.h-step.locked { opacity: 0.5; }
+.h-step.done { background: linear-gradient(155deg, #eaf6f1, #d7ece3); border-color: rgba(90,169,150,0.25); }
+.hs-body { flex: 1; min-width: 0; }
+.hs-body b { display: block; font-size: 13.5px; }
+.hs-body small { display: block; font-size: 11.5px; color: var(--ink-3); margin-top: 1px; }
+.hs-state { flex: none; display: grid; place-items: center; color: var(--ink-3); }
+.hs-state.done { color: var(--jade); }
+.pill { font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 99px; }
+.pill.accent { background: rgba(215, 138, 95, 0.16); color: var(--accent-2); }
 
 .path-chapter { margin-top: 18px; }
 .path-chapter.flash { animation: chapter-flash 1.4s ease; border-radius: 18px; }

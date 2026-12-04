@@ -311,7 +311,7 @@ async function main() {
 
   /* ---------- 推演关：枷走完后出变体判断 ---------- */
   await boot({ [STATE_KEY]: baseState('auto'), [GAME_KEY]: baseStore('auto') });
-  clickAct('tab-path');
+  clickAct('home-open-path');
   await sleep(30);
   var lvlBtn = doc.querySelector('[data-act="open-level"][data-id="p-net-quiz"]');
   await t('枷：路径页能找到这一关', function () { assert.ok(lvlBtn, '应渲染 p-net-quiz 入口'); });
