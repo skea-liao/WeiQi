@@ -4,7 +4,8 @@
   "private": true,
   "description": "围棋第一步 · 纯静态 PWA",
   "scripts": {
-    "test": "node tests/consistency.js && node tests/run.js && node tests/app-flow.js && node tests/coach-flow.js && node tests/save-flow.js && node tests/tree-flow.js && node tests/classic-flow.js",
-    "release": "npm test && node tests/release.js"
+    "test": "node tests/parallel.js",
+    "release": "npm test && node tests/release.js",
+    "version": "node tests/bump-version.js"
   }
 }

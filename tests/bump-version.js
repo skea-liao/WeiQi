@@ -1,0 +1,70 @@
+/* 版本号一键同步：把 APP_VERSION / package.json / changelog 首条 / README 当前版本，
+ * 以及 sw.js 的 CACHE_VERSION（缓存号自增 +1）一次改到位，免去手动编辑五处。
+ * 用法：npm run version 2.13.0
+ * 注：changelog 的新条目内容（日期、描述）仍需人工补充，本脚本只同步版本号字段。
+ * 实现：全部用 indexOf/split 字符串操作，不依赖正则，避免跨环境正则歧义。 */
+'use strict';
+
+var fs = require('fs');
+var path = require('path');
+
+var root = path.join(__dirname, '..');
+var target = process.argv[2];
+if (!target || !/^\d+\.\d+\.\d+$/.test(target)) {
+  console.error('用法：npm run version <x.y.z>，例如 npm run version 2.13.0');
+  process.exit(1);
+}
+
+function read(p) { return fs.readFileSync(path.join(root, p), 'utf8'); }
+function write(p, data) { fs.writeFileSync(path.join(root, p), data); }
+
+/* 定位 startMarker 之后、endMarker 之前的片段并替换为新值；找不到返回 null */
+function replaceBetween(s, startMarker, endMarker, newVal) {
+  var i = s.indexOf(startMarker);
+  if (i < 0) return null;
+  var j = s.indexOf(endMarker, i + startMarker.length);
+  if (j < 0) return null;
+  return s.slice(0, i + startMarker.length) + newVal + s.slice(j);
+}
+
+/* 1. js/app.js APP_VERSION */
+var appJs = read('js/app.js');
+var n1 = replaceBetween(appJs, "APP_VERSION = '", "'", target);
+if (!n1) { console.error('未在 js/app.js 找到 APP_VERSION'); process.exit(1); }
+write('js/app.js', n1);
+
+/* 2. package.json version */
+var pkg = read('package.json');
+var n2 = replaceBetween(pkg, '"version": "', '"', target);
+if (!n2) { console.error('未在 package.json 找到 version'); process.exit(1); }
+write('package.json', n2);
+
+/* 3. js/changelog.js 首条 v（数组第一个对象的 v 字段） */
+var cl = read('js/changelog.js');
+var n3 = replaceBetween(cl, "v: '", "'", target);
+if (!n3) { console.error('未在 js/changelog.js 找到首条版本'); process.exit(1); }
+write('js/changelog.js', n3);
+
+/* 4. sw.js CACHE_VERSION：vNN 自增 +1 */
+var sw = read('sw.js');
+var cacheMarker = "CACHE_VERSION = 'v";
+var ci = sw.indexOf(cacheMarker);
+if (ci < 0) { console.error('未在 sw.js 找到 CACHE_VERSION'); process.exit(1); }
+var ve = sw.indexOf("'", ci + cacheMarker.length);
+var curCache = sw.slice(ci + cacheMarker.length, ve);
+var nextNum = Number(curCache) + 1;
+var nextCache = 'v' + nextNum;
+/* cacheMarker 已含前导 v，拼接时只用纯数字，避免 v 重复 */
+write('sw.js', sw.slice(0, ci + cacheMarker.length) + nextNum + sw.slice(ve));
+
+/* 5. README.md：当前版本号 + 缓存名（全局） */
+var rd = read('README.md');
+var rd1 = replaceBetween(rd, '当前版本：**v', '**', target);
+if (!rd1) { console.error('未在 README.md 找到当前版本号'); process.exit(1); }
+/* curCache 为纯数字（cacheMarker 已含前导 v），README 里缓存名带 v，需补 v */
+var rd2 = rd1.split('weiqi-first-step-v' + curCache).join('weiqi-first-step-' + nextCache);
+write('README.md', rd2);
+
+console.log('版本号已同步为 v' + target + '，缓存号自增为 ' + nextCache);
+console.log('已更新：js/app.js · package.json · js/changelog.js（首条）· sw.js · README.md');
+console.log('提示：changelog 新条目的日期与描述请人工补充。');

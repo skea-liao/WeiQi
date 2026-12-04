@@ -21,6 +21,18 @@ var GAME_KEY = 'weiqi-game:v1';
 
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
+/* 轮询等待目标状态成立，超时返回 false。
+ * 取代固定 sleep：等的是真实结果（落子写入/讲稿渲染），而非经验时长，更快且更稳。 */
+async function waitFor(fn, timeout, interval) {
+  var deadline = Date.now() + (timeout || 3000);
+  var step = interval || 20;
+  for (;;) {
+    try { if (fn()) return true; } catch (e) { /* 状态尚未就绪，继续等 */ }
+    if (Date.now() >= deadline) return false;
+    await sleep(step);
+  }
+}
+
 var doc = null, ls = null;
 var passed = 0, failed = 0;
 
@@ -84,7 +96,7 @@ function baseStore(coachMode) {
 async function startGame() {
   clickAct('tab-game');
   clickAct('game-start');
-  await sleep(60);
+  await waitFor(function () { return doc.querySelector('#game-board-wrap .board'); }, 1500);
 }
 
 async function main() {
@@ -134,7 +146,10 @@ async function main() {
       }
     }
     if (!done) break;
-    await sleep(900);
+    await waitFor(function () {
+      var p = $('#coach-panel');
+      return p && p.innerHTML !== '' && p.innerHTML.indexOf('coach-') >= 0;
+    }, 2000);
     var p = $('#coach-panel');
     if (p && p.innerHTML.indexOf('coach-') >= 0 && p.innerHTML !== '') saw = true;
   }
@@ -197,16 +212,16 @@ async function main() {
       }
     }
     if (!done2) break;
-    await sleep(900);
+    await waitFor(function () { return doc.querySelector('[data-act="coach-open"]'); }, 2000);
     var trg = doc.querySelector('[data-act="coach-open"]');
     if (trg) {
       triggered = true;
       trg.click();
-      await sleep(30);
-      if ($('.coach-card.ask')) {
+      var gotAsk = await waitFor(function () { return $('.coach-card.ask'); }, 1200);
+      if (gotAsk) {
         asked = true;
         clickAct('coach-reveal');
-        await sleep(30);
+        await waitFor(function () { return $('.coach-card') && !$('.coach-card.ask'); }, 1500);
         if ($('.coach-card')) revealed = true;
       } else if ($('.coach-card')) {
         revealed = true;   // 这手不可考，点开直接讲
@@ -222,25 +237,29 @@ async function main() {
   await boot({ [STATE_KEY]: baseState('auto'), [GAME_KEY]: baseStore('auto') });
   await startGame();
   var b3 = doc.querySelector('#game-board-wrap .board[data-play]');
+  var mBeforeTap = readGameStore().current ? readGameStore().current.moves.length : 0;
   tap(b3, 0, 0, 5);
-  await sleep(1400);   // 电脑应一手
+  await waitFor(function () {
+    var c = readGameStore().current;
+    return c && c.moves.length >= mBeforeTap + 2;   /* 用户一手 + 电脑一手 */
+  }, 3000);
   var movesBefore = readGameStore().current.moves.length;
 
   clickAct('game-review');
-  await sleep(200);
+  await waitFor(function () { return $('.rv-timeline') && doc.querySelector('[data-act="review-close"]'); }, 1500);
   await t('复盘：渲染出时间轴与「返回实战」', function () {
     assert.ok($('.rv-timeline'), '应有手数时间轴');
     assert.ok(doc.querySelector('[data-act="review-close"]'), '应有返回实战入口');
   });
 
-  await sleep(2500);
+  await sleep(800);   /* 冻结观察窗：覆盖一个完整 AI 回合即可证明实战被冻结 */
   await t('复盘：期间电脑不再落子（实战被冻结）', function () {
     var now = readGameStore().current.moves.length;
     assert.strictEqual(now, movesBefore, '复盘期间手数不应变化');
   });
 
   clickAct('review-close');
-  await sleep(200);
+  await waitFor(function () { return doc.querySelector('#game-board-wrap .board'); }, 1500);
   await t('返回实战：回到对局且未被污染', function () {
     assert.ok(doc.querySelector('#game-board-wrap .board'), '应回到对局棋盘');
     assert.strictEqual(readGameStore().current.moves.length, movesBefore, '手数保持不变');
@@ -265,7 +284,7 @@ async function main() {
   }
 
   playAny();
-  await sleep(1200);   // 用户第 1 手 + 电脑第 2 手
+  await waitFor(function () { return $('#coach-panel').innerHTML.indexOf('第 2 手') >= 0; }, 3000);   /* 用户第 1 手 + 电脑第 2 手 */
 
   await t('提示记录：面板显示最新一手', function () {
     assert.ok($('#coach-panel').innerHTML.indexOf('第 2 手') >= 0, '应显示第 2 手');
@@ -277,7 +296,10 @@ async function main() {
   });
 
   playAny();
-  await sleep(1200);   // 用户第 3 手 + 电脑第 4 手
+  await waitFor(function () {
+    var c = readGameStore().current;
+    return c && c.moves.length >= 4;   /* 用户第 3 手 + 电脑第 4 手 */
+  }, 3000);
 
   await t('提示记录：电脑落子不顶掉正在回看的那手', function () {
     assert.ok($('#coach-panel').innerHTML.indexOf('第 1 手') >= 0, '应仍停在第 1 手');
@@ -286,7 +308,7 @@ async function main() {
 
   await t('提示记录：弹层列出每一手', async function () {
     clickAct('game-coach-log');
-    await sleep(80);
+    await waitFor(function () { return doc.querySelectorAll('.log-row').length > 0; }, 1500);
     var rows = doc.querySelectorAll('.log-row');
     assert.ok(rows.length >= 4, '应列出至少 4 手，实际 ' + rows.length);
   });
@@ -312,11 +334,11 @@ async function main() {
   /* ---------- 推演关：枷走完后出变体判断 ---------- */
   await boot({ [STATE_KEY]: baseState('auto'), [GAME_KEY]: baseStore('auto') });
   clickAct('home-open-path');
-  await sleep(30);
+  await waitFor(function () { return doc.querySelector('[data-act="open-level"][data-id="p-net-quiz"]'); }, 1500);
   var lvlBtn = doc.querySelector('[data-act="open-level"][data-id="p-net-quiz"]');
   await t('枷：路径页能找到这一关', function () { assert.ok(lvlBtn, '应渲染 p-net-quiz 入口'); });
   lvlBtn.click();
-  await sleep(80);
+  await waitFor(function () { return doc.querySelector('#play-board-wrap .board[data-play]'); }, 1500);
 
   var drillBoard = function () { return doc.querySelector('#play-board-wrap .board[data-play]'); };
   await t('枷：进入推演页', function () { assert.ok(drillBoard(), '应有推演棋盘'); });
@@ -326,7 +348,9 @@ async function main() {
     var db = drillBoard();
     if (!db) break;
     tap(db, seq[k][0], seq[k][1], 7);
-    await sleep(1500);          /* 电脑那手要等 620ms，学生步才解锁 */
+    /* 等电脑应手完成、学生步解锁；变体页出现即提前收尾 */
+    await waitFor(function () { return doc.querySelector('.quiz-opt'); }, 1500);
+    if (doc.querySelector('.quiz-opt')) break;
   }
 
   await t('枷：推演走完后出现变体判断', function () {
@@ -342,7 +366,7 @@ async function main() {
     assert.ok(doc.querySelector('.quiz-opt'), '答错后应留在变体页');
     var right = doc.querySelector('.quiz-opt[data-i="0"]');
     right.click();
-    await sleep(900);
+    await waitFor(function () { var d = $('#dialog-root'); return d && d.innerHTML; }, 2500);
     var dlg = $('#dialog-root');
     assert.ok(dlg && dlg.innerHTML, '答对应弹出过关结算');
     assert.ok(dlg.innerHTML.indexOf('★') >= 0, '结算应含星级');

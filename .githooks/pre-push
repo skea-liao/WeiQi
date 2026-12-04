@@ -1,4 +1,5 @@
 #!/bin/sh
-# 推送前门禁：一致性检查 + 全量测试，任一失败即拒绝推送。
-# 启用方式（对本仓库生效）：git config core.hooksPath .githooks
-npm test
+# 推送前轻量门禁：仅一致性检查（版本号/缓存号/README 等）。
+# 全量测试不在此重复执行——本地 `npm run release` 已跑 1 次，CI 作为权威全量回归，
+# 避免一次推送把同一套测试跑三遍。
+node tests/consistency.js
