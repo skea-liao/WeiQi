@@ -633,8 +633,6 @@ h1, h2, h3, p { margin: 0; }
 .step-body small { display: block; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .step-state { flex: none; color: var(--ink-3); display: grid; place-items: center; }
 .step-state.done { width: 24px; height: 24px; border-radius: 50%; background: var(--jade); color: #fff; }
-.step-state-wrap { flex: none; display: flex; align-items: center; gap: 7px; }
-.path-step .stars { font-size: 13px; }
 
 /* ---------- 答题关 ---------- */
 .quiz-options { display: grid; gap: 10px; margin-top: 16px; }

@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.7.0';
+  var APP_VERSION = '2.7.1';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -407,14 +407,6 @@
     });
   }
 
-  function starsHTML(n, cls) {
-    var out = '';
-    for (var i = 1; i <= 3; i++) {
-      out += '<span class="' + (i <= n ? 'on' : '') + '">★</span>';
-    }
-    return '<span class="' + (cls || 'stars') + '">' + out + '</span>';
-  }
-
   function progressBar(pct, jade) {
     return '<div class="progress-track"><div class="progress-fill' + (jade ? ' jade' : '') + '" style="width:' + pct + '%"></div></div>';
   }
@@ -647,7 +639,7 @@
           var cls = 'path-step practice' + (done ? ' done' : '') + (!unlocked ? ' locked' : '') + (isNext ? ' next' : '');
           var right = !unlocked
             ? '<span class="step-state">' + ICONS.lock + '</span>'
-            : done ? '<span class="step-state-wrap"><span class="step-state done">' + ICONS.check + '</span>' + starsHTML(rec.stars || 1) + '</span>' : '<span class="pill accent">挑战</span>';
+            : done ? '<span class="step-state done">' + ICONS.check + '</span>' : '<span class="pill accent">挑战</span>';
           rows += '<button class="' + cls + '" data-act="open-level" data-id="' + pid + '">' +
             '<span class="step-body"><span class="step-no">练习 ' + practiceNo(pid) + ' · ' + esc(lv.tag) + '</span><b>' + esc(lv.title) + '</b><small>' + (unlocked ? esc(lv.goal) : '通过前面的练习后解锁') + '</small></span>' +
             right +
