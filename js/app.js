@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.7.1';
+  var APP_VERSION = '2.8.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -365,6 +365,7 @@
 
   var route = { screen: 'welcome' };
   var playSession = null;
+  var treeSession = null;
   var lastRenderedScreen = null;
 
   var TAB_SCREENS = { home: 1, path: 1, game: 1, me: 1 };
@@ -672,6 +673,7 @@
   function viewLesson() {
     var lesson = LESSON_MAP[route.lessonId];
     if (!lesson) { go('path'); return ''; }
+    if (lesson.tree) return viewTreeLesson(lesson);
     var stepIdx = Math.min(route.step || 0, lesson.steps.length - 1);
     var step = lesson.steps[stepIdx];
     var fig = step.fig || { size: 9, black: [], white: [], marks: [] };
@@ -704,6 +706,340 @@
       '<button class="btn primary" data-act="' + (isLast ? 'lesson-finish' : 'lesson-next') + '">' + (isLast ? finishLabel : '下一步') + '</button>' +
       '</div>' +
       '</div>';
+  }
+
+  /* ---------------- 解树课 ---------------- */
+
+  function treeInitBoard(fr) {
+    var src = fr.board || { size: 9, black: fr.tree ? [] : [], white: [] };
+    if (!fr.board) {
+      src = { size: 9, black: [], white: [] };
+      var tree = treeSession ? treeSession.tree : null;
+      if (tree) {
+        src.black = tree.black || [];
+        src.white = tree.white || [];
+      }
+    }
+    var b = Go.createBoard(src.size || 9);
+    (src.black || []).forEach(function (p) { b[p[1]][p[0]] = BLACK; });
+    (src.white || []).forEach(function (p) { b[p[1]][p[0]] = WHITE; });
+    return b;
+  }
+
+  function startTreeLesson(lesson) {
+    var tree = lesson.tree;
+    treeSession = {
+      kind: 'tree', lessonId: lesson.id, tree: tree,
+      frameIdx: 0, board: null, state: 'idle',
+      history: [], firstContact: !state.lessons[lesson.id],
+      variantIdx: null, say: tree.intro || ''
+    };
+    treeSession.board = treeInitBoard(tree.frames[0]);
+    if (!treeSession.say) treeSession.say = tree.frames[0].say;
+    if (treeSession.firstContact && tree.frames.length > 1) {
+      setTimeout(function () { treeAutoDemo(); }, 800);
+    }
+  }
+
+  function treeAutoDemo() {
+    if (!treeSession || treeSession.state !== 'idle') return;
+    var fr = treeFrame();
+    if (!fr || fr.at === 'elsewhere') return;
+    var res = Go.play(treeSession.board, fr.at[0], fr.at[1], BLACK, { koPoint: null });
+    if (res.ok) {
+      treeSession.board = res.board;
+      treeSession.history.push({ at: fr.at, board: treeSession.board });
+    }
+    treeSession.state = 'busy';
+    render();
+    setTimeout(function () {
+      if (fr.reveal && fr.reveal.by === 'ai' && fr.reveal.at) {
+        var r2 = Go.play(treeSession.board, fr.reveal.at[0], fr.reveal.at[1], WHITE, { koPoint: null });
+        if (r2.ok) {
+          treeSession.board = r2.board;
+          treeSession.history.push({ at: fr.reveal.at, board: treeSession.board });
+        }
+      }
+      updateTreeSay(fr.reveal ? fr.reveal.say : fr.say);
+      treeSession.state = 'failed';
+      render();
+      if (fr.followUp) {
+        setTimeout(function () {
+          var r3 = Go.play(treeSession.board, fr.followUp.at[0], fr.followUp.at[1], WHITE, { koPoint: null });
+          if (r3.ok) {
+            treeSession.board = r3.board;
+            treeSession.history.push({ at: fr.followUp.at, board: treeSession.board });
+          }
+          updateTreeSay(fr.followUp.say);
+          render();
+        }, 1200);
+      }
+    }, 800);
+  }
+
+  function treeFrame() {
+    return treeSession.tree.frames[treeSession.frameIdx];
+  }
+
+  function viewTreeLesson(lesson) {
+    if (!treeSession || treeSession.lessonId !== lesson.id) startTreeLesson(lesson);
+    var tree = treeSession.tree;
+    if (treeSession.variantIdx != null) return viewTreeVariant(lesson);
+    var fr = treeFrame();
+    var st = treeSession.state;
+    var stones = collectStones(treeSession.board);
+    var isLast = treeSession.frameIdx >= tree.frames.length - 1;
+    var buttons = '';
+    if (st === 'idle' || st === 'playing') {
+      buttons = '<button class="btn ghost" data-act="tree-undo"' + (treeSession.history.length ? '' : ' disabled') + '>回退一步</button>' +
+        '<button class="btn ghost" data-act="tree-solution">看正解</button>' +
+        '<button class="btn ghost" data-act="tree-retry">重试</button>';
+    } else if (st === 'failed' || st === 'shown') {
+      buttons = '<button class="btn ghost" data-act="tree-undo">回退一步</button>' +
+        '<button class="btn primary" data-act="tree-retry">再来一次</button>';
+    } else if (st === 'solved') {
+      buttons = isLast
+        ? '<button class="btn primary block" data-act="tree-finish">学完了</button>'
+        : '<button class="btn primary" data-act="tree-next">下一帧</button>';
+    }
+    var dots = tree.frames.map(function (_, i) {
+      var cls = i === treeSession.frameIdx ? 'on' : (i < treeSession.frameIdx ? 'done' : '');
+      return '<i class="' + cls + '"></i>';
+    }).join('');
+    return '' +
+      '<div class="screen">' +
+      '<div class="topbar">' +
+      '<button class="icon-btn" data-act="back-path" aria-label="返回">' + ICONS.back + '</button>' +
+      '<div class="topbar-title">' + esc(lesson.title) + '</div>' +
+      '<div class="lesson-progress">' + dots + '</div>' +
+      '</div>' +
+      '<div class="tree-stage">' +
+      '<div class="play-goal">' +
+      '<div class="g-label">跟着走一遍</div>' +
+      '<div class="g-text" id="tree-say">' + esc(treeSession.say) + '</div>' +
+      '</div>' +
+      '<div class="board-wrap" id="tree-board-wrap">' + boardHTML({
+        size: (fr.board ? fr.board.size : 9), black: stones.black, white: stones.white,
+        marks: fr.candidates || [], lastMove: treeSession.history.length ? treeSession.history[treeSession.history.length - 1].at : null,
+        play: true, animate: true
+      }) + '</div>' +
+      (st === 'failed' ? '<div class="tree-verdict bad">这一手不对，看看后果</div>' : '') +
+      (st === 'solved' ? '<div class="tree-verdict good">走对了！</div>' : '') +
+      (st === 'shown' ? '<div class="tree-verdict shown">看正解</div>' : '') +
+      '<div class="play-tools tree-tools">' + buttons + '</div>' +
+      '<div class="tip-bubble" id="tree-tip">' + esc(treeSession.say) + '</div>' +
+      '</div>' +
+      '</div>';
+  }
+
+  function viewTreeVariant(lesson) {
+    var tree = treeSession.tree;
+    var v = (tree.variants || [])[treeSession.variantIdx || 0];
+    if (!v) return viewTreeLesson(lesson);
+    var opts = (v.options || []).map(function (t, i) {
+      return '<button class="quiz-opt" data-act="tree-variant-answer" data-i="' + i + '">' +
+        '<span class="opt-key">' + String.fromCharCode(65 + i) + '</span>' +
+        '<span class="opt-text">' + esc(t) + '</span></button>';
+    }).join('');
+    return '' +
+      '<div class="screen">' +
+      '<div class="topbar">' +
+      '<button class="icon-btn" data-act="back-path" aria-label="返回">' + ICONS.back + '</button>' +
+      '<div class="topbar-title">' + esc(lesson.title) + ' · 变式</div>' +
+      '<span class="pill">变式</span>' +
+      '</div>' +
+      '<div class="play-goal">' +
+      '<div class="g-label">换个形状，还认得出来吗</div>' +
+      '<div class="g-text">' + esc(v.question) + '</div>' +
+      '</div>' +
+      '<div class="fig-card"><div class="board-fig">' + boardHTML({
+        size: v.fig.size, black: v.fig.black, white: v.fig.white, marks: v.fig.marks, fig: true, animate: false
+      }) + '</div></div>' +
+      '<div class="quiz-options">' + opts + '</div>' +
+      '<div class="tip-bubble">' + esc(tree.conclusion || lesson.subtitle) + '</div>' +
+      '</div>';
+  }
+
+  function updateTreeSay(text) {
+    if (text) treeSession.say = text;
+    var g = $('#tree-say');
+    if (g && treeSession.say) g.textContent = treeSession.say;
+    var tip = $('#tree-tip');
+    if (tip && treeSession.say) tip.textContent = treeSession.say;
+  }
+
+  function treeResetFrame() {
+    treeSession.board = treeInitBoard(treeFrame());
+    treeSession.state = 'idle';
+    treeSession.history = [];
+    updateTreeSay(treeFrame().say);
+  }
+
+  function treeMove(x, y) {
+    if (!treeSession || treeSession.state !== 'idle') return;
+    var fr = treeFrame();
+    var isCandidate = (fr.candidates || []).some(function (c) { return c.x === x && c.y === y; });
+    if (fr.at === 'elsewhere') {
+      if (isCandidate) {
+        treeSession.state = 'failed';
+        updateTreeSay('别接！下到别处去——候选点就是陷阱。');
+        render();
+        return;
+      }
+    } else {
+      if (fr.at[0] !== x || fr.at[1] !== y) {
+        treeSession.state = 'failed';
+        updateTreeSay('这一手不在任务点上。回退一步，试试标记点。');
+        render();
+        return;
+      }
+    }
+    var res = Go.play(treeSession.board, x, y, BLACK, { koPoint: null });
+    if (!res.ok) {
+      var bEl = $('#tree-board-wrap .board');
+      if (bEl) { bEl.classList.remove('shake'); void bEl.offsetWidth; bEl.classList.add('shake'); }
+      return;
+    }
+    treeSession.board = res.board;
+    treeSession.history.push({ at: [x, y], board: treeSession.board });
+    treeSession.state = 'busy';
+    render();
+    setTimeout(function () { treeReveal(); }, 620);
+  }
+
+  function treeReveal() {
+    var fr = treeFrame();
+    if (fr.reveal) {
+      if (fr.reveal.by === 'ai' && fr.reveal.at) {
+        var aiColor = WHITE;
+        var res = Go.play(treeSession.board, fr.reveal.at[0], fr.reveal.at[1], aiColor, { koPoint: null });
+        if (res.ok) {
+          treeSession.board = res.board;
+          treeSession.history.push({ at: fr.reveal.at, board: treeSession.board });
+        }
+      }
+      updateTreeSay(fr.reveal.say);
+      treeSession.state = fr.verdict === 'bad' ? 'failed' : 'solved';
+      render();
+      if (fr.followUp) {
+        setTimeout(function () {
+          if (fr.followUp.by === 'ai' && fr.followUp.at) {
+            var res2 = Go.play(treeSession.board, fr.followUp.at[0], fr.followUp.at[1], WHITE, { koPoint: null });
+            if (res2.ok) {
+              treeSession.board = res2.board;
+              treeSession.history.push({ at: fr.followUp.at, board: treeSession.board });
+            }
+          }
+          updateTreeSay(fr.followUp.say);
+          render();
+        }, 1200);
+      }
+    } else {
+      treeSession.state = 'solved';
+      render();
+    }
+  }
+
+  function treeUndo() {
+    if (!treeSession || treeSession.history.length === 0) return;
+    var last = treeSession.history.pop();
+    treeSession.board = last.board;
+    if (treeSession.history.length === 0) {
+      treeSession.state = 'idle';
+      updateTreeSay(treeFrame().say);
+    } else {
+      treeSession.state = 'idle';
+    }
+    render();
+  }
+
+  function treeShowSolution() {
+    var fr = treeFrame();
+    treeSession.state = 'shown';
+    if (fr.at === 'elsewhere') {
+      treeSession.board = treeInitBoard(fr);
+      treeSession.history = [];
+      updateTreeSay('正确做法：脱先，别接。看黑棋怎么提——');
+      render();
+      setTimeout(function () {
+        var res = Go.play(treeSession.board, fr.reveal.at[0], fr.reveal.at[1], WHITE, { koPoint: null });
+        if (res.ok) {
+          treeSession.board = res.board;
+          treeSession.history.push({ at: fr.reveal.at, board: treeSession.board });
+        }
+        updateTreeSay(fr.reveal.say);
+        treeSession.state = 'solved';
+        render();
+        if (fr.followUp) {
+          setTimeout(function () {
+            var res2 = Go.play(treeSession.board, fr.followUp.at[0], fr.followUp.at[1], WHITE, { koPoint: null });
+            if (res2.ok) {
+              treeSession.board = res2.board;
+              treeSession.history.push({ at: fr.followUp.at, board: treeSession.board });
+            }
+            updateTreeSay(fr.followUp.say);
+            render();
+          }, 1200);
+        }
+      }, 800);
+    } else {
+      var res = Go.play(treeSession.board, fr.at[0], fr.at[1], BLACK, { koPoint: null });
+      if (res.ok) {
+        treeSession.board = res.board;
+        treeSession.history.push({ at: fr.at, board: treeSession.board });
+      }
+      updateTreeSay('正解：' + fr.say);
+      render();
+      setTimeout(function () { treeReveal(); }, 620);
+    }
+  }
+
+  function treeRetry() {
+    treeResetFrame();
+    render();
+  }
+
+  function treeNext() {
+    var tree = treeSession.tree;
+    if (treeSession.frameIdx < tree.frames.length - 1) {
+      treeSession.frameIdx++;
+      treeResetFrame();
+      render();
+    } else {
+      treeFinish();
+    }
+  }
+
+  function treeFinish() {
+    var lesson = LESSON_MAP[treeSession.lessonId];
+    if (!lesson) return;
+    var tree = treeSession.tree;
+    if (tree.variants && tree.variants.length) {
+      treeSession.variantIdx = 0;
+      render();
+      return;
+    }
+    completeLesson(lesson);
+  }
+
+  function answerTreeVariant(i) {
+    var lesson = LESSON_MAP[treeSession.lessonId];
+    var tree = treeSession.tree;
+    var v = (tree.variants || [])[treeSession.variantIdx || 0];
+    if (!v) return;
+    var opts = document.querySelectorAll('.quiz-opt');
+    if (i === v.answer) {
+      if (opts[i]) opts[i].classList.add('correct');
+      vibrate(20);
+      setTimeout(function () { completeLesson(lesson); }, 620);
+    } else {
+      if (opts[i]) {
+        opts[i].classList.add('wrong');
+        setTimeout(function () { if (opts[i]) opts[i].classList.remove('wrong'); }, 600);
+      }
+      vibrate(40);
+      toast('再想想：' + (v.hint || '这形状和刚才那手像不像？'), 2600);
+    }
   }
 
   /* ---------------- 练习：棋盘关 ---------------- */
@@ -887,12 +1223,22 @@
 
   function handleBoardTap(e) {
     var b = e.target.closest ? e.target.closest('.board[data-play]') : null;
-    if (!b || !playSession || playSession.done || playSession.busy || playSession.kind === 'quiz') return;
+    if (!b) return;
+    if (treeSession) { if (treeSession.state === 'idle') treeMoveFromTap(b, e); return; }
+    if (!playSession || playSession.done || playSession.busy || playSession.kind === 'quiz') return;
     var rect = b.getBoundingClientRect();
     var size = Number(b.dataset.size) || 9;
     var hit = BoardHit.hitPoint(rect, size, e.clientX, e.clientY);
     if (!hit.valid) return;
     playMove(hit.x, hit.y);
+  }
+
+  function treeMoveFromTap(b, e) {
+    var rect = b.getBoundingClientRect();
+    var size = Number(b.dataset.size) || 9;
+    var hit = BoardHit.hitPoint(rect, size, e.clientX, e.clientY);
+    if (!hit.valid) return;
+    treeMove(hit.x, hit.y);
   }
 
   function playMove(x, y) {
@@ -2632,6 +2978,7 @@
   function openLesson(id, step) {
     var lesson = LESSON_MAP[id];
     if (!lesson) return;
+    if (lesson.tree) treeSession = null;
     markLast({ screen: 'lesson', lessonId: id, step: step || 0 });
     closeDialog();
     go('lesson', { lessonId: id, step: step || 0 });
@@ -2641,6 +2988,7 @@
     var wasDone = !!state.lessons[lesson.id];
     state.lessons[lesson.id] = true;
     markLast({ screen: 'path' });
+    treeSession = null;
 
     var next = nextStepAfter('teach', lesson.id);
     var primary;
@@ -2654,11 +3002,21 @@
       primary = '<button class="btn primary block" data-act="tab-path">回到学习路径</button>';
     }
 
+    var body;
+    if (lesson.tree) {
+      body = '<div class="tree-summary">' +
+        '<div class="ts-item"><span class="ts-label">目标</span><span class="ts-text">' + esc(lesson.subtitle) + '</span></div>' +
+        '<div class="ts-item"><span class="ts-label">关键</span><span class="ts-text">' + esc(lesson.tree.conclusion || '') + '</span></div>' +
+        '</div>';
+    } else {
+      body = '<p>' + esc(lesson.subtitle) + '<br>趁热打铁，马上去棋盘上练一手。</p>';
+    }
+
     showDialog(
       '<div class="sheet">' +
       '<div class="win-medal">' + ICONS.check + '</div>' +
       '<h2>' + (wasDone ? '又复习了一遍' : '这个知识点学完了') + '</h2>' +
-      '<p>' + esc(lesson.subtitle) + '<br>趁热打铁，马上去棋盘上练一手。</p>' +
+      body +
       '<div class="sheet-actions">' + primary +
       '<button class="btn ghost block" data-act="tab-path">回到路径</button>' +
       '</div>' +
@@ -2895,6 +3253,12 @@
         if (lesson3) completeLesson(lesson3);
         break;
       }
+      case 'tree-undo': treeUndo(); break;
+      case 'tree-solution': treeShowSolution(); break;
+      case 'tree-retry': treeRetry(); break;
+      case 'tree-next': treeNext(); break;
+      case 'tree-finish': treeFinish(); break;
+      case 'tree-variant-answer': answerTreeVariant(Number(btn.dataset.i)); break;
       case 'back-path':
         closeDialog();
         markLast({ screen: 'path' });
