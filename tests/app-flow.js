@@ -105,7 +105,7 @@ async function main() {
   });
 
   await t('启动：有名字时直接进入首页，底部标签栏可见', function () {
-    assert.ok($('.chapter-row'), '首页应渲染章节列表');
+    assert.ok($('.home-chapter-head'), '首页应渲染章节列表');
     assert.strictEqual($('#welcome-name'), null, '老用户不应再看到欢迎页');
     assert.strictEqual(doc.querySelectorAll('#tabbar button').length, 4);
     assert.strictEqual($('#tabbar').hidden, false);

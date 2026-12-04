@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.11.2';
+  var APP_VERSION = '2.11.3';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -574,8 +574,8 @@
     return pool[idx];
   }
 
-  /* 首页手风琴某一章展开后的子内容（讲解课 + 练习关，紧凑可点）。 */
-  function homeChapterBody(ci) {
+  /* 章内步骤行（讲解课 + 练习关）：学习路径页与首页「七章进阶路」手风琴共用同一套 markup。 */
+  function chapterStepRows(ci) {
     var ch = CHAPTERS[ci];
     var rows = '';
     ch.units.forEach(function (u) {
@@ -583,9 +583,9 @@
         var lesson = LESSON_MAP[tid];
         if (!lesson) return;
         var done = lessonDone(tid);
-        rows += '<button class="h-step teach' + (done ? ' done' : '') + '" data-act="open-lesson" data-id="' + tid + '" data-step="0">' +
-          '<span class="hs-body"><b>' + esc(lesson.title) + '</b><small>' + esc(lesson.subtitle) + '</small></span>' +
-          (done ? '<span class="hs-state done">' + ICONS.check + '</span>' : '<span class="hs-state">' + ICONS.book + '</span>') +
+        rows += '<button class="path-step teach' + (done ? ' done' : '') + '" data-act="open-lesson" data-id="' + tid + '" data-step="0">' +
+          '<span class="step-body"><span class="step-no">讲解</span><b>' + esc(lesson.title) + '</b><small>' + esc(lesson.subtitle) + '</small></span>' +
+          (done ? '<span class="step-state done">' + ICONS.check + '</span>' : '<span class="step-state">' + ICONS.book + '</span>') +
           '</button>';
       });
       u.practice.forEach(function (pid) {
@@ -594,13 +594,18 @@
         var rec = state.levels[pid];
         var done = !!(rec && rec.passed);
         var unlocked = isPracticeUnlocked(pid);
-        rows += '<button class="h-step practice' + (done ? ' done' : '') + (!unlocked ? ' locked' : '') + '" data-act="open-level" data-id="' + pid + '">' +
-          '<span class="hs-body"><b>' + esc(lv.title) + '</b><small>' + (unlocked ? esc(lv.goal) : '通过前面的练习后解锁') + '</small></span>' +
-          (unlocked ? (done ? '<span class="hs-state done">' + ICONS.check + '</span>' : '<span class="pill accent">挑战</span>') : '<span class="hs-state">' + ICONS.lock + '</span>') +
+        var isNext = unlocked && !done;
+        var cls = 'path-step practice' + (done ? ' done' : '') + (!unlocked ? ' locked' : '') + (isNext ? ' next' : '');
+        var right = !unlocked
+          ? '<span class="step-state">' + ICONS.lock + '</span>'
+          : done ? '<span class="step-state done">' + ICONS.check + '</span>' : '<span class="pill accent">挑战</span>';
+        rows += '<button class="' + cls + '" data-act="open-level" data-id="' + pid + '">' +
+          '<span class="step-body"><span class="step-no">练习 ' + practiceNo(pid) + ' · ' + esc(lv.tag) + '</span><b>' + esc(lv.title) + '</b><small>' + (unlocked ? esc(lv.goal) : '通过前面的练习后解锁') + '</small></span>' +
+          right +
           '</button>';
       });
     });
-    return '<div class="h-chapter-body">' + rows + '</div>';
+    return '<div class="step-list">' + rows + '</div>';
   }
 
   function viewHome() {
@@ -614,13 +619,13 @@
       ch.units.forEach(function (u) { u.practice.forEach(function (pid) { total++; if (levelDone(pid)) done++; }); });
       var open = !!homeAccordion[ci];
       return '<div class="chapter-row-wrap">' +
-        '<button class="chapter-row' + (open ? ' open' : '') + '" data-act="home-accordion" data-chapter="' + ci + '">' +
-        '<span class="chapter-no">' + (ci + 1) + '</span>' +
-        '<span class="chapter-info"><b>' + esc(ch.title) + '</b><small>' + esc(ch.subtitle) + '</small></span>' +
-        '<span class="chapter-pct">' + done + '/' + total + '</span>' +
+        '<button class="chapter-head home-chapter-head' + (open ? ' open' : '') + '" data-act="home-accordion" data-chapter="' + ci + '">' +
+        '<span class="chapter-badge">' + (ci + 1) + '</span>' +
+        '<div><b>' + esc(ch.title) + '</b><small>' + esc(ch.subtitle) + '</small></div>' +
+        '<span class="chapter-count">' + done + '/' + total + '</span>' +
         '<span class="chapter-arrow">' + (open ? '▾' : '›') + '</span>' +
         '</button>' +
-        (open ? homeChapterBody(ci) : '') +
+        (open ? chapterStepRows(ci) : '') +
         '</div>';
     }).join('');
 
@@ -658,39 +663,11 @@
     var pct = Math.round(lvd / LEVELS.length * 100);
 
     var chaptersHTML = CHAPTERS.map(function (ch, ci) {
-      var rows = '';
-      ch.units.forEach(function (u) {
-        u.teach.forEach(function (tid) {
-          var lesson = LESSON_MAP[tid];
-          if (!lesson) return;
-          var done = lessonDone(tid);
-          rows += '<button class="path-step teach' + (done ? ' done' : '') + '" data-act="open-lesson" data-id="' + tid + '" data-step="0">' +
-            '<span class="step-body"><span class="step-no">讲解</span><b>' + esc(lesson.title) + '</b><small>' + esc(lesson.subtitle) + '</small></span>' +
-            (done ? '<span class="step-state done">' + ICONS.check + '</span>' : '<span class="step-state">' + ICONS.book + '</span>') +
-            '</button>';
-        });
-        u.practice.forEach(function (pid) {
-          var lv = LEVEL_MAP[pid];
-          if (!lv) return;
-          var rec = state.levels[pid];
-          var done = !!(rec && rec.passed);
-          var unlocked = isPracticeUnlocked(pid);
-          var isNext = unlocked && !done;
-          var cls = 'path-step practice' + (done ? ' done' : '') + (!unlocked ? ' locked' : '') + (isNext ? ' next' : '');
-          var right = !unlocked
-            ? '<span class="step-state">' + ICONS.lock + '</span>'
-            : done ? '<span class="step-state done">' + ICONS.check + '</span>' : '<span class="pill accent">挑战</span>';
-          rows += '<button class="' + cls + '" data-act="open-level" data-id="' + pid + '">' +
-            '<span class="step-body"><span class="step-no">练习 ' + practiceNo(pid) + ' · ' + esc(lv.tag) + '</span><b>' + esc(lv.title) + '</b><small>' + (unlocked ? esc(lv.goal) : '通过前面的练习后解锁') + '</small></span>' +
-            right +
-            '</button>';
-        });
-      });
       var total = 0, done = 0;
       ch.units.forEach(function (u) { u.practice.forEach(function (pid) { total++; if (levelDone(pid)) done++; }); });
       return '<div class="path-chapter" id="path-chapter-' + ci + '">' +
         '<div class="chapter-head"><span class="chapter-badge">' + (ci + 1) + '</span><div><b>' + esc(ch.title) + '</b><small>' + esc(ch.subtitle) + '</small></div><span class="chapter-count">' + done + '/' + total + '</span></div>' +
-        '<div class="step-list">' + rows + '</div>' +
+        chapterStepRows(ci) +
         '</div>';
     }).join('');
 

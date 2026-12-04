@@ -82,12 +82,12 @@
 - 对局数据独立存储，**升级对局功能不会影响学习进度**
 - **存档导出 / 导入 / 清除**：「我的」页数据区可把学习进度与对局记录导出为单个 JSON 文件，换设备后导入恢复；导入与清除都需二次确认，非法文件一律拦截不覆盖
 - **分享成绩**：一键生成文本成绩（昵称 + 过关进度 + 累计手数 + 最近对局），优先系统分享，不支持则复制到剪贴板
-- **版本号与更新日志**：「我的」页显示当前版本（v2.11.2）与更新记录（列出全部历史批次）；发版时需同步四处：`js/changelog.js` 追加一条、`js/app.js` 的 `APP_VERSION`、`package.json` 的 `version`、`sw.js` 的 `CACHE_VERSION`
+- **版本号与更新日志**：「我的」页显示当前版本（v2.11.3）与更新记录（列出全部历史批次）；发版时需同步四处：`js/changelog.js` 追加一条、`js/app.js` 的 `APP_VERSION`、`package.json` 的 `version`、`sw.js` 的 `CACHE_VERSION`
 
 ### 3.5 PWA 离线能力
 
 - 支持「添加到主屏幕」，全屏竖屏启动
-- Service Worker 预缓存页面与全部脚本样式，断网也能打开已缓存版本（当前缓存版本 `weiqi-first-step-v42`）
+- Service Worker 预缓存页面与全部脚本样式，断网也能打开已缓存版本（当前缓存版本 `weiqi-first-step-v43`）
 
 ### 3.6 教练系统（v2.0 新增）
 
@@ -227,7 +227,7 @@ npm run release # 发布前检查：先跑 npm test，再看工作区状态并�
 
 - 仓库需为 **Public**（GitHub Pages 要求）
 - 每次 `push` 到 `main` 后自动构建发布，约 1–2 分钟生效，无需手动操作
-- 当前版本：**v2.11.2**（Service Worker 缓存 `weiqi-first-step-v42`）
+- 当前版本：**v2.11.3**（Service Worker 缓存 `weiqi-first-step-v43`）
 - 每次改动业务脚本后，记得同步提升 `sw.js` 里的 `CACHE_VERSION` 版本号，保证老用户拿到新版本
 - 线上地址：<https://skea-liao.github.io/WeiQi/>
 
