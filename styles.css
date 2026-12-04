@@ -241,11 +241,11 @@ h1, h2, h3, p { margin: 0; }
 }
 .continue-card::after {
   content: "";
-  position: absolute; right: -34px; top: -46px;
-  width: 148px; height: 148px; border-radius: 50%;
+  position: absolute; right: -18px; top: -26px;
+  width: 92px; height: 92px; border-radius: 50%;
   background: radial-gradient(circle at 32% 30%, #6a6257, #171310);
-  box-shadow: 0 10px 24px rgba(0,0,0,0.35);
-  opacity: 0.9;
+  box-shadow: 0 8px 18px rgba(0,0,0,0.28);
+  opacity: 0.5;
 }
 .continue-card .cc-label { font-size: 12px; letter-spacing: 0.18em; color: rgba(249,242,228,0.55); font-weight: 700; }
 .continue-card h3 { font-size: 21px; margin: 6px 0 4px; font-weight: 800; position: relative; z-index: 1; }
@@ -277,14 +277,12 @@ h1, h2, h3, p { margin: 0; }
   gap: 4px;
   transition: transform 0.12s ease;
   border: 1px solid var(--line);
+  background: linear-gradient(155deg, #fffdf8, #f7efe0);
 }
 .entry-card:active { transform: scale(0.96); }
 .entry-card .ec-ico { display: grid; place-items: center; margin-bottom: 4px; color: var(--accent-2); }
 .entry-card b { font-size: 13px; font-weight: 800; }
 .entry-card small { font-size: 11px; color: var(--ink-3); line-height: 1.35; }
-.entry-card:nth-child(1) { background: linear-gradient(155deg, #fff8ea, #f7e6c9); }
-.entry-card:nth-child(2) { background: linear-gradient(155deg, #eaf6f1, #d7ece3); }
-.entry-card:nth-child(3) { background: linear-gradient(155deg, #eef2ff, #dde6ff); }
 
 /* progress-track/fill 仍被其他页面复用，保留 */
 

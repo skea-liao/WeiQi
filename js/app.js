@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.10.0';
+  var APP_VERSION = '2.10.1';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3448,8 +3448,8 @@
       case 'replay-level': replayLevel(btn.dataset.id); break;
       case 'play-back':
         closeDialog();
-        markLast({ screen: 'path' });
-        go('path');
+        markLast({ screen: 'home' });
+        go('home');
         break;
       case 'play-hint': showHint(); break;
       case 'play-reset':
