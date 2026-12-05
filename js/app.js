@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.12.4';
+  var APP_VERSION = '2.12.5';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -249,8 +249,8 @@
       var moves = [];
       if (Array.isArray(r.moves)) {
         for (var j = 0; j < r.moves.length; j++) {
-          var m = sanitizeMove(r.moves[j]);
-          if (m) moves.push(m);
+          /* 保留 pass 的 null 占位，避免重放时落子颜色与手数错位 */
+          moves.push(sanitizeMove(r.moves[j]));
         }
       }
       var res = r.result && typeof r.result === 'object' ? r.result : null;
@@ -262,7 +262,8 @@
         moves: moves,
         result: {
           outcome: res && (res.outcome === 'win' || res.outcome === 'loss' || res.outcome === 'draw') ? res.outcome : 'draw',
-          reason: res && typeof res.reason === 'string' ? res.reason : 'goal',
+          reason: res && typeof res.reason === 'string' ? res.reason : 'score',
+          endKind: res && typeof res.endKind === 'string' ? res.endKind : 'pass',
           moveCount: typeof res.moveCount === 'number' ? res.moveCount : moves.length
         },
         at: typeof r.at === 'number' ? r.at : 0
@@ -431,6 +432,13 @@
     g.koPoint = ko;
     g.lastMove = last;
     g.turn = g.moves.length % 2 === 0 ? BLACK : WHITE;
+    /* 从末尾连续 pass（null 占位）重建 passStreak，保证刷新后不会重复触发双方停手结算 */
+    var ps = 0;
+    for (var k = g.moves.length - 1; k >= 0; k--) {
+      if (g.moves[k]) break;
+      ps++;
+    }
+    g.passStreak = ps;
   }
 
   /* 取第 viewNo 手对应的回看局面（不改动 game 本体）：
@@ -597,7 +605,7 @@
   var homeAccordion = {};
 
   /* 经典棋局：列表筛选 + 教练形势条模式 + 路线回放返回目标 */
-  var classicFilter = { size: 'all', difficulty: 'all' };
+  var classicFilter = { size: 'all' };
   var classicCoachMode = 'light';
   var reviewReturnScreen = null;
 
@@ -633,6 +641,22 @@
 
   function closeDialog() {
     $('#dialog-root').innerHTML = '';
+    pendingAction = null;
+  }
+
+  /* 需要丢弃当前尝试的二次确认弹窗：confirmAct 为确认后执行的动作 */
+  function showConfirmDiscard(title, text, confirmLabel, confirmAct) {
+    pendingAction = confirmAct;
+    showDialog(
+      '<div class="sheet">' +
+      '<h2>' + esc(title) + '</h2>' +
+      '<p>' + esc(text) + '</p>' +
+      '<div class="sheet-actions">' +
+      '<button class="btn primary block" data-act="classic-confirm-yes">' + esc(confirmLabel) + '</button>' +
+      '<button class="btn ghost block" data-act="close-dialog">取消</button>' +
+      '</div>' +
+      '</div>'
+    );
   }
 
   function esc(s) {
@@ -2977,23 +3001,16 @@
 
   /* ---------------- 经典棋局（批次 2） ---------------- */
 
-  /* 列表筛选维度：棋盘 9/13/19、难度 入门/进阶/死活（首批仅 1 局，筛选条占位） */
+  /* 列表筛选维度：棋盘 9/13/19（难度维度因题库未标注，暂不提供） */
   var CLASSIC_FILTER_SIZES = [
     { id: 'all', name: '全部' },
     { id: '9', name: '9 路' },
     { id: '13', name: '13 路' },
     { id: '19', name: '19 路' }
   ];
-  var CLASSIC_FILTER_DIFFS = [
-    { id: 'all', name: '全部' },
-    { id: 'beginner', name: '入门' },
-    { id: 'advanced', name: '进阶' },
-    { id: 'life-death', name: '死活' }
-  ];
 
   function classicMatchesFilter(g, f) {
     if (f.size !== 'all' && String(g.size) !== f.size) return false;
-    if (f.difficulty !== 'all' && g.difficulty !== f.difficulty) return false;
     return true;
   }
 
@@ -3014,6 +3031,29 @@
       else { white.push([s[1] - 1, s[2] - 1]); }
     }
     return boardHTML({ size: g.size, black: black, white: white, fig: true, mini: true });
+  }
+
+  /* 是否存在该局的进行中尝试（已下过手、未结束）：用于「继续当前 / 重新开始」判断 */
+  function classicInProgress(id) {
+    if (game && game.classic && !game.over && game.classic.id === id && game.moves.length > 0) return true;
+    var cur = gameStore.current;
+    return !!(cur && cur.classic && cur.classic.id === id && Array.isArray(cur.moves) && cur.moves.length > 0);
+  }
+
+  /* 点击局卡进入对弈：若该局已有进行中尝试，询问继续还是重开 */
+  function classicOpenConfirmed(id) {
+    var g = Classic.getById(id);
+    if (!g) { go('classic'); return; }
+    if (classicInProgress(id)) {
+      showConfirmDiscard(
+        '这局还有进行中的尝试',
+        '你可以继续当前这盘，或丢弃当前尝试、重新开始。',
+        '重新开始',
+        function () { startClassic(id); }
+      );
+      return;
+    }
+    startClassic(id);
   }
 
   /* 摆好固定局面开一局：setup 静默写盘（不判提子/自杀），黑先 */
@@ -3062,6 +3102,7 @@
       result: {
         outcome: game.result.outcome,
         reason: game.result.reason,
+        endKind: game.result.endKind || 'pass',
         moveCount: game.moves.length
       },
       at: Date.now()
@@ -3071,8 +3112,10 @@
 
   /* 结束本盘：reason = score（围棋规则结束：认输 / 双方连续 pass）/ manual（手动结束）。
      结算口径统一数子（中国规则：子 + 围空 + 贴目），与普通对局 endGameByScore 同口径，
-     不跑死活判定，Go.analyzeLife 不参与经典局结算。 */
-  function classicSettle(reason) {
+     不跑死活判定，Go.analyzeLife 不参与经典局结算。
+     opts.forceLoss：认输等强制负场景，直接记 loss，不依赖数子结果；opts.endKind 记录结束类型（resign/pass/manual）。 */
+  function classicSettle(reason, opts) {
+    opts = opts || {};
     if (!game || game.over || !game.classicGame) return;
     cancelAI();
     game.over = true;
@@ -3081,10 +3124,12 @@
     var sc = GoAI.estimate(game.board, komi, game.deadSet);
     var black = sc.black;
     var white = sc.white;
-    var outcome = black > white ? 'win' : (white > black ? 'loss' : 'draw');
+    var outcome = opts.forceLoss ? 'loss'
+      : (black > white ? 'win' : (white > black ? 'loss' : 'draw'));
     game.result = {
       outcome: outcome,
       reason: reason,
+      endKind: opts.endKind || (reason === 'manual' ? 'manual' : 'pass'),
       moveCount: game.moves.length,
       black: black,
       white: white,
@@ -3162,7 +3207,7 @@
     var stepping = viewNo > 0 && viewNo < latest;
     var head = '教练 · 形势' + (stepping ? ' · 第 ' + viewNo + ' 手' : '');
     var kpHint = (classicCoachMode === 'answer' && note.keyPoint)
-      ? '<div class="sub-tip">要点在棋盘 ● 处，试试先想再点。</div>' : '';
+      ? '<div class="sub-tip">推荐要点在棋盘 ● 处，试试先想再点。</div>' : '';
     var nav = stepping ? '<div class="coach-row">' +
       '<button class="btn ghost" data-act="classic-coach-prev"' + (viewNo <= 1 ? ' disabled' : '') + '>‹</button>' +
       '<button class="btn ghost coach-key" data-act="classic-coach-latest">回到当前</button>' +
@@ -3179,10 +3224,6 @@
     var sizes = CLASSIC_FILTER_SIZES.map(function (s) {
       return '<button class="chip' + (classicFilter.size === s.id ? ' on' : '') +
         '" data-act="classic-filter-size" data-size="' + s.id + '">' + s.name + '</button>';
-    }).join('');
-    var diffs = CLASSIC_FILTER_DIFFS.map(function (d) {
-      return '<button class="chip' + (classicFilter.difficulty === d.id ? ' on' : '') +
-        '" data-act="classic-filter-diff" data-diff="' + d.id + '">' + d.name + '</button>';
     }).join('');
 
     var games = CLASSIC_GAMES.filter(function (g) {
@@ -3205,7 +3246,7 @@
 
     if (!cards) {
       cards = '<div class="note-card" style="margin-top:16px"><h3>这个筛选下还没有棋局</h3>' +
-        '<p>换个棋盘或难度看看。</p></div>';
+        '<p>换个棋盘看看。</p></div>';
     }
 
     /* 我的尝试：路线记录列表，点任意一条回放 */
@@ -3235,7 +3276,6 @@
       '<div class="topbar"><div class="topbar-title">经典棋局</div>' +
       '<div class="topbar-sub">固定局面反复试走 · 同一盘棋，无数种下法</div></div>' +
       '<div class="chip-row classic-filter-row">' + sizes + '</div>' +
-      '<div class="chip-row classic-filter-row">' + diffs + '</div>' +
       '<div class="classic-list">' + cards + '</div>' +
       routeBlock +
       '</div>';
@@ -3255,7 +3295,7 @@
       '<button class="chip' + (classicCoachMode === 'light' ? ' on' : '') +
         '" data-act="classic-coach-mode" data-mode="light">轻提示</button>' +
       '<button class="chip' + (classicCoachMode === 'answer' ? ' on' : '') +
-        '" data-act="classic-coach-mode" data-mode="answer">求正解</button>' +
+        '" data-act="classic-coach-mode" data-mode="answer">推荐要点</button>' +
       '<button class="chip' + (classicCoachMode === 'off' ? ' on' : '') +
         '" data-act="classic-coach-mode" data-mode="off">关闭</button>';
 
@@ -3275,7 +3315,7 @@
       '<span id="classic-status-text">' + gameStatusText(v) + '</span></div>' +
       '<div class="chip-row classic-coach-row">' + coachChips + '</div>' +
       '<div class="game-tools classic-tools">' +
-      '<button class="btn ghost" data-act="classic-undo">悔一手</button>' +
+      '<button class="btn ghost" data-act="classic-undo">悔棋</button>' +
       '<button class="btn ghost" data-act="classic-pass">停一手</button>' +
       '<button class="btn ghost" data-act="classic-resign">认输</button>' +
       '<button class="btn ghost" data-act="classic-end">结束本盘</button>' +
@@ -3283,7 +3323,7 @@
       '<button class="btn ghost" data-act="classic-switch">换局</button>' +
       '<button class="btn ghost" data-act="classic-coach-log">提示</button>' +
       '</div>' +
-      '<p class="fade-note">你执黑先行，电脑执白。' +
+      '<p class="fade-note">你执黑先行，电脑执白。悔棋会撤回到你上一次落子之前。' +
       (game.size >= 13 ? '棋盘较大，可以上下左右滑动。' : '') + '</p>' +
       '</div>';
   }
@@ -3292,7 +3332,12 @@
     if (!game || !game.result) return;
     var r = game.result;
     var title, detail, medalCls = 'win-medal', medalTxt = ICONS.check;
-    if (r.outcome === 'win') {
+    if (r.endKind === 'resign') {
+      title = '认输';
+      medalCls += ' fail';
+      medalTxt = '认';
+      detail = '你选择认输，本盘记负。黑 ' + r.black + ' 子，白 ' + r.white + ' 子（贴目 ' + r.komi + '），共 ' + r.moveCount + ' 手。';
+    } else if (r.outcome === 'win') {
       title = '黑胜';
       medalTxt = '胜';
       detail = '黑 ' + r.black + ' 子，白 ' + r.white + ' 子（贴目 ' + r.komi + '）。共 ' + r.moveCount + ' 手。';
@@ -3514,6 +3559,8 @@
   /* ---------------- 数据：导出 / 导入 / 清除 / 分享 ---------------- */
 
   var pendingImport = null;
+  /* 待确认对话框确认后要执行的动作（重开 / 换局等会丢弃当前尝试的操作） */
+  var pendingAction = null;
 
   function exportSave() {
     var text = JSON.stringify(Store.buildExport(state, gameStore));
@@ -3935,12 +3982,8 @@
         classicFilter.size = btn.dataset.size || 'all';
         render();
         break;
-      case 'classic-filter-diff':
-        classicFilter.difficulty = btn.dataset.diff || 'all';
-        render();
-        break;
       case 'classic-open':
-        startClassic(btn.dataset.id);
+        classicOpenConfirmed(btn.dataset.id);
         break;
       case 'classic-back':
         closeDialog();
@@ -3964,7 +4007,11 @@
         if (game && !game.over && game.classicGame) undoGame();
         break;
       case 'classic-pass':
-        if (game && !game.over && game.classicGame) gameApplyPass(false);
+        /* 玩家停手：必须是玩家回合、非 AI 思考中、非历史回看，否则忽略 */
+        if (game && !game.over && game.classicGame && !game.thinking && !coachState.stuck
+          && game.turn === (game.classicGame.playerColor || BLACK)) {
+          gameApplyPass(false);
+        }
         break;
       case 'classic-resign':
         if (game && !game.over && game.classicGame) {
@@ -3982,7 +4029,7 @@
         break;
       case 'classic-resign-yes':
         closeDialog();
-        classicSettle('score');
+        classicSettle('score', { forceLoss: true, endKind: 'resign' });
         break;
       case 'classic-end':
         if (game && !game.over && game.classicGame) {
@@ -4002,21 +4049,54 @@
         closeDialog();
         classicSettle('manual');
         break;
+      case 'classic-confirm-yes': {
+        var act = pendingAction;
+        closeDialog();
+        if (act) act();
+        break;
+      }
       case 'classic-again':
         closeDialog();
-        if (game && game.classic) startClassic(game.classic.id);
-        else if (gameStore.current && gameStore.current.classic) startClassic(gameStore.current.classic.id);
-        else go('classic');
+        if (game && !game.over && game.moves && game.moves.length > 0) {
+          showConfirmDiscard('重开这盘？', '当前这盘尝试会被丢弃，确定重开吗？', '重开', function () {
+            var id = game && game.classic ? game.classic.id
+              : (gameStore.current && gameStore.current.classic ? gameStore.current.classic.id : null);
+            if (id) startClassic(id); else go('classic');
+          });
+        } else if (game && game.classic) {
+          startClassic(game.classic.id);
+        } else if (gameStore.current && gameStore.current.classic) {
+          startClassic(gameStore.current.classic.id);
+        } else {
+          go('classic');
+        }
         break;
       case 'classic-switch':
         closeDialog();
-        game = null;
-        gameStore.current = null;
-        saveGameStore();
-        go('classic');
+        if (game && !game.over && game.moves && game.moves.length > 0) {
+          showConfirmDiscard('换局？', '当前这盘尝试会被丢弃，确定换局吗？', '换局', function () {
+            game = null;
+            gameStore.current = null;
+            saveGameStore();
+            go('classic');
+          });
+        } else {
+          cancelAI();
+          game = null;
+          gameStore.current = null;
+          saveGameStore();
+          go('classic');
+        }
         break;
       case 'classic-routes':
         closeDialog();
+        if (game && game.gid) {
+          var gidx = -1;
+          for (var gi = 0; gi < gameStore.routes.length; gi++) {
+            if (gameStore.routes[gi].gid === game.gid) { gidx = gi; break; }
+          }
+          if (gidx >= 0) { openClassicRoute(gidx); break; }
+        }
         go('classic');
         break;
       case 'classic-route': {

@@ -1,7 +1,8 @@
 /* 经典棋局流程回归：node tests/classic-flow.js
  * 覆盖：列表渲染、点卡进对弈、摆子静默写盘、黑先、落子不自动结算、
- * 两种结束（手动 / 认输 / 连续 pass 均数子结算）、再来一盘回原局、换局回列表、
- * 路线记录与回放、刷新后局面与路线不丢、旧档归一化。 */
+ * 两种结束（手动 / 认输 / 连续 pass 均数子结算）、认输强制负 + endKind、
+ * 停手回合校验、真实双方 pass、继续当前 / 重新开始、再来一盘、换局、
+ * 路线记录与回放、看路线按 gid 直达、刷新后局面与路线不丢、旧档归一化。 */
 'use strict';
 
 global.window = global; // lessons.js / classics.js 直接引用 window
@@ -91,16 +92,21 @@ function baseSeed() {
   };
 }
 
+/* 让电脑在轮到它时停手（返回 null），用于稳定构造双方连续 pass */
+var _origChoose = global.GoAI.chooseMove;
+function forceAIPass() { global.GoAI.chooseMove = function () { return null; }; }
+function restoreAI() { global.GoAI.chooseMove = _origChoose; }
+
 async function main() {
   /* ---------- 场景一：列表 → 点卡进对弈 ---------- */
   boot(baseSeed());
 
-  await t('Tabbar「经典」落地：列表标题、筛选条与卡片', function () {
+  await t('Tabbar「经典」落地：列表标题、棋盘筛选条与卡片', function () {
     clickAct('tab-classic');
     assert.ok($('.topbar-title') && $('.topbar-title').textContent.indexOf('经典棋局') >= 0,
       '应有「经典棋局」标题');
     assert.ok($('[data-act="classic-filter-size"]'), '应有棋盘筛选条');
-    assert.ok($('[data-act="classic-filter-diff"]'), '应有难度筛选条');
+    assert.ok(!$('[data-act="classic-filter-diff"]'), '难度筛选已移除（题库未标注难度）');
     var card = doc.querySelector('[data-act="classic-open"]');
     assert.ok(card, '应有经典卡片');
     assert.ok(card.textContent.indexOf('边上长龙求活') >= 0, '卡片应含局名');
@@ -110,7 +116,7 @@ async function main() {
     assert.ok(card.querySelector('.classic-thumb .board'), '卡片应有小棋盘缩略');
   });
 
-  await t('筛选条占位：切到 19 路时首批 1 局被过滤并给出空态', function () {
+  await t('筛选条：切到 19 路时首批 1 局被过滤并给出空态', function () {
     clickAct('classic-filter-size');
     var sizeBtn = doc.querySelector('[data-act="classic-filter-size"][data-size="19"]');
     sizeBtn.click();
@@ -159,6 +165,7 @@ async function main() {
     assert.strictEqual(r.classicId, CLASSIC_ID);
     assert.ok(['win', 'loss', 'draw'].indexOf(r.result.outcome) >= 0, '应有数子结果');
     assert.strictEqual(r.result.reason, 'manual', '手动结束记 manual');
+    assert.strictEqual(r.result.endKind, 'manual', '手动结束 endKind=manual');
     assert.strictEqual(r.result.moveCount, 1, '应记 1 手');
     assert.ok($('[data-act="classic-again"]'), '结果页应提供再来一盘');
     assert.ok($('.sheet h2').textContent.indexOf('胜') >= 0 ||
@@ -175,36 +182,75 @@ async function main() {
     assert.strictEqual(readGameStore().current.classic.id, CLASSIC_ID);
   });
 
-  /* ---------- 场景四：认输（数子结算，reason=score） ---------- */
+  /* ---------- 场景四：认输（强制负 + endKind=resign） ---------- */
   clickAct('classic-resign');
-  await t('认输：按数子结算，outcome 记失败、reason 记 score', function () {
+  await t('认输：强制记负，outcome=loss、reason=score、endKind=resign', function () {
     assert.ok($('[data-act="classic-resign-yes"]'), '应有认输确认按钮');
     clickAct('classic-resign-yes');
     var gs = readGameStore();
     assert.strictEqual(gs.routes.length, 2, '应记第二条路线');
     assert.strictEqual(gs.routes[1].result.outcome, 'loss', '认输记失败');
     assert.strictEqual(gs.routes[1].result.reason, 'score', '认输并入 score');
+    assert.strictEqual(gs.routes[1].result.endKind, 'resign', '认输 endKind=resign');
+    assert.ok($('.sheet h2').textContent.indexOf('认输') >= 0, '结果页标题应为认输');
   });
 
   clickAct('classic-again');
 
-  /* ---------- 场景五：连续 pass（自然终局，数子结算） ---------- */
-  await t('连续停手：两次 pass 触发自然终局，数子结算 reason=score', function () {
+  /* ---------- 场景五：连续 pass（真实双方停手，数子结算） ---------- */
+  forceAIPass();
+  await t('连续停手：玩家停手后电脑也停手，真触发双方停手结算', async function () {
     clickAct('classic-pass');
-    clickAct('classic-pass');
+    await sleep(950);
     var gs = readGameStore();
     assert.strictEqual(gs.current, null, '连续 pass 后应结算');
     assert.strictEqual(gs.routes.length, 3, '应记第三条路线');
     assert.strictEqual(gs.routes[2].result.reason, 'score', '自然终局记 score');
+    assert.strictEqual(gs.routes[2].result.endKind, 'pass', '双方停手 endKind=pass');
+    assert.strictEqual(gs.routes[2].moves.length, 2, '应记录两手停手（null 占位）');
+    assert.deepStrictEqual(gs.routes[2].moves, [null, null], '停手应保留 null 占位');
     assert.ok(['win', 'loss', 'draw'].indexOf(gs.routes[2].result.outcome) >= 0, '应有数子结果');
   });
+  restoreAI();
 
-  /* ---------- 场景六：换局回列表 + 路线列表与回放 ---------- */
+  /* ---------- 场景五（续）：停手回合校验 ---------- */
+  clickAct('classic-again');
+  await t('停手校验：单次停手不结算，非玩家回合（思考中）点停手被忽略', function () {
+    clickAct('classic-pass');
+    var gs = readGameStore();
+    assert.ok(gs.current, '单次停手不应结算');
+    assert.strictEqual(gs.current.moves.length, 1, '应记 1 手停手');
+    assert.strictEqual(gs.routes.length, 3, '不应产生路线');
+    /* 此时轮到电脑、且 thinking=true，再点停手应被忽略 */
+    clickAct('classic-pass');
+    var gs2 = readGameStore();
+    assert.strictEqual(gs2.current.moves.length, 1, '非玩家回合停手被忽略，手数不变');
+    assert.strictEqual(gs2.routes.length, 3, '仍未结算');
+  });
+  /* 让电脑补一手停手，干净收尾（结算出第四条路线，结果弹窗留待看路线测试） */
+  forceAIPass();
+  await sleep(950);
+  restoreAI();
+
+  /* ---------- 场景六：看路线按 gid 直达 ---------- */
+  await t('看路线：结果页直达本盘回放（按 gid 匹配）', async function () {
+    clickAct('classic-routes');
+    await sleep(60);
+    assert.ok($('.review-screen'), '应进入该盘回放页');
+    clickAct('review-close');
+    assert.ok(!$('.review-screen'), '回放应可关闭');
+  });
+
+  /* ---------- 场景七：换局回列表 + 路线列表与回放 ---------- */
+  clickAct('classic-open');            /* 从列表再进一局（无进行中尝试，直接进入） */
+  tap(classicBoardEl(), 1, 3, 13);     /* 留一手进行中尝试 */
   clickAct('classic-switch');
-  await t('换局：回到列表，我的尝试列出路线', function () {
+  await t('换局：有进行中尝试时二次确认，回到列表列出 4 条路线', function () {
+    assert.ok($('[data-act="classic-confirm-yes"]'), '有进行中尝试应二次确认');
+    clickAct('classic-confirm-yes');
     assert.ok($('.topbar-title').textContent.indexOf('经典棋局') >= 0, '回到列表');
     assert.ok($('.section-title').textContent.indexOf('我的尝试') >= 0, '应有路线区');
-    assert.strictEqual(doc.querySelectorAll('[data-act="classic-route"]').length, 3, '应列 3 条尝试');
+    assert.strictEqual(doc.querySelectorAll('[data-act="classic-route"]').length, 4, '应列 4 条尝试');
   });
 
   await t('点路线进入回放：复盘时间轴与手数一致', async function () {
@@ -236,7 +282,21 @@ async function main() {
     assert.strictEqual($('.review-screen'), null, '不应停在复盘页');
   });
 
-  /* ---------- 场景七：刷新后局面与路线不丢 ---------- */
+  /* ---------- 场景八：继续当前 / 重新开始 ---------- */
+  boot(baseSeed());
+  await t('继续当前：该局有进行中尝试时，点卡询问继续或重开', function () {
+    clickAct('tab-classic');
+    clickAct('classic-open');           /* 开局（无着手，直接进入） */
+    tap(classicBoardEl(), 1, 3, 13);   /* 黑走一手，留下进行中尝试 */
+    clickAct('classic-back');          /* 返回列表，对局已静默存盘 */
+    clickAct('classic-open');          /* 再次点卡：应弹确认 */
+    assert.ok($('[data-act="classic-confirm-yes"]'), '应有「重新开始」确认');
+    clickAct('classic-confirm-yes');   /* 确认重开 */
+    assert.ok(readGameStore().current.moves.length === 0, '重开后着手清零');
+    assert.strictEqual(readGameStore().current.classic.id, CLASSIC_ID, '重开仍为本局');
+  });
+
+  /* ---------- 场景九：刷新后局面与路线不丢 ---------- */
   var saved = readGameStore();
   boot(baseSeed());
   ls.setItem(GAME_KEY, JSON.stringify(saved));
@@ -249,10 +309,10 @@ async function main() {
     var st = countStones();
     assert.strictEqual(st.black, 6, '恢复后黑子仍在');
     assert.strictEqual(st.white, 10, '恢复后白子仍在');
-    assert.ok(readGameStore().routes.length === 3, '路线记录应保留');
+    assert.ok(readGameStore().routes.length === 0, '该局无路线（未结算）');
   });
 
-  /* ---------- 场景八：旧档归一化 ---------- */
+  /* ---------- 场景十：旧档归一化 ---------- */
   boot({
     [STATE_KEY]: {
       v: 2, name: '旧档', createdAt: Date.now(),
