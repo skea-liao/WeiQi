@@ -1,6 +1,6 @@
 /* 发版约定：每次发布需同步递增 CACHE_VERSION（与 js/app.js 的 APP_VERSION、
  * js/changelog.js 最新条目保持一致），旧缓存会在 activate 时清理。 */
-const CACHE_VERSION = 'v60';
+const CACHE_VERSION = 'v61';
 const CACHE_NAME = 'weiqi-first-step-' + CACHE_VERSION;
 const ASSETS = [
   './',
@@ -8,6 +8,7 @@ const ASSETS = [
   'styles.css',
   'manifest.webmanifest',
   'js/store.js',
+  'js/cloudsync.js',
   'js/engine.js',
   'js/ai.js',
   'js/board.js',
@@ -46,6 +47,8 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  /* 云同步：GitHub OAuth / API 请求直连放行，绝不缓存（避免 SW 缓存住旧 token 响应或旧存档） */
+  if (url.hostname === 'github.com' || url.hostname === 'api.github.com') return;
   if (url.origin !== self.location.origin) return;
 
   /* 导航请求（打开 / 刷新页面）：优先网络，保证拿到最新 HTML；失败回退缓存 */

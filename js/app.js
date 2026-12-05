@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.19.0';
+  var APP_VERSION = '2.20.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -148,6 +148,8 @@
 
   function saveState() {
     Store.write(STORAGE_KEY, state);
+    /* 云同步：本地每次保存后防抖静默推送（未登录或模块缺失时静默跳过） */
+    if (typeof CloudSync !== 'undefined') CloudSync.schedulePush();
   }
 
   /* ---------------- 对局模式（独立存储，不改动学习进度） ---------------- */
@@ -405,6 +407,21 @@
   var game = restoreGame(gameStore.current);
   var aiTimer = null;
   var aiToken = 0;
+
+  /* 云同步接线：数据访问与提示回调注入 CloudSync（模块缺失时不接入） */
+  if (typeof CloudSync !== 'undefined') {
+    CloudSync.init({
+      getSave: function () { return Store.buildExport(state, gameStore); },
+      isEmptyLocal: function () {
+        return !Object.keys(state.lessons).length && !Object.keys(state.levels).length &&
+          !(state.stats && state.stats.moves) && !state.mistakes.length &&
+          !gameStore.records.length && !gameStore.routes.length && !gameStore.notes.length &&
+          !gameStore.current;
+      },
+      applyCloud: applyCloudSave,
+      toast: function (msg) { toast(msg); }
+    });
+  }
 
   /* 起始盘公共入口：无 setup 时等价 Go.createBoard(size)；
      有 setup（经典棋局固定初始局面）时先静默写棋盘数组（直接写 board[y][x]，
@@ -3777,6 +3794,18 @@
     toast('导入成功，已恢复进度');
   }
 
+  /* 云端恢复：与导入同口径——用云端载荷重归一化 state / gameStore 并回写本地 */
+  function applyCloudSave(payload) {
+    state = loadState(payload.study);
+    gameStore = loadGameStore(payload.game);
+    saveState();
+    saveGameStore();
+    cancelAI();
+    game = restoreGame(gameStore.current);
+    if (route.screen === 'welcome' && state.name) go('home');
+    else render();
+  }
+
   function clearAll() {
     Store.remove(STORAGE_KEY);
     Store.remove(GAME_KEY);
@@ -3839,18 +3868,33 @@
     toast(copied || legacyCopyText(text) ? '已复制，去粘贴分享吧' : '复制失败，请长按选择文本');
   }
 
+  function row(act, label, value, danger) {
+    return '<button class="me-row' + (danger ? ' danger' : '') + '" data-act="' + act + '">' +
+      '<span class="me-label">' + label + '</span>' +
+      '<span class="me-value">' + (value || '') + '</span>' +
+      '</button>';
+  }
+
+  /* 「我的」页云同步区：未登录显示登录入口；已登录显示登录名、上次同步时间与同步/退出操作 */
+  function cloudRows() {
+    if (typeof CloudSync === 'undefined') return '';
+    var st = CloudSync.status();
+    if (!st.loggedIn) {
+      return row('cloud-login', '云端备份', '登录 GitHub 后自动云同步');
+    }
+    var last = st.lastSyncAt
+      ? ' · 上次同步 ' + fmtDateTime(st.lastSyncAt)
+      : ' · 尚未同步';
+    return row('cloud-sync', '云端备份', '已登录 ' + esc(st.login) + last) +
+      row('cloud-logout', '退出 GitHub 登录', st.gistId ? '云端存档 ID ' + esc(st.gistId) : '');
+  }
+
   function viewMe() {
     var ld = lessonsDoneCount(), lvd = levelsDoneCount();
     var firstBadge = lvd > 0;
     var captureBadge = (state.stats.captures || 0) >= 10;
     var bookBadge = ld === LESSONS.length;
     var allBadge = lvd === LEVELS.length;
-    function row(act, label, value, danger) {
-      return '<button class="me-row' + (danger ? ' danger' : '') + '" data-act="' + act + '">' +
-        '<span class="me-label">' + label + '</span>' +
-        '<span class="me-value">' + (value || '') + '</span>' +
-        '</button>';
-    }
     return '' +
       '<div class="screen has-tabbar">' +
       '<div class="topbar"><div class="topbar-title">我的</div></div>' +
@@ -3871,6 +3915,9 @@
       row('tab-path', '学习进度', lvd + ' / ' + LEVELS.length + ' 关 · ' + ld + ' / ' + LESSONS.length + ' 知识点') +
       row('tab-path', '练习星星', totalStars() + ' / ' + (LEVELS.length * 3)) +
       row('tab-game', '对局战绩', gameWins() + ' 胜 ' + gameLosses() + ' 负 · ' + (state.stats.moves || 0) + ' 手') +
+      '</div>' +
+      '<div class="me-group">' +
+      cloudRows() +
       '</div>' +
       '<div class="me-group">' +
       row('me-export', '导出存档') +
@@ -4639,6 +4686,45 @@
         break;
       }
       case 'me-export': exportSave(); break;
+      case 'cloud-login': {
+        if (typeof CloudSync === 'undefined') break;
+        CloudSync.login(function (dc) {
+          showDialog(
+            '<div class="sheet">' +
+            '<h2>GitHub 登录</h2>' +
+            '<p>打开 <a href="' + esc(dc.verifyUrl) + '">' + esc(dc.verifyUrl) + '</a>，输入用户码 <b>' + esc(dc.userCode) + '</b> 并授权「gist」权限。</p>' +
+            '<p class="cloud-poll">正在等待授权…（可关闭本窗口，登录在后台继续）</p>' +
+            '<div class="sheet-actions"><button class="btn ghost block" data-act="close-dialog">关闭</button></div>' +
+            '</div>'
+          );
+        }).then(function (res) {
+          closeDialog();
+          toast('已登录 GitHub（' + res.login + '）');
+          go('me');
+          CloudSync.syncNow().then(function () { go('me'); }, function () {});
+        }, function (err) {
+          closeDialog();
+          toast(err && err.message ? err.message : 'GitHub 登录失败，可稍后再试');
+          go('me');
+        });
+        break;
+      }
+      case 'cloud-sync': {
+        if (typeof CloudSync === 'undefined') break;
+        CloudSync.syncNow().then(function () {
+          toast('已与云端同步');
+          go('me');
+        }, function () {
+          toast('同步失败，稍后自动重试');
+          go('me');
+        });
+        break;
+      }
+      case 'cloud-logout':
+        if (typeof CloudSync !== 'undefined') CloudSync.logout();
+        toast('已退出 GitHub 登录');
+        go('me');
+        break;
       case 'me-import-yes': applyImport(); break;
       case 'me-clear':
         showDialog(
@@ -4693,6 +4779,10 @@
     renderTabbar();
     announceNewVersion();
     setupSWUpdate();
+    /* 云同步：启动时若已登录，静默拉取云端（本地为空则采用云端，云端更新则覆盖并提示） */
+    if (typeof CloudSync !== 'undefined' && CloudSync.status().loggedIn) {
+      CloudSync.pull();
+    }
     if (!state.name) {
       go('welcome');
       return;
