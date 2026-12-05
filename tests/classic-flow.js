@@ -171,9 +171,10 @@ async function main() {
     var makeEyes = doc.querySelector('[data-act="classic-filter-category"][data-category="做活"]');
     makeEyes.click();
     var ne = names().join('|');
-    assert.strictEqual(doc.querySelectorAll('[data-act="classic-open"]').length, 2, '做活类应 2 局（边部+角部变式）');
+    assert.strictEqual(doc.querySelectorAll('[data-act="classic-open"]').length, 3, '做活类应 3 局（边部+角部变式+长龙）');
     assert.ok(ne.indexOf('边部提子做眼') >= 0, '做活类含边部提子做眼');
     assert.ok(ne.indexOf('角部两眼做活') >= 0, '做活类含角部两眼做活');
+    assert.ok(ne.indexOf('边上长龙求活') >= 0, '做活类含边上长龙求活');
     var connect = doc.querySelector('[data-act="classic-filter-category"][data-category="连接"]');
     connect.click();
     var nc = names().join('|');
@@ -185,7 +186,7 @@ async function main() {
     assert.strictEqual(doc.querySelectorAll('[data-act="classic-open"]').length, 3, '提子类应 3 局（角部+中腹+边部变式）');
     var allCat = doc.querySelector('[data-act="classic-filter-category"][data-category="all"]');
     allCat.click();
-    assert.strictEqual(doc.querySelectorAll('[data-act="classic-open"]').length, 7, '全部分类应 7 局');
+    assert.strictEqual(doc.querySelectorAll('[data-act="classic-open"]').length, 8, '全部分类应 8 局');
   });
 
   await t('卡片文案：含分类标签，来源与目标不变', function () {
@@ -456,12 +457,14 @@ async function main() {
     assert.strictEqual(ev.state, 'achieved', '目标棋子被提应为 achieved');
   });
 
-  await t('题库全量：7 局覆盖三语义，每局开局非平凡且存在达成路径', function () {
+  await t('题库全量：8 局（7 局目标题 + 1 局自由对局）', function () {
     var games = Classic.list();
-    assert.strictEqual(games.length, 7, '题库应为 7 局（4 局母题 + 3 局变式）');
+    assert.strictEqual(games.length, 8, '题库应为 8 局（7 局目标题 + 1 局自由对局）');
+    var goals = games.filter(function (g) { return g.objective; });
+    assert.strictEqual(goals.length, 7, '目标题应为 7 局（4 局母题 + 3 局变式）');
     var types = {};
     var ids = {};
-    games.forEach(function (g) {
+    goals.forEach(function (g) {
       ids[g.id] = true;
       types[g.objective.type] = true;
       /* 每局字段完整 + category 取值合法 */
@@ -475,7 +478,7 @@ async function main() {
       '三语义 make-eyes/connect/capture 各至少 1 局');
     /* 逐局用引擎验算：开局非平凡（非 achieved）+ 存在达成路径 */
     var achievedMap = { 'make-eyes': false, 'connect': false, 'capture': false };
-    games.forEach(function (g) {
+    goals.forEach(function (g) {
       var board = Go.createBoard(g.size);
       for (var i = 0; i < g.setup.length; i++) {
         var s = g.setup[i];
@@ -492,6 +495,19 @@ async function main() {
     });
     assert.ok(achievedMap['make-eyes'] && achievedMap['connect'] && achievedMap['capture'],
       '三语义各至少 1 局可达成');
+  });
+
+  await t('自由对局 classic-dragon-01：无目标、黑先、可构建棋盘', function () {
+    var g = Classic.getById('classic-dragon-01');
+    assert.ok(g, 'classic-dragon-01 应存在');
+    assert.ok(!g.objective, '自由对局不应配 objective');
+    assert.strictEqual(g.toMove, 1, '黑先');
+    var board = Go.createBoard(g.size);
+    for (var i = 0; i < g.setup.length; i++) {
+      var s = g.setup[i];
+      board[s[2] - 1][s[1] - 1] = s[0];
+    }
+    assert.strictEqual(Classic.initGoal(g.objective, board).state, 'unknown', '无目标应为 unknown 态');
   });
 
   await t('批次3 变式题库：3 道变式与母题同语义、不同形状/位置、可达成', function () {
