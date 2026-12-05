@@ -66,12 +66,13 @@ function readGame() { return JSON.parse(ls.getItem(GAME_KEY)); }
 
 function goMe() { clickAct('tab-me'); }
 
-function pickFile(text) {
-  var input = $('#import-file');
-  if (!input) throw new Error('找不到导入文件控件');
-  input.files = [{ name: 'save.json', text: text }];
-  doc.__emit('change', { target: input });
-  return input;
+function pasteImport(text) {
+  clickAct('me-import');
+  var ta = $('#import-paste-text');
+  if (!ta) throw new Error('找不到导入粘贴框');
+  ta.value = text;
+  clickAct('me-import-paste');
+  return ta;
 }
 
 function baseSeed() {
@@ -106,11 +107,10 @@ var SUITE = [
     boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [], settings: {}, current: null } });
     goMe();
     assert.ok($('[data-act="me-export"]'), '缺少导出按钮');
-    assert.ok($('label[for="import-file"]'), '缺少导入入口（应为关联文件控件的 label）');
-    assert.ok($('label[for="import-file"]') && $('label[for="import-file"]').textContent.indexOf('导入存档') >= 0, '导入入口文案缺失');
+    assert.ok($('[data-act="me-import"]'), '缺少导入按钮');
+    assert.ok($('[data-act="me-import"]') && $('[data-act="me-import"]').textContent.indexOf('导入存档') >= 0, '导入入口文案缺失');
     assert.ok($('[data-act="me-clear"]'), '缺少清除按钮');
     assert.ok($('[data-act="me-share"]'), '缺少分享按钮');
-    assert.ok($('#import-file'), '缺少隐藏文件控件');
   }],
 
   ['导出：生成 JSON 并包含学习进度与对局数据', function () {
@@ -139,7 +139,7 @@ var SUITE = [
       study: { v: 2, name: '导入棋', lessons: {}, levels: { 'p-capture-two': { passed: true, stars: 2 } }, stats: { moves: 11, captures: 3 }, last: { screen: 'path' } },
       game: { records: [{ id: 'g9', result: 'win', size: 9, difficulty: 'hard', moves: 24 }], settings: { size: 9, difficulty: 'hard' }, current: null }
     };
-    pickFile(JSON.stringify(payload));
+    pasteImport(JSON.stringify(payload));
     assert.ok($('.overlay'), '未弹出导入确认');
     assert.strictEqual(readState().name, '测试棋', '确认前不应覆盖');
     clickAct('me-import-yes');
@@ -159,7 +159,7 @@ var SUITE = [
       study: { v: 2, name: '旧档棋', lessons: {}, levels: {}, stats: { moves: 4, captures: 1 }, last: { screen: 'home' } },
       game: { records: [], settings: {}, current: { size: 99, moves: [] } }
     };
-    pickFile(JSON.stringify(payload));
+    pasteImport(JSON.stringify(payload));
     clickAct('me-import-yes');
     var st = readState();
     assert.deepStrictEqual(st.weakness, {});
@@ -173,15 +173,15 @@ var SUITE = [
     goMe();
     var before = ls.getItem(STATE_KEY);
 
-    pickFile('{oops not json');
+    pasteImport('{oops not json');
     assert.strictEqual(readState().name, '测试棋', '坏 JSON 不应覆盖');
     assert.ok($('#toast').textContent.indexOf('不是有效') >= 0, '坏 JSON 未提示');
 
-    pickFile(JSON.stringify({ app: 'some-other-app', pkgVersion: 1, study: {}, game: {} }));
+    pasteImport(JSON.stringify({ app: 'some-other-app', pkgVersion: 1, study: {}, game: {} }));
     assert.strictEqual(readState().name, '测试棋', '非本应用存档不应覆盖');
     assert.ok($('#toast').textContent.indexOf('不是本应用') >= 0, '非本应用未提示');
 
-    pickFile(JSON.stringify({ app: 'weiqi-first-step', pkgVersion: 1, study: 'x', game: {} }));
+    pasteImport(JSON.stringify({ app: 'weiqi-first-step', pkgVersion: 1, study: 'x', game: {} }));
     assert.strictEqual(readState().name, '测试棋', '损坏存档不应覆盖');
 
     assert.strictEqual(ls.getItem(STATE_KEY), before, 'localStorage 不应被非法导入改动');

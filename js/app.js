@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.17.1';
+  var APP_VERSION = '2.18.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3874,7 +3874,7 @@
       '</div>' +
       '<div class="me-group">' +
       row('me-export', '导出存档') +
-      '<label class="me-row" for="import-file"><span class="me-label">导入存档</span><span class="me-value"></span></label>' +
+      row('me-import', '导入存档') +
       row('me-share', '分享成绩') +
       row('me-clear', '清除数据', '', true) +
       '</div>' +
@@ -3883,7 +3883,6 @@
       row('me-changelog', '版本与更新', 'v' + esc(APP_VERSION)) +
       row('me-desktop', '放到桌面') +
       '</div>' +
-      '<input type="file" id="import-file" accept="application/json">' +
       '<p class="fade-note">围棋第一步 · 为初学者做的小应用</p>' +
       '</div>';
   }
@@ -4616,6 +4615,29 @@
       case 'close-dialog': closeDialog(); break;
       case 'sw-update-now': applyUpdate(); break;
       case 'sw-update-log': showWhatsNew(); break;
+      case 'me-import':
+        /* 移动端（安装型 PWA）下文件选择器会被系统拦截（连直接点击文件输入框都不弹框），
+         * 改用粘贴导入：把导出的存档 JSON 内容粘贴进来，不依赖任何文件选择器，全端可用 */
+        showDialog(
+          '<div class="sheet">' +
+          '<h2>导入存档</h2>' +
+          '<p>把导出的存档 JSON 内容完整粘贴到下面。导入会覆盖当前的学习进度与对局记录。</p>' +
+          '<textarea id="import-paste-text" class="note-textarea import-text" rows="8" placeholder="在此粘贴存档 JSON 内容…"></textarea>' +
+          '<div class="sheet-actions">' +
+          '<button class="btn primary block" data-act="me-import-paste">覆盖并导入</button>' +
+          '<button class="btn ghost block" data-act="close-dialog">取消</button>' +
+          '</div>' +
+          '</div>'
+        );
+        var ta = $('#import-paste-text');
+        if (ta) ta.focus();
+        break;
+      case 'me-import-paste': {
+        var ta2 = $('#import-paste-text');
+        closeDialog();
+        importText(ta2 ? ta2.value : '');
+        break;
+      }
       case 'me-export': exportSave(); break;
       case 'me-import-yes': applyImport(); break;
       case 'me-clear':
@@ -4663,19 +4685,6 @@
       var btn2 = $('[data-act="save-name"]');
       if (btn2) btn2.click();
     }
-  });
-
-  /* ---------- 导入存档文件 ---------- */
-  document.addEventListener('change', function (e) {
-    var t = e.target;
-    if (!t || t.id !== 'import-file') return;
-    var f = t.files && t.files[0];
-    if (f) {
-      var reader = new FileReader();
-      reader.onload = function () { importText(reader.result == null ? '' : String(reader.result)); };
-      try { reader.readAsText(f); } catch (err) { toast('读取文件失败'); }
-    }
-    try { t.value = ''; } catch (err) {}
   });
 
   /* ---------------- 启动 ---------------- */

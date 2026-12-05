@@ -842,6 +842,9 @@ h1, h2, h3, p { margin: 0; }
 .sheet-actions .row .btn { flex: 1; }
 .sheet .small-link { font-size: 13px; color: var(--ink-3); padding: 8px; }
 
+/* ---------- 导入存档：粘贴文本域 ---------- */
+.sheet .import-text { margin-top: 14px; text-align: left; font-size: 14px; }
+
 /* ---------- toast ---------- */
 .toast {
   position: fixed;
