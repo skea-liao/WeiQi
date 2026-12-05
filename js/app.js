@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.15.0';
+  var APP_VERSION = '2.16.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -731,8 +731,8 @@
     }
     if (m > 0) {
       for (var k = 0; k < size; k++) {
-        s += '<text x="' + (k + 0.5 + m) + '" y="' + (m * 0.5) + '" text-anchor="middle" dominant-baseline="central" font-size="0.5" fill="#4a3724" fill-opacity="0.85">' + COL_LABELS[k] + '</text>';
-        s += '<text x="' + (m * 0.5) + '" y="' + (k + 0.5 + m) + '" text-anchor="middle" dominant-baseline="central" font-size="0.5" fill="#4a3724" fill-opacity="0.85">' + (size - k) + '</text>';
+        s += '<text x="' + (k + 0.5 + m) + '" y="' + (m * 0.5) + '" text-anchor="middle" dominant-baseline="central" font-size="0.3" fill="#4a3724" fill-opacity="0.7" font-weight="600">' + COL_LABELS[k] + '</text>';
+        s += '<text x="' + (m * 0.5) + '" y="' + (k + 0.5 + m) + '" text-anchor="middle" dominant-baseline="central" font-size="0.3" fill="#4a3724" fill-opacity="0.7" font-weight="600">' + (size - k) + '</text>';
       }
     }
     var hoshi = [];
@@ -770,7 +770,7 @@
     var lastMove = opts.lastMove || null;
     var animate = opts.animate !== false;
     /* 坐标边距：仅在需要时开启（如解树课），m 以路为单位 */
-    var cm = opts.coords ? 0.9 : 0;
+    var cm = (opts.coords === false || opts.mini) ? 0 : 0.42;
     /* 手数编号：键为 "x,y"，渲染在棋子上 */
     var numbers = opts.numbers || {};
     /* 死子高亮：键为 "x,y"，命中则棋子半透明（终局估算用） */
@@ -3862,7 +3862,7 @@
       row('me-changelog', '版本与更新', 'v' + esc(APP_VERSION)) +
       row('me-desktop', '放到桌面') +
       '</div>' +
-      '<input type="file" id="import-file" accept="application/json" style="display:none">' +
+      '<input type="file" id="import-file" accept="application/json">' +
       '<p class="fade-note">围棋第一步 · 为初学者做的小应用</p>' +
       '</div>';
   }

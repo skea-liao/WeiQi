@@ -61,11 +61,13 @@ function boardEl() {
   return b;
 }
 
-/* 把交叉点 (x,y) 换算成点击坐标（rect 默认 560x560，交叉点在格中心） */
+/* 把交叉点 (x,y) 换算成点击坐标（rect 默认 560x560，交叉点在格中心；按棋盘 data-margin 换算） */
 function tap(b, x, y, size) {
   var rect = b.getBoundingClientRect();
-  var cx = (x + 0.5) * rect.width / size;
-  var cy = (y + 0.5) * rect.height / size;
+  var m = Number(b.getAttribute('data-margin')) || 0;
+  var span = size + 2 * m;
+  var cx = (x + 0.5 + m) / span * rect.width;
+  var cy = (y + 0.5 + m) / span * rect.height;
   doc.__emit('click', { target: b, clientX: cx, clientY: cy });
 }
 

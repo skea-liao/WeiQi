@@ -66,7 +66,13 @@ function clickAct(act) {
 }
 function tap(b, x, y, size) {
   var rect = b.getBoundingClientRect();
-  doc.__emit('click', { target: b, clientX: (x + 0.5) * rect.width / size, clientY: (y + 0.5) * rect.height / size });
+  var m = Number(b.getAttribute('data-margin')) || 0;
+  var span = size + 2 * m;
+  doc.__emit('click', {
+    target: b,
+    clientX: (x + 0.5 + m) / span * rect.width,
+    clientY: (y + 0.5 + m) / span * rect.height
+  });
 }
 function readGameStore() { return JSON.parse(ls.getItem(GAME_KEY)); }
 function readState() { return JSON.parse(ls.getItem(STATE_KEY)); }
