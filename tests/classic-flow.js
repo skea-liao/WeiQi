@@ -127,6 +127,39 @@ async function main() {
     assert.ok(doc.querySelector('[data-act="classic-open"]'), '切回全部后卡片回来');
   });
 
+  await t('分类筛选条：存在并可按 category 过滤卡片', function () {
+    assert.ok($('[data-act="classic-filter-category"]'), '应有分类筛选条');
+    var makeEyes = doc.querySelector('[data-act="classic-filter-category"][data-category="做活"]');
+    makeEyes.click();
+    var openBtns = doc.querySelectorAll('[data-act="classic-open"]');
+    assert.strictEqual(openBtns.length, 1, '做活类应仅 1 局');
+    assert.ok(openBtns[0].textContent.indexOf('边部提子做眼') >= 0, '做活类应为边部提子做眼');
+    var connect = doc.querySelector('[data-act="classic-filter-category"][data-category="连接"]');
+    connect.click();
+    var openBtns2 = doc.querySelectorAll('[data-act="classic-open"]');
+    assert.strictEqual(openBtns2.length, 1, '连接类应仅 1 局');
+    assert.ok(openBtns2[0].textContent.indexOf('中腹补断连接') >= 0, '连接类应为中腹补断连接');
+    var capture = doc.querySelector('[data-act="classic-filter-category"][data-category="提子"]');
+    capture.click();
+    var openBtns3 = doc.querySelectorAll('[data-act="classic-open"]');
+    assert.strictEqual(openBtns3.length, 2, '提子类应 2 局（角部+中腹）');
+    var allCat = doc.querySelector('[data-act="classic-filter-category"][data-category="all"]');
+    allCat.click();
+    assert.strictEqual(doc.querySelectorAll('[data-act="classic-open"]').length, 4, '全部分类应 4 局');
+  });
+
+  await t('卡片文案：含分类标签，来源与目标不变', function () {
+    var card = doc.querySelector('[data-act="classic-open"]');
+    assert.ok(card.textContent.indexOf('综合') < 0, '有分类的题不应显示综合兜底');
+    var capture = doc.querySelector('[data-act="classic-filter-category"][data-category="提子"]');
+    capture.click();
+    var c0 = doc.querySelector('[data-act="classic-open"]');
+    assert.ok(c0.textContent.indexOf('提子') >= 0, '卡片应含分类标签');
+    assert.ok(c0.textContent.indexOf('自撰') >= 0, '来源不变');
+    assert.ok(c0.textContent.indexOf('提掉') >= 0, '目标不变');
+    doc.querySelector('[data-act="classic-filter-category"][data-category="all"]').click();
+  });
+
   clickAct('classic-open');
   await t('点卡进对弈：固定局面静默摆上盘，黑先行走', function () {
     var b = classicBoardEl();
@@ -381,6 +414,82 @@ async function main() {
     board[0][2] = 0;
     var ev = Classic.evaluateGoal(board, g.objective, gs);
     assert.strictEqual(ev.state, 'achieved', '目标棋子被提应为 achieved');
+  });
+
+  await t('批次2 题库：4 局覆盖三语义，每局开局非平凡且目标可达成', function () {
+    var games = Classic.list();
+    assert.strictEqual(games.length, 4, '题库应扩到 4 局');
+    var types = {};
+    games.forEach(function (g) {
+      types[g.objective.type] = true;
+      /* 每局字段完整 + category 取值合法 */
+      assert.ok(g.id && g.name && g.source && g.size && g.setup && g.objective && g.brief,
+        g.id + ' 字段应完整');
+      assert.ok(Classic.CLASSIC_CATEGORIES.indexOf(g.category) >= 0,
+        g.id + ' category 应取自 CLASSIC_CATEGORIES');
+    });
+    assert.ok(types['make-eyes'] && types['connect'] && types['capture'],
+      '三语义 make-eyes/connect/capture 各至少 1 局');
+    /* 逐局用引擎验算：开局非平凡（非 achieved）+ 存在达成路径 */
+    var achievedMap = { 'make-eyes': null, 'connect': null, 'capture': null };
+    games.forEach(function (g) {
+      var board = Go.createBoard(g.size);
+      for (var i = 0; i < g.setup.length; i++) {
+        var s = g.setup[i];
+        board[s[2] - 1][s[1] - 1] = s[0];
+      }
+      var gs = Classic.initGoal(g.objective, board);
+      var ev = Classic.evaluateGoal(board, g.objective, gs);
+      /* 开局不得开局即达成（非平凡） */
+      assert.notStrictEqual(ev.state, 'achieved', g.id + ' 开局不应即达成');
+      /* 构造达成路径（按题 id 提供已知达成着法，0 基） */
+      var achieved = false;
+      if (g.objective.type === 'make-eyes') {
+        /* 提掉占第二眼位的白子（1 基 (5,4) = 0 基 (4,3)） */
+        var r = Go.play(board, 4, 3, 1);
+        if (r.ok) achieved = Classic.evaluateGoal(r.board, g.objective, gs).state === 'achieved';
+      } else if (g.objective.type === 'connect') {
+        /* 在连接点 (8,6) 落黑（0 基 (7,5)） */
+        var r2 = Go.play(board, 7, 5, 1);
+        if (r2.ok) achieved = Classic.evaluateGoal(r2.board, g.objective, gs).state === 'achieved';
+      } else if (g.objective.type === 'capture') {
+        if (g.id === 'classic-corner-01') {
+          /* 角部：0 基 (1,0)->(3,0) 封气提子 */
+          var r1 = Go.play(board, 1, 0, 1);
+          if (r1.ok) {
+            var r3 = Go.play(r1.board, 3, 0, 1, { koPoint: r1.ko });
+            if (r3.ok) achieved = Classic.evaluateGoal(r3.board, g.objective, gs).state === 'achieved';
+          }
+        } else {
+          /* 中腹：0 基 (5,4)->(5,6) 封气提子 */
+          var r1b = Go.play(board, 5, 4, 1);
+          if (r1b.ok) {
+            var r3b = Go.play(r1b.board, 5, 6, 1, { koPoint: r1b.ko });
+            if (r3b.ok) achieved = Classic.evaluateGoal(r3b.board, g.objective, gs).state === 'achieved';
+          }
+        }
+      }
+      assert.ok(achieved, g.id + ' 应存在达成路径（可达成）');
+      achievedMap[g.objective.type] = true;
+    });
+    assert.ok(achievedMap['make-eyes'] && achievedMap['connect'] && achievedMap['capture'],
+      '三语义各至少 1 局可达成');
+  });
+
+  await t('connect 判定：补一手后两锚点同属一块判 achieved', function () {
+    var g = Classic.getById('classic-mid-01');
+    var board = Go.createBoard(g.size);
+    for (var i = 0; i < g.setup.length; i++) {
+      var s = g.setup[i];
+      board[s[2] - 1][s[1] - 1] = s[0];
+    }
+    var gs = Classic.initGoal(g.objective, board);
+    var ev0 = Classic.evaluateGoal(board, g.objective, gs);
+    assert.strictEqual(ev0.state, 'pending', '开局未连通应 pending');
+    var r = Go.play(board, 7, 5, 1); /* 0 基 (7,5) = 1 基 (8,6) 连接点 */
+    assert.ok(r.ok, '连接点应可落子');
+    var ev1 = Classic.evaluateGoal(r.board, g.objective, gs);
+    assert.strictEqual(ev1.state, 'achieved', '补一手后应判两锚点连通');
   });
 
   await t('目标模型：make-eyes 眼位不足时 pending，锚点被提判 failed', function () {

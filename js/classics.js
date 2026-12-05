@@ -33,6 +33,9 @@
    * capture    开局锚点所在块初始棋子全部被提 */
   var GOAL_TYPES = ['make-eyes', 'connect', 'capture'];
 
+  /* 题库分类标签（可选字段，全题库取值一致；旧档无 category 时归一化兜底为「全部」） */
+  var CLASSIC_CATEGORIES = ['做活', '提子', '连接', '杀棋'];
+
   /* setup 为 [color, x, y] 列表，color: 1=黑 2=白；x 列、y 行，原点左上，1 起。 */
   window.CLASSIC_GAMES = [
     {
@@ -52,7 +55,78 @@
         anchors: [[3, 1]],
         title: '提掉角部直三中间的白子做活'
       },
-      brief: '角部黑墙内直三空点中间有一颗白子，黑先提掉它，提后直三两端成两眼即活。'
+      brief: '角部黑墙内直三空点中间有一颗白子，黑先提掉它，提后直三两端成两眼即活。',
+      category: '提子'
+    },
+    {
+      id: 'classic-edge-01',
+      name: '边部提子做眼',
+      source: '自撰边部死活（原拟边上长龙求活，经引擎验算换为边部提子做眼）',
+      size: 9,
+      toMove: BLACK,
+      playerColor: BLACK,
+      setup: [
+        /* 黑环围住 (4,4)=眼A、(5,4)=气L、(5,5)=白W */
+        [1, 3, 3], [1, 4, 3], [1, 5, 3], [1, 6, 3],
+        [1, 3, 4], [1, 6, 4],
+        [1, 3, 5], [1, 4, 5], [1, 6, 5],
+        [1, 3, 6], [1, 4, 6], [1, 5, 6], [1, 6, 6],
+        /* 白 W=(5,5) 占第二眼位，唯一气 (5,4) */
+        [2, 5, 5],
+        /* 白围封住黑环外部气 */
+        [2, 2, 3], [2, 3, 2], [2, 4, 2], [2, 5, 2], [2, 6, 2], [2, 7, 3],
+        [2, 2, 4], [2, 7, 4],
+        [2, 2, 5], [2, 7, 5],
+        [2, 2, 6], [2, 3, 7], [2, 4, 7], [2, 5, 7], [2, 6, 7], [2, 7, 6]
+      ],
+      objective: {
+        type: 'make-eyes',
+        color: BLACK,
+        anchors: [[3, 3]],
+        title: '让黑棋做出两只真眼'
+      },
+      brief: '边部黑环已围出一眼，白子占住第二眼位，黑先提掉白子，黑环即成两只真眼做活。',
+      category: '做活'
+    },
+    {
+      id: 'classic-mid-01',
+      name: '中腹补断连接',
+      source: '自撰中腹连接（两团黑棋隔一空点，黑补一手即连）',
+      size: 13,
+      toMove: BLACK,
+      playerColor: BLACK,
+      setup: [
+        [1, 6, 6], [1, 6, 7], [1, 5, 6], [1, 7, 6],
+        [1, 9, 6], [1, 9, 7], [1, 10, 6], [1, 10, 7]
+      ],
+      objective: {
+        type: 'connect',
+        color: BLACK,
+        anchors: [[6, 6], [9, 6]],
+        title: '把两团黑棋连在一起'
+      },
+      brief: '中腹两团黑棋被一个空点隔开，黑先在中间补一手，两团即连成一片。',
+      category: '连接'
+    },
+    {
+      id: 'classic-mid-02',
+      name: '中腹提子做活',
+      source: '自撰中腹死活（白一子两气，黑连下两手提净做活）',
+      size: 13,
+      toMove: BLACK,
+      playerColor: BLACK,
+      setup: [
+        [1, 5, 6], [1, 7, 6], [1, 5, 5], [1, 5, 7], [1, 7, 5], [1, 7, 7], [1, 6, 4], [1, 6, 8],
+        [2, 6, 6]
+      ],
+      objective: {
+        type: 'capture',
+        color: WHITE,
+        anchors: [[6, 6]],
+        title: '提掉中腹白棋一子做活'
+      },
+      brief: '中腹白棋一子仅剩两气，黑先连下两手封死白棋扩展并提净，提后黑棋成活。',
+      category: '提子'
     }
   ];
 
@@ -97,12 +171,16 @@
         if (board[ay - 1][ax - 1] !== color) return { state: 'failed', achieved: false, reason: '锚点非目标棋子' };
         g = Go.groupAt(board, ax - 1, ay - 1);
         if (!g) return { state: st, achieved: false, reason: '锚点棋块不存在' };
-        infos.push({ id: g.stones[0], ax: ax, ay: ay });
+        infos.push({ ax: ax, ay: ay });
       }
-      /* 任一锚点被提视为失败 */
-      var refId = infos[0].id;
+      /* 连通判定：复用引擎已有 Go.sameGroup，比较各锚点是否同属一块
+       * （旧实现比较 groupAt 的 stones[0]，而 stones[0] 恒为各自起点，连通时也必不同，
+       * 导致 connect 永远 pending；批次2 改用 sameGroup 修正，仍复用引擎能力，未新造判定） */
+      var base = [infos[0].ax - 1, infos[0].ay - 1];
       for (i = 1; i < infos.length; i++) {
-        if (infos[i].id !== refId) return { state: st, achieved: false, reason: '尚未连通' };
+        if (!Go.sameGroup(board, base, [infos[i].ax - 1, infos[i].ay - 1])) {
+          return { state: st, achieved: false, reason: '尚未连通' };
+        }
       }
       return { state: 'achieved', achieved: true, reason: '两锚点已连通' };
     }
@@ -200,6 +278,7 @@
     GOAL_STATES: GOAL_STATES,
     GOAL_LABELS: GOAL_LABELS,
     GOAL_TYPES: GOAL_TYPES,
+    CLASSIC_CATEGORIES: CLASSIC_CATEGORIES,
     initGoal: initGoal,
     evaluateGoal: evaluateGoal,
     updateGoal: updateGoal,

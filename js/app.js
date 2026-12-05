@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.13.0';
+  var APP_VERSION = '2.14.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -635,7 +635,7 @@
   var homeAccordion = {};
 
   /* 经典棋局：列表筛选 + 教练形势条模式 + 路线回放返回目标 */
-  var classicFilter = { size: 'all' };
+  var classicFilter = { size: 'all', category: 'all' };
   var classicCoachMode = 'light';
   var reviewReturnScreen = null;
 
@@ -3036,16 +3036,21 @@
 
   /* ---------------- 经典棋局（批次 2） ---------------- */
 
-  /* 列表筛选维度：棋盘 9/13/19（难度维度因题库未标注，暂不提供） */
+  /* 列表筛选维度：棋盘 9/13/19 + 分类（做活/提子/连接/杀棋）
+   * 分类取值自 classics.js 的 CLASSIC_CATEGORIES，新增题若不标注则兜底「全部」 */
   var CLASSIC_FILTER_SIZES = [
     { id: 'all', name: '全部' },
     { id: '9', name: '9 路' },
     { id: '13', name: '13 路' },
     { id: '19', name: '19 路' }
   ];
+  var CLASSIC_FILTER_CATEGORIES = (typeof Classic !== 'undefined' && Classic.CLASSIC_CATEGORIES ? Classic.CLASSIC_CATEGORIES : []).map(function (c) {
+    return { id: c, name: c };
+  });
 
   function classicMatchesFilter(g, f) {
     if (f.size !== 'all' && String(g.size) !== f.size) return false;
+    if (f.category && f.category !== 'all' && (g.category || '') !== f.category) return false;
     return true;
   }
 
@@ -3317,6 +3322,11 @@
         '" data-act="classic-filter-size" data-size="' + s.id + '">' + s.name + '</button>';
     }).join('');
 
+    var cats = [{ id: 'all', name: '全部' }].concat(CLASSIC_FILTER_CATEGORIES).map(function (c) {
+      return '<button class="chip' + (classicFilter.category === c.id ? ' on' : '') +
+        '" data-act="classic-filter-category" data-category="' + esc(c.id) + '">' + c.name + '</button>';
+    }).join('');
+
     var games = CLASSIC_GAMES.filter(function (g) {
       return classicMatchesFilter(g, classicFilter);
     });
@@ -3329,6 +3339,7 @@
         '<b>' + esc(g.name) + '</b>' +
         '<small>' + esc(g.source) + '</small>' +
         '<span class="classic-meta">' + g.size + ' 路 · ' + esc(goalTxt) +
+        ' · ' + esc(g.category || '综合') +
         ' · 已试 ' + classicPlayCount(g.id) + ' 次</span>' +
         '</div>' +
         '<span class="classic-go">对弈</span>' +
@@ -3367,6 +3378,7 @@
       '<div class="topbar"><div class="topbar-title">经典棋局</div>' +
       '<div class="topbar-sub">固定局面反复试走 · 同一盘棋，无数种下法</div></div>' +
       '<div class="chip-row classic-filter-row">' + sizes + '</div>' +
+      '<div class="chip-row classic-filter-row">' + cats + '</div>' +
       '<div class="classic-list">' + cards + '</div>' +
       routeBlock +
       '</div>';
@@ -4108,6 +4120,10 @@
         break;
       case 'classic-filter-size':
         classicFilter.size = btn.dataset.size || 'all';
+        render();
+        break;
+      case 'classic-filter-category':
+        classicFilter.category = btn.dataset.category || 'all';
         render();
         break;
       case 'classic-open':
