@@ -723,6 +723,7 @@ h1, h2, h3, p { margin: 0; }
   width: 100%; padding: 15px 16px;
   background: none; border: none; border-bottom: 1px solid var(--line);
   font: inherit; font-size: 15px; color: var(--ink); text-align: left;
+  cursor: pointer;
 }
 .me-row:last-child { border-bottom: none; }
 .me-row:active { background: var(--card-2); }

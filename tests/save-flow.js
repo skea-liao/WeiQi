@@ -106,7 +106,8 @@ var SUITE = [
     boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [], settings: {}, current: null } });
     goMe();
     assert.ok($('[data-act="me-export"]'), '缺少导出按钮');
-    assert.ok($('[data-act="me-import"]'), '缺少导入按钮');
+    assert.ok($('label[for="import-file"]'), '缺少导入入口（应为关联文件控件的 label）');
+    assert.ok($('label[for="import-file"]') && $('label[for="import-file"]').textContent.indexOf('导入存档') >= 0, '导入入口文案缺失');
     assert.ok($('[data-act="me-clear"]'), '缺少清除按钮');
     assert.ok($('[data-act="me-share"]'), '缺少分享按钮');
     assert.ok($('#import-file'), '缺少隐藏文件控件');

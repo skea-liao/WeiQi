@@ -1,6 +1,6 @@
 /* 发版约定：每次发布需同步递增 CACHE_VERSION（与 js/app.js 的 APP_VERSION、
  * js/changelog.js 最新条目保持一致），旧缓存会在 activate 时清理。 */
-const CACHE_VERSION = 'v57';
+const CACHE_VERSION = 'v58';
 const CACHE_NAME = 'weiqi-first-step-' + CACHE_VERSION;
 const ASSETS = [
   './',

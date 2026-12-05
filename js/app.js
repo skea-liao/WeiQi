@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.17.0';
+  var APP_VERSION = '2.17.1';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3704,14 +3704,37 @@
 
   function exportSave() {
     var text = JSON.stringify(Store.buildExport(state, gameStore));
+    /* 不支持下载的环境（含测试仿真）：把文本挂到全局，便于断言 */
+    try { window.__weiqiExportText = text; } catch (e2) {}
+    var name = 'weiqi-first-step-' + new Date().toISOString().slice(0, 10) + '.json';
+    var blob = null;
+    try { if (typeof Blob !== 'undefined') blob = new Blob([text], { type: 'application/json' }); } catch (e) {}
+    /* 移动端（安装型 PWA）下脚本触发的 <a download> 下载会被系统拦截，
+     * 优先用系统分享（iOS/安卓可调起分享面板把存档存到「文件」等位置），
+     * 不支持分享的环境回退到常规下载 */
+    if (blob && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      var file = (typeof File !== 'undefined') ? new File([blob], name, { type: 'application/json' }) : null;
+      if (file) {
+        try {
+          navigator.share({ title: '围棋第一步 · 存档', text: '围棋第一步存档：' + name, files: [file] }).then(
+            function () { toast('已调起系统分享，请选择保存位置'); },
+            function () { downloadSave(blob, name); }
+          );
+          return;
+        } catch (e3) { /* 不支持 files 分享，回退下载 */ }
+      }
+    }
+    downloadSave(blob, name);
+  }
+
+  function downloadSave(blob, name) {
     var ok = false;
     try {
-      if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
-        var blob = new Blob([text], { type: 'application/json' });
+      if (blob && typeof URL !== 'undefined' && URL.createObjectURL) {
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
         a.href = url;
-        a.download = 'weiqi-first-step-' + new Date().toISOString().slice(0, 10) + '.json';
+        a.download = name;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -3719,8 +3742,6 @@
         ok = true;
       }
     } catch (e) { ok = false; }
-    /* 不支持下载的环境（含测试仿真）：把文本挂到全局，便于断言 */
-    try { window.__weiqiExportText = text; } catch (e2) {}
     toast(ok ? '已导出存档 JSON' : '已生成存档文本');
   }
 
@@ -3853,7 +3874,7 @@
       '</div>' +
       '<div class="me-group">' +
       row('me-export', '导出存档') +
-      row('me-import', '导入存档') +
+      '<label class="me-row" for="import-file"><span class="me-label">导入存档</span><span class="me-value"></span></label>' +
       row('me-share', '分享成绩') +
       row('me-clear', '清除数据', '', true) +
       '</div>' +
@@ -4596,11 +4617,6 @@
       case 'sw-update-now': applyUpdate(); break;
       case 'sw-update-log': showWhatsNew(); break;
       case 'me-export': exportSave(); break;
-      case 'me-import': {
-        var fileInput = $('#import-file');
-        if (fileInput) fileInput.click();
-        break;
-      }
       case 'me-import-yes': applyImport(); break;
       case 'me-clear':
         showDialog(
