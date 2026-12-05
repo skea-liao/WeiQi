@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.12.5';
+  var APP_VERSION = '2.13.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -254,6 +254,8 @@
         }
       }
       var res = r.result && typeof r.result === 'object' ? r.result : null;
+      /* 新字段可选，旧档无则归一化为默认值（null / 'unknown'） */
+      var goalType = res && typeof res.goal === 'object' ? res.goal : null;
       out.push({
         gid: typeof r.gid === 'string' && r.gid ? r.gid : ('g' + (r.at || Date.now())),
         classicId: typeof r.classicId === 'string' ? r.classicId : '',
@@ -264,7 +266,21 @@
           outcome: res && (res.outcome === 'win' || res.outcome === 'loss' || res.outcome === 'draw') ? res.outcome : 'draw',
           reason: res && typeof res.reason === 'string' ? res.reason : 'score',
           endKind: res && typeof res.endKind === 'string' ? res.endKind : 'pass',
-          moveCount: typeof res.moveCount === 'number' ? res.moveCount : moves.length
+          moveCount: typeof res.moveCount === 'number' ? res.moveCount : moves.length,
+          goal: goalType ? {
+            type: typeof goalType.type === 'string' ? goalType.type : 'unknown',
+            state: typeof goalType.state === 'string' && Classic.GOAL_STATES.indexOf(goalType.state) >= 0
+              ? goalType.state : 'unknown',
+            title: typeof goalType.title === 'string' ? goalType.title : ''
+          } : { type: 'unknown', state: 'unknown', title: '' },
+          goalAt: typeof res.goalAt === 'number' ? res.goalAt : null,
+          difficulty: GAME_LEVELS.some(function (l) { return l.id === res.difficulty; })
+            ? res.difficulty : (typeof r.difficulty === 'string' && GAME_LEVELS.some(function (l) { return l.id === r.difficulty; })
+              ? r.difficulty : 'normal'),
+          score: res && typeof res.score === 'object' ? {
+            black: typeof res.score.black === 'number' ? res.score.black : 0,
+            white: typeof res.score.white === 'number' ? res.score.white : 0
+          } : null
         },
         at: typeof r.at === 'number' ? r.at : 0
       });
@@ -502,6 +518,20 @@
     /* 经典对局：凭存档里的 classic.id 找回题目定义（anchor/目标等） */
     if (g.classic && typeof Classic !== 'undefined') {
       g.classicGame = Classic.getById(g.classic.id) || null;
+    }
+    /* 经典对局续盘：重放 moves 重建目标状态机（开局 initGoal + 逐手 updateGoal），
+       用独立棋盘重放，不污染 rebuildGame 已算好的 g.board */
+    if (g.classicGame && typeof Classic !== 'undefined' && g.classicGame.objective) {
+      var goalBoard = baseBoardFromGame(g);
+      var goalKo = null;
+      g.goalState = Classic.initGoal(g.classicGame.objective, goalBoard);
+      for (var gi = 0; gi < g.moves.length; gi++) {
+        var gm = g.moves[gi];
+        if (!gm) { goalKo = null; continue; }
+        var gr = Go.play(goalBoard, gm[0], gm[1], gi % 2 === 0 ? BLACK : WHITE, { koPoint: goalKo });
+        if (gr.ok) { goalBoard = gr.board; goalKo = gr.ko || null; }
+        Classic.updateGoal(goalBoard, g.goalState);
+      }
     }
     return g;
   }
@@ -2126,6 +2156,11 @@
     game.turn = color === BLACK ? WHITE : BLACK;
     game.passStreak = 0;
 
+    /* 经典对弈：落子后更新目标状态机（仅局中，未决不当成死活结论） */
+    if (game.classicGame && game.goalState) {
+      Classic.updateGoal(game.board, game.goalState);
+    }
+
     persistGame();
     renderGameBoard();
     if (game.classicGame) renderClassicBoard();
@@ -3081,6 +3116,8 @@
       deadSet: {}
     };
     game.board = baseBoardFromGame(game);
+    /* 目标状态机：开局初始化，记录目标块初始棋子等 */
+    game.goalState = Classic.initGoal(g.objective, game.board);
     coachState.viewNo = 0; coachState.latestNo = 0; coachState.open = false;
     coachState.ask = false; coachState.stuck = false; coachState.collapsed = false;
     lastScoreMoves = null;
@@ -3093,6 +3130,7 @@
   /* 路线记录：本盘结束存一条尝试（最近 50 条，超出丢最旧） */
   function pushClassicRoute() {
     if (!game || !game.classic) return;
+    var goal = mapGoalResult(game.goalState);
     gameStore.routes.push({
       gid: game.gid || ('g' + Date.now()),
       classicId: game.classic.id,
@@ -3103,11 +3141,38 @@
         outcome: game.result.outcome,
         reason: game.result.reason,
         endKind: game.result.endKind || 'pass',
-        moveCount: game.moves.length
+        moveCount: game.moves.length,
+        goal: goal.goal,
+        goalAt: goal.goalAt,
+        difficulty: game.difficulty || 'normal',
+        score: game.result && typeof game.result.black === 'number'
+          ? { black: game.result.black, white: game.result.white }
+          : null
       },
       at: Date.now()
     });
     gameStore.routes = gameStore.routes.slice(-50);
+  }
+
+  /* 局中目标态映射为结算态：achieved→achieved，failed→failed，
+     pending→unresolved（未决，非死活结论），unknown→unknown。 */
+  function mapGoalResult(goalState) {
+    var st = (goalState && goalState.state) || 'unknown';
+    if (st === 'achieved' || st === 'failed' || st === 'unresolved' || st === 'unknown') {
+      return {
+        goal: {
+          type: (goalState && goalState.type) || 'unknown',
+          state: st,
+          title: (goalState && goalState.title) || ''
+        },
+        goalAt: st === 'achieved' ? (goalState && goalState.achievedAt) || null
+          : (st === 'failed' ? (goalState && goalState.failedAt) || null : null)
+      };
+    }
+    return {
+      goal: { type: (goalState && goalState.type) || 'unknown', state: 'unresolved', title: '' },
+      goalAt: null
+    };
   }
 
   /* 结束本盘：reason = score（围棋规则结束：认输 / 双方连续 pass）/ manual（手动结束）。
@@ -3126,6 +3191,11 @@
     var white = sc.white;
     var outcome = opts.forceLoss ? 'loss'
       : (black > white ? 'win' : (white > black ? 'loss' : 'draw'));
+    /* 结算时把未终结的 pending 目标态映射为 unresolved（未决，非死活结论） */
+    if (game.goalState && game.goalState.state === 'pending') {
+      game.goalState = Classic.updateGoal(game.board, game.goalState);
+      if (game.goalState.state === 'pending') game.goalState.state = 'unresolved';
+    }
     game.result = {
       outcome: outcome,
       reason: reason,
@@ -3159,7 +3229,17 @@
       if (notes[i]) return notes[i];
     }
     try {
-      return Coach.buildSituationNote(game.board, { color: game.turn, komi: komiFor(game.size) });
+      var focus = null;
+      if (game.goalState && game.goalState.state !== 'unknown') {
+        focus = {
+          type: game.goalState.type,
+          color: game.goalState.color,
+          anchors: game.goalState.anchors,
+          state: game.goalState.state,
+          fact: game.classicGame.objective ? game.classicGame.objective.title : ''
+        };
+      }
+      return Coach.buildSituationNote(game.board, { color: game.turn, komi: komiFor(game.size), focus: focus });
     } catch (e) { return null; }
   }
 
@@ -3220,6 +3300,17 @@
       kpHint + nav + '</div>';
   }
 
+  /* 目标短文案：列表页卡片用，从 objective 取 */
+  function goalShortText(g) {
+    var o = g.objective;
+    if (!o) return '黑先';
+    if (o.title) return o.title;
+    if (o.type === 'capture') return '提子';
+    if (o.type === 'make-eyes') return '做活';
+    if (o.type === 'connect') return '连接';
+    return '黑先';
+  }
+
   function viewClassic() {
     var sizes = CLASSIC_FILTER_SIZES.map(function (s) {
       return '<button class="chip' + (classicFilter.size === s.id ? ' on' : '') +
@@ -3231,7 +3322,7 @@
     });
 
     var cards = games.map(function (g) {
-      var goalTxt = g.goal === 'live' ? '黑先做活' : '黑先取胜';
+      var goalTxt = goalShortText(g);
       return '<button class="classic-card" data-act="classic-open" data-id="' + g.id + '">' +
         '<div class="classic-thumb">' + classicMiniBoard(g) + '</div>' +
         '<div class="classic-info">' +
@@ -3281,6 +3372,22 @@
       '</div>';
   }
 
+  /* 目标卡：经典对弈页显示当前目标与达成状态（5 态） */
+  function classicGoalCardHtml() {
+    if (!game || !game.classicGame) return '';
+    var g = game.classicGame;
+    var o = g.objective || {};
+    var st = (game.goalState && game.goalState.state) || 'unknown';
+    var label = Classic.GOAL_LABELS[st] || '未知';
+    var cls = st === 'achieved' ? 'goal-achieved' : (st === 'failed' ? 'goal-failed' : (st === 'pending' ? 'goal-pending' : 'goal-unknown'));
+    var fact = Classic.goalFactText(game.board, o, game.goalState);
+    return '<div class="goal-card ' + cls + '">' +
+      '<div class="goal-head"><b>目标</b><span class="goal-state">' + esc(label) + '</span></div>' +
+      '<div class="goal-text">' + esc(o.title || '未定义目标') + '</div>' +
+      '<div class="goal-fact">' + esc(fact) + '</div>' +
+      '</div>';
+  }
+
   function viewClassicGame() {
     if (!game || !game.classicGame) { go('classic'); return ''; }
     var g = game.classicGame;
@@ -3307,6 +3414,7 @@
       '<span class="pill">' + g.size + ' 路</span>' +
       '</div>' +
       '<p class="classic-brief">' + esc(g.brief || '') + '</p>' +
+      classicGoalCardHtml() +
       '<div class="section-title"><h2>难度</h2><span>入门最友好</span></div>' +
       '<div class="chip-row">' + diffChips + '</div>' +
       '<div class="board-scroll" id="classic-board-wrap"><div id="classic-board-holder"></div></div>' +
@@ -3336,26 +3444,46 @@
       title = '认输';
       medalCls += ' fail';
       medalTxt = '认';
-      detail = '你选择认输，本盘记负。黑 ' + r.black + ' 子，白 ' + r.white + ' 子（贴目 ' + r.komi + '），共 ' + r.moveCount + ' 手。';
+      detail = '你选择认输，本盘记负。共 ' + r.moveCount + ' 手。';
     } else if (r.outcome === 'win') {
       title = '黑胜';
       medalTxt = '胜';
-      detail = '黑 ' + r.black + ' 子，白 ' + r.white + ' 子（贴目 ' + r.komi + '）。共 ' + r.moveCount + ' 手。';
+      detail = '共 ' + r.moveCount + ' 手。';
     } else if (r.outcome === 'loss') {
       title = '白胜';
       medalCls += ' fail';
       medalTxt = '败';
-      detail = '黑 ' + r.black + ' 子，白 ' + r.white + ' 子（贴目 ' + r.komi + '）。共 ' + r.moveCount + ' 手，换个下法再来一次。';
+      detail = '共 ' + r.moveCount + ' 手，换个下法再来一次。';
     } else {
       title = '和局';
       medalTxt = '和';
-      detail = '黑 ' + r.black + ' 子，白 ' + r.white + ' 子（贴目 ' + r.komi + '）。共 ' + r.moveCount + ' 手。';
+      detail = '共 ' + r.moveCount + ' 手。';
     }
+
+    /* 目标结果区块：5 态，未决/未知与达成/未达成严格区分 */
+    var gst = (game.goalState && game.goalState.state) || 'unknown';
+    var gLabel = Classic.GOAL_LABELS[gst] || '未知';
+    var gCls = gst === 'achieved' ? 'goal-achieved' : (gst === 'failed' ? 'goal-failed' : (gst === 'pending' ? 'goal-pending' : 'goal-unknown'));
+    var gTitle = (game.classicGame && game.classicGame.objective && game.classicGame.objective.title) || '目标';
+    var goalBlock = '<div class="sheet-block">' +
+      '<div class="block-title">目标结果</div>' +
+      '<div class="goal-card ' + gCls + '">' +
+      '<div class="goal-head"><b>' + esc(gTitle) + '</b><span class="goal-state">' + esc(gLabel) + '</span></div>' +
+      '<div class="goal-fact">' + esc(Classic.goalFactText(game.board, game.classicGame.objective, game.goalState)) + '</div>' +
+      '</div></div>';
+
+    /* 数子参考区块：与目标并列展示，不再只有数子 */
+    var scoreBlock = '<div class="sheet-block">' +
+      '<div class="block-title">数子参考</div>' +
+      '<p class="sheet-detail">黑 ' + r.black + ' 子，白 ' + r.white + ' 子（贴目 ' + r.komi + '）。' +
+      '中国规则数子口径，仅作参考，不作为目标达成结论。</p></div>';
+
     showDialog(
       '<div class="sheet">' +
       '<div class="' + medalCls + '">' + medalTxt + '</div>' +
       '<h2>' + title + '</h2>' +
       '<p>' + detail + '</p>' +
+      goalBlock + scoreBlock +
       '<div class="sheet-actions">' +
       '<button class="btn primary block" data-act="classic-again">再来一盘</button>' +
       '<button class="btn ghost block" data-act="classic-switch">换局</button>' +

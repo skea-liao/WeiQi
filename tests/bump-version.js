@@ -29,6 +29,9 @@ function replaceBetween(s, startMarker, endMarker, newVal) {
 
 /* 1. js/app.js APP_VERSION */
 var appJs = read('js/app.js');
+/* 捕获旧版本号，供 README 全局替换用（README 版本号可能以不同格式出现） */
+var oldAi = appJs.indexOf("APP_VERSION = '");
+var oldTarget = oldAi >= 0 ? appJs.slice(oldAi + "APP_VERSION = '".length, appJs.indexOf("'", oldAi + "APP_VERSION = '".length)) : target;
 var n1 = replaceBetween(appJs, "APP_VERSION = '", "'", target);
 if (!n1) { console.error('未在 js/app.js 找到 APP_VERSION'); process.exit(1); }
 write('js/app.js', n1);
@@ -57,10 +60,11 @@ var nextCache = 'v' + nextNum;
 /* cacheMarker 已含前导 v，拼接时只用纯数字，避免 v 重复 */
 write('sw.js', sw.slice(0, ci + cacheMarker.length) + nextNum + sw.slice(ve));
 
-/* 5. README.md：当前版本号 + 缓存名（全局） */
+/* 5. README.md：当前版本号 + 缓存名（全局）
+ * 版本号可能以「当前版本：**vX**」或「当前版本（vX）」等格式出现，统一做全局字符串替换，避免漏掉括号格式。 */
 var rd = read('README.md');
-var rd1 = replaceBetween(rd, '当前版本：**v', '**', target);
-if (!rd1) { console.error('未在 README.md 找到当前版本号'); process.exit(1); }
+var rd1 = rd.split('v' + oldTarget).join('v' + target);
+if (rd1 === rd) { console.error('未在 README.md 找到当前版本号'); process.exit(1); }
 /* curCache 为纯数字（cacheMarker 已含前导 v），README 里缓存名带 v，需补 v */
 var rd2 = rd1.split('weiqi-first-step-v' + curCache).join('weiqi-first-step-' + nextCache);
 write('README.md', rd2);

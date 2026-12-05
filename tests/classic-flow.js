@@ -22,7 +22,7 @@ var Go = global.Go;
 
 var STATE_KEY = 'weiqi-first-step:v1';
 var GAME_KEY = 'weiqi-game:v1';
-var CLASSIC_ID = 'classic-dragon-01';
+var CLASSIC_ID = 'classic-corner-01';
 
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
@@ -109,10 +109,10 @@ async function main() {
     assert.ok(!$('[data-act="classic-filter-diff"]'), '难度筛选已移除（题库未标注难度）');
     var card = doc.querySelector('[data-act="classic-open"]');
     assert.ok(card, '应有经典卡片');
-    assert.ok(card.textContent.indexOf('边上长龙求活') >= 0, '卡片应含局名');
-    assert.ok(card.textContent.indexOf('13 路') >= 0, '卡片应含路数');
-    assert.ok(card.textContent.indexOf('黑先做活') >= 0, '卡片应含目标');
-    assert.ok(card.textContent.indexOf('赵治勋') >= 0, '卡片应含来源');
+    assert.ok(card.textContent.indexOf('角部提子做活') >= 0, '卡片应含局名');
+    assert.ok(card.textContent.indexOf('9 路') >= 0, '卡片应含路数');
+    assert.ok(card.textContent.indexOf('提掉角部直三中间的白子做活') >= 0, '卡片应含目标');
+    assert.ok(card.textContent.indexOf('自撰') >= 0, '卡片应含来源');
     assert.ok(card.querySelector('.classic-thumb .board'), '卡片应有小棋盘缩略');
   });
 
@@ -130,21 +130,21 @@ async function main() {
   clickAct('classic-open');
   await t('点卡进对弈：固定局面静默摆上盘，黑先行走', function () {
     var b = classicBoardEl();
-    assert.strictEqual(b.getAttribute('data-size'), '13', '应为 13 路棋盘');
+    assert.strictEqual(b.getAttribute('data-size'), '9', '应为 9 路棋盘');
     var st = countStones();
-    assert.strictEqual(st.black, 6, '黑子应为 6 颗');
-    assert.strictEqual(st.white, 10, '白子应为 10 颗');
+    assert.strictEqual(st.black, 7, '黑子应为 7 颗');
+    assert.strictEqual(st.white, 1, '白子应为 1 颗');
     assert.ok($('#classic-status-text').textContent.indexOf('轮到你落子') >= 0, '应轮到黑先');
     var gs = readGameStore();
     assert.ok(gs.current, '进行中对局应静默写盘');
     assert.strictEqual(gs.current.classic.id, CLASSIC_ID, '存档应带 classic 标识');
-    assert.strictEqual(gs.current.setup.stones.length, 16, 'setup 应保存 16 子');
+    assert.strictEqual(gs.current.setup.stones.length, 8, 'setup 应保存 8 子');
     assert.deepStrictEqual(gs.current.moves, [], '开局应无着手');
   });
 
   /* ---------- 场景二：落子不自动结算 ---------- */
-  /* 0 基 (1,3) = 1 基 (2,4)，仅作一次合法落子，验证不再自动结算 */
-  tap(classicBoardEl(), 1, 3, 13);
+  /* 0 基 (4,4) = 9 路中心，仅作一次合法落子，验证不再自动结算 */
+  tap(classicBoardEl(), 4, 4, 9);
   await t('黑走一手：不自动结算，对局继续（旧口径在此会提前判活）', function () {
     var gs = readGameStore();
     assert.ok(gs.current, '落子后不应自动结算，当前对局仍在');
@@ -176,8 +176,8 @@ async function main() {
   clickAct('classic-again');
   await t('再来一盘：回到同一固定局面', function () {
     var st = countStones();
-    assert.strictEqual(st.black, 6, '黑子复位');
-    assert.strictEqual(st.white, 10, '白子复位');
+    assert.strictEqual(st.black, 7, '黑子复位');
+    assert.strictEqual(st.white, 1, '白子复位');
     assert.deepStrictEqual(readGameStore().current.moves, [], '着手清零');
     assert.strictEqual(readGameStore().current.classic.id, CLASSIC_ID);
   });
@@ -243,7 +243,7 @@ async function main() {
 
   /* ---------- 场景七：换局回列表 + 路线列表与回放 ---------- */
   clickAct('classic-open');            /* 从列表再进一局（无进行中尝试，直接进入） */
-  tap(classicBoardEl(), 1, 3, 13);     /* 留一手进行中尝试 */
+  tap(classicBoardEl(), 4, 4, 9);     /* 留一手进行中尝试 */
   clickAct('classic-switch');
   await t('换局：有进行中尝试时二次确认，回到列表列出 4 条路线', function () {
     assert.ok($('[data-act="classic-confirm-yes"]'), '有进行中尝试应二次确认');
@@ -270,10 +270,10 @@ async function main() {
       '复盘手数应与路线记录一致');
     /* 复盘棋盘 = 初始固定摆子 + 重放的新子（setup 加载修复的回归断言） */
     assert.ok(doc.querySelector('.review-board .board'), '应有复盘棋盘');
-    assert.strictEqual(doc.querySelectorAll('.review-board .stone.b').length, 7,
-      '复盘棋盘黑子 = 初始 6 + 新下 1');
-    assert.strictEqual(doc.querySelectorAll('.review-board .stone.w').length, 10,
-      '复盘棋盘白子 = 初始 10');
+    assert.strictEqual(doc.querySelectorAll('.review-board .stone.b').length, 8,
+      '复盘棋盘黑子 = 初始 7 + 新下 1');
+    assert.strictEqual(doc.querySelectorAll('.review-board .stone.w').length, 1,
+      '复盘棋盘白子 = 初始 1');
   });
 
   await t('回放退出：回到经典列表', function () {
@@ -287,7 +287,7 @@ async function main() {
   await t('继续当前：该局有进行中尝试时，点卡询问继续或重开', function () {
     clickAct('tab-classic');
     clickAct('classic-open');           /* 开局（无着手，直接进入） */
-    tap(classicBoardEl(), 1, 3, 13);   /* 黑走一手，留下进行中尝试 */
+    tap(classicBoardEl(), 4, 4, 9);   /* 黑走一手，留下进行中尝试 */
     clickAct('classic-back');          /* 返回列表，对局已静默存盘 */
     clickAct('classic-open');          /* 再次点卡：应弹确认 */
     assert.ok($('[data-act="classic-confirm-yes"]'), '应有「重新开始」确认');
@@ -307,8 +307,8 @@ async function main() {
     clickAct('tab-classic');
     clickAct('classic-open');
     var st = countStones();
-    assert.strictEqual(st.black, 6, '恢复后黑子仍在');
-    assert.strictEqual(st.white, 10, '恢复后白子仍在');
+    assert.strictEqual(st.black, 7, '恢复后黑子仍在');
+    assert.strictEqual(st.white, 1, '恢复后白子仍在');
     assert.ok(readGameStore().routes.length === 0, '该局无路线（未结算）');
   });
 
@@ -349,6 +349,124 @@ async function main() {
     var nb = doc.querySelector('#game-board-wrap .board[data-play]');
     assert.ok(nb, '旧档对局应照常渲染普通棋盘');
     assert.strictEqual(readGameStore().current.classic, null, '无 classic 字段归一化为 null');
+  });
+
+  /* ---------- 场景十一：目标模型 5 态与达成判定 ---------- */
+  await t('目标模型：initGoal 开局为 pending，capture 目标记录初始棋子', function () {
+    var g = Classic.getById(CLASSIC_ID);
+    assert.ok(g.objective, '应有 objective');
+    var board = Go.createBoard(g.size);
+    for (var i = 0; i < g.setup.length; i++) {
+      var s = g.setup[i];
+      board[s[2] - 1][s[1] - 1] = s[0];
+    }
+    var gs = Classic.initGoal(g.objective, board);
+    assert.strictEqual(gs.state, 'pending', '开局应为 pending');
+    assert.strictEqual(gs.type, 'capture');
+    assert.strictEqual(gs.targetStones.length, 1, 'capture 目标应记录 1 枚初始白子');
+    /* 未提时 evaluateGoal 仍 pending */
+    var ev = Classic.evaluateGoal(board, g.objective, gs);
+    assert.strictEqual(ev.state, 'pending', '未提应为 pending，不得判死活');
+  });
+
+  await t('目标模型：提掉目标白子后达成 achieved', function () {
+    var g = Classic.getById(CLASSIC_ID);
+    var board = Go.createBoard(g.size);
+    for (var i = 0; i < g.setup.length; i++) {
+      var s = g.setup[i];
+      board[s[2] - 1][s[1] - 1] = s[0];
+    }
+    var gs = Classic.initGoal(g.objective, board);
+    /* 直接清掉目标白子模拟提子 */
+    board[0][2] = 0;
+    var ev = Classic.evaluateGoal(board, g.objective, gs);
+    assert.strictEqual(ev.state, 'achieved', '目标棋子被提应为 achieved');
+  });
+
+  await t('目标模型：make-eyes 眼位不足时 pending，锚点被提判 failed', function () {
+    var board = Go.createBoard(9);
+    /* 黑两子被白四面围住、无眼位（气点邻白，均非真眼），眼位不足 */
+    board[4][4] = 1; board[4][5] = 1;
+    board[3][4] = 2; board[5][4] = 2; board[4][3] = 2;
+    board[3][5] = 2; board[5][5] = 2; board[4][6] = 2;
+    var gs = Classic.initGoal({ type: 'make-eyes', color: 1, anchors: [[5, 5]] }, board);
+    var ev = Classic.evaluateGoal(board, { type: 'make-eyes', color: 1, anchors: [[5, 5]] }, gs);
+    assert.strictEqual(ev.state, 'pending', '眼位不足仍 pending');
+    /* 锚点被提（非目标棋子）应 failed */
+    board[4][4] = 0; board[4][5] = 0;
+    var ev2 = Classic.evaluateGoal(board, { type: 'make-eyes', color: 1, anchors: [[5, 5]] }, gs);
+    assert.strictEqual(ev2.state, 'failed', '锚点被提应 failed');
+  });
+
+  await t('目标卡：对弈页显示当前目标与达成状态', function () {
+    boot(baseSeed());
+    clickAct('tab-classic');
+    clickAct('classic-open');
+    var card = $('.goal-card');
+    assert.ok(card, '对弈页应有目标卡');
+    assert.ok(card.textContent.indexOf('目标') >= 0, '目标卡应含「目标」');
+    assert.ok(card.querySelector('.goal-state'), '目标卡应含状态标签');
+    assert.ok(card.textContent.indexOf('进行中') >= 0, '开局目标态应为进行中');
+  });
+
+  await t('结果页双区块：目标结果 + 数子参考并列', function () {
+    clickAct('classic-end');
+    clickAct('classic-end-yes');
+    var sheet = $('.sheet');
+    assert.ok(sheet, '应有结果弹窗');
+    assert.ok(sheet.textContent.indexOf('目标结果') >= 0, '应有目标结果区块');
+    assert.ok(sheet.textContent.indexOf('数子参考') >= 0, '应有数子参考区块');
+    assert.strictEqual(sheet.querySelectorAll('.sheet-block').length, 2, '应为双区块');
+  });
+
+  await t('路线新字段：结算后 route 含 endKind/goal/goalAt/difficulty/score', function () {
+    var gs = readGameStore();
+    var r = gs.routes[gs.routes.length - 1];
+    assert.strictEqual(r.result.endKind, 'manual', 'endKind 字段');
+    assert.ok(r.result.goal, '应有 goal 字段');
+    assert.ok(Classic.GOAL_STATES.indexOf(r.result.goal.state) >= 0, 'goal.state 应为合法态');
+    assert.ok('goalAt' in r.result, '应有 goalAt 字段');
+    assert.ok(r.result.difficulty, '应有 difficulty 字段');
+    assert.ok(r.result.score && typeof r.result.score.black === 'number', '应有 score 字段');
+  });
+
+  await t('未决目标映射：结算时未达成目标态为 unresolved，非死活结论', function () {
+    boot(baseSeed());
+    clickAct('tab-classic');
+    clickAct('classic-open');
+    tap(classicBoardEl(), 4, 4, 9);       /* 不提子，仅走一手 */
+    clickAct('classic-end');
+    clickAct('classic-end-yes');
+    var gs = readGameStore();
+    var r = gs.routes[gs.routes.length - 1];
+    assert.strictEqual(r.result.goal.state, 'unresolved', '未达成未失败应为 unresolved');
+  });
+
+  await t('sanitize 归一化：旧路线无新字段时补默认值', function () {
+    var old = {
+      [STATE_KEY]: {
+        v: 2, name: '旧档', createdAt: Date.now(),
+        lessons: {}, levels: {}, stats: { moves: 0, captures: 0 },
+        last: { screen: 'home' }
+      },
+      [GAME_KEY]: {
+        v: 1, settings: { size: 13, difficulty: 'easy' }, records: [],
+        routes: [{
+          gid: 'g1', classicId: 'classic-dragon-01', size: 13,
+          setup: [[1, 1, 1]], moves: [[1, 1]],
+          result: { outcome: 'win', reason: 'score', moveCount: 1 },
+          at: 100
+        }],
+        current: null
+      }
+    };
+    boot(old);
+    var gs = readGameStore();
+    var r = gs.routes[0];
+    assert.strictEqual(r.result.endKind, 'pass', '旧档 endKind 兜底');
+    assert.strictEqual(r.result.goal.state, 'unknown', '旧档 goal 兜底 unknown');
+    assert.ok('goalAt' in r.result, '旧档补 goalAt 字段');
+    assert.ok(r.result.difficulty, '旧档补 difficulty 字段');
   });
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

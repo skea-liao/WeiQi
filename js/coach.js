@@ -301,12 +301,21 @@
    * 与单手讲稿的区别：这条讲稿的 keyPoint 是「轮到学生下的下一手」，
    * 供「先想后看」考校用，所以 actor 固定标 'user'（问的是学生）。
    * @param {Array<Array<number>>} board 当前局面
-   * @param {Object} [opts] { moveNo, komi, color(轮到谁, 默认黑), rec(推荐点, 可选) }
+   * @param {Object} [opts] { moveNo, komi, color(轮到谁, 默认黑), rec(推荐点, 可选), focus(经典局目标块, 可选) }
+   *   focus：经典对弈传入 { type, color, anchors, state, fact }，讲稿聚焦目标块而非泛讲全盘；
+   *   不传 focus 时行为与原全盘点评一致。
    */
   function buildSituationNote(board, opts) {
     opts = opts || {};
     var turn = opts.color == null ? BLACK : opts.color;
     var rec = opts.rec || null;
+
+    /* 经典对弈：有目标块时聚焦目标块，不泛讲全盘 */
+    if (opts.focus) {
+      var note = buildFocusNote(board, opts.focus, turn, rec);
+      if (note) return note;
+    }
+
     var groups = Go.collectGroups(board);
     var atari = [], unsettled = [];
     for (var i = 0; i < groups.length; i++) {
@@ -371,6 +380,103 @@
       note.detail = '盘面估算黑 ' + sc.black + ' 目、白 ' + sc.white + ' 目' +
         (diff > 0 ? '，黑领先 ' + diff + ' 目。' : (diff < 0 ? '，白领先 ' + (-diff) + ' 目。' : '，双方一样。'));
       note.keyPoint = rec;
+      return speak(note);
+    }
+
+    return null;
+  }
+
+  /* 经典对弈目标块讲稿：聚焦目标块而非泛讲全盘。
+   * focus = { type, color, anchors, state, fact, targetStones? }。
+   * 只讲棋盘事实（几子、几气、几眼、是否连通/被提），不空夸、不把未决当死活结论。 */
+  function buildFocusNote(board, focus, turn, rec) {
+    var f = focus || {};
+    var type = f.type;
+    var color = f.color;
+    var anchors = f.anchors || [];
+    var state = f.state || 'pending';
+    var ax, ay, g;
+    var note = mkNote('situation', 'user', 0);
+
+    if (state === 'achieved') {
+      note.headline = '目标达成';
+      note.detail = (f.fact || '目标') + '：已达成。';
+      note.tone = 'good';
+      note.status = 'alive';
+      return speak(note);
+    }
+    if (state === 'failed') {
+      note.headline = '目标未达成';
+      note.detail = (f.fact || '目标') + '：已无法达成。';
+      note.tone = 'bad';
+      note.status = 'dead';
+      return speak(note);
+    }
+    if (state !== 'pending') return null;
+
+    if (type === 'capture') {
+      if (!anchors.length) return null;
+      ax = anchors[0][0]; ay = anchors[0][1];
+      if (!Go.inBounds(board, ax, ay) || board[ay][ax] !== color) {
+        note.headline = '目标已达成';
+        note.detail = (f.fact || '目标棋子') + '已被提掉。';
+        note.tone = 'good'; note.status = 'alive';
+        return speak(note);
+      }
+      g = Go.groupAt(board, ax, ay);
+      if (!g) return null;
+      var libs = g.liberties.length;
+      var z = zoneName(board.length, ax, ay);
+      note.headline = z + cname(color) + '子剩 ' + libs + ' 口气';
+      note.detail = (f.fact || '提掉目标棋子') + '：这子还有 ' + libs + ' 口气，下 ● 收气提掉。';
+      note.tone = libs <= 1 ? 'good' : 'neutral';
+      note.libs = libs;
+      note.keyPoint = pickNear(g.liberties, rec);
+      return speak(note);
+    }
+
+    if (type === 'make-eyes') {
+      if (!anchors.length) return null;
+      ax = anchors[0][0]; ay = anchors[0][1];
+      if (!Go.inBounds(board, ax, ay) || board[ay][ax] !== color) return null;
+      g = Go.groupAt(board, ax, ay);
+      if (!g) return null;
+      var eyes = Go.countEyes(board, g);
+      var z2 = zoneName(board.length, ax, ay);
+      note.headline = z2 + cname(color) + '块已有 ' + eyes.length + ' 只眼';
+      note.detail = (f.fact || '做活') + '：当前 ' + eyes.length + ' 只眼，还差 ' + (2 - eyes.length) + ' 只。';
+      note.tone = eyes.length >= 2 ? 'good' : 'neutral';
+      note.libs = g.liberties.length;
+      note.keyPoint = pickNear(g.liberties, rec);
+      return speak(note);
+    }
+
+    if (type === 'connect') {
+      if (anchors.length < 2) return null;
+      var infos = [];
+      var ok = true;
+      for (var i = 0; i < anchors.length; i++) {
+        ax = anchors[i][0]; ay = anchors[i][1];
+        if (!Go.inBounds(board, ax, ay) || board[ay][ax] !== color) { ok = false; break; }
+        var gg = Go.groupAt(board, ax, ay);
+        if (!gg) { ok = false; break; }
+        infos.push(gg);
+      }
+      if (!ok) return null;
+      var g1 = Go.groupAt(board, anchors[0][0], anchors[0][1]);
+      /* 同属一块：第二锚点落点出现在第一锚点棋块的棋子列表中 */
+      var connected = false;
+      if (g1) {
+        for (var si = 0; si < g1.stones.length; si++) {
+          if (g1.stones[si][0] === anchors[1][0] && g1.stones[si][1] === anchors[1][1]) { connected = true; break; }
+        }
+      }
+      var zc = zoneName(board.length, anchors[0][0], anchors[0][1]);
+      note.headline = zc + (connected ? '两块已连通' : '两块尚未连通');
+      note.detail = (f.fact || '连接') + (connected ? '：已连成一块。' : '：还差一手把两块接起来。');
+      note.tone = connected ? 'good' : 'neutral';
+      note.libs = infos[0].liberties.length;
+      note.keyPoint = pickNear(infos[0].liberties, rec);
       return speak(note);
     }
 

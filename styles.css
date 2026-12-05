@@ -914,6 +914,46 @@ h1, h2, h3, p { margin: 0; }
 .big-stars { font-size: 32px; }
 .sheet .name-input { margin-top: 0; }
 
+/* 经典对弈：目标卡（对弈页）与结果页双区块 */
+.goal-card {
+  margin: 10px 2px 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #f7f5f0;
+  border: 1px solid var(--line, #ece6db);
+}
+.goal-card .goal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; color: var(--ink-3); margin-bottom: 6px;
+}
+.goal-card .goal-head b { color: var(--ink-2); font-weight: 600; }
+.goal-card .goal-state {
+  font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 20px;
+  background: #e7e3d8; color: var(--ink-3);
+}
+.goal-card .goal-text { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.5; }
+.goal-card .goal-fact { font-size: 12px; color: var(--ink-2); margin-top: 5px; line-height: 1.5; }
+.goal-card.goal-achieved { background: #eef6ee; border-color: #cde6cd; }
+.goal-card.goal-achieved .goal-state { background: #cde6cd; color: #2f7d32; }
+.goal-card.goal-failed { background: #f6ece8; border-color: #eccfce; }
+.goal-card.goal-failed .goal-state { background: #eccfce; color: #a8442b; }
+.goal-card.goal-pending { background: #f2f6fb; border-color: #d4e0ee; }
+.goal-card.goal-pending .goal-state { background: #d4e0ee; color: #2c5d8f; }
+.goal-card.goal-unknown { background: #f4f3f1; border-color: #e2e0db; }
+.goal-card.goal-unknown .goal-state { background: #e2e0db; color: var(--ink-3); }
+
+.sheet-block {
+  margin-top: 14px; padding: 12px 14px;
+  border-radius: 14px; background: #f7f5f0;
+  border: 1px solid var(--line, #ece6db);
+}
+.sheet-block .block-title {
+  font-size: 12px; font-weight: 700; color: var(--ink-3);
+  margin-bottom: 8px; letter-spacing: 0.5px;
+}
+.sheet-block .sheet-detail { font-size: 13px; color: var(--ink-2); line-height: 1.6; margin: 0; }
+.sheet-block .goal-card { margin: 0; background: #fff; border-color: var(--line, #ece6db); }
+
 /* ---------- 对局模式 ---------- */
 .game-entry {
   display: flex;
