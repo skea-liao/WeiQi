@@ -5,13 +5,14 @@
 
   var CHANGELOG = [
     {
-      v: '2.14.0', date: '2026-12-05', title: '经典棋局扩题库与分类筛选',
+      v: '2.15.0', date: '2026-12-05', title: '经典棋局变式题库扩编',
       items: [
-        '题库由 1 局扩到 4 局，覆盖 make-eyes / connect / capture 三语义各至少 1 题，覆盖角部、边部、中腹不同形状，路数以 9 / 13 路小棋盘为主',
-        '每题新增可选 category 字段（做活 / 提子 / 连接 / 杀棋），经典列表页新增分类筛选条，与棋盘筛选条并列，新字段可选、旧档归一化兜底',
-        '修复 connect 判定：改用引擎已有 Go.sameGroup 判定两锚点是否同属一块，修正旧实现比较 groupAt stones[0] 导致连通时仍判未达成的缺陷',
-        '每道新题经引擎验算目标可判定、可达成、非平凡（make-eyes 不得开局即达成、connect 不得开局已连通、capture 须能干净提掉目标块），验算脚本置于工作区外不入仓',
-        '经典列表卡片文案随 category 展示，来源与目标不变；路线与结算复用批次1已落地的 endKind / goal / goalAt / difficulty / score 口径，不改动'
+        '题库由 4 局扩到 7 局，新增 3 道变式题（classic-edge-02 边部直三提子 / classic-mid-03 中腹纵断连接 / classic-corner-02 角部两眼做活），与母题同语义、换形状/位置，覆盖三语义 make-eyes / connect / capture',
+        '变式与母题对应关系：capture 角部→边部形状、connect 横向→纵向方向、make-eyes 边部→角部眼位布局；id 沿用 classic-<部位>-<序号> 命名',
+        '3 道变式均经引擎验算目标可判定、可达成、非平凡（make-eyes 不得开局即达成、connect 不得开局已连通、capture 须能干净提掉目标块），验算脚本置于工作区外不入仓',
+        '目标模型复用批次1/2 已落地的 Classic.initGoal / evaluateGoal，不新引依赖、不新造判定逻辑，未改动已修复的 connect 判定（Go.sameGroup）',
+        '经典列表 / 筛选 / 卡片 / 路线 / 结算均走现有路径，变式题直接复用，不改动 endKind / goal / goalAt / difficulty / score 口径与 sanitizeRoutes 归一化',
+        '分叉对比（正解着法 vs 常见错手）本批降级未落地：方案 §6.4 批次3 定义为「两次路线分叉对比」，未定义每题分叉数据结构，强行落地将触及结算/回放核心口径，按降级条款仅追加变式题'
       ]
     },
     {
