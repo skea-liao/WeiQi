@@ -59,11 +59,13 @@
     });
   }
 
-  /* 把网络/HTTP 错误翻成可读原因，供失败提示使用 */
+  /* 把网络/HTTP 错误翻成可读原因，供失败提示使用。
+   * GitHub 对「Token 无 gist 权限」的请求用 404 隐藏资源，因此 404 实际是权限问题，
+   * 不能提示成「找不到云端存档」，否则会误导成云端没有数据。 */
   function errText(err) {
     if (err && err.status === 401) return 'Token 无效或已过期';
     if (err && err.status === 403) return 'Token 权限不足（需勾选 gist）';
-    if (err && err.status === 404) return '找不到云端存档';
+    if (err && err.status === 404) return 'Token 缺少 gist 权限（需用 classic Token 并勾选 gist）';
     if (err && err.status === 429) return '请求过于频繁，稍后重试';
     if (err && err.status) return 'HTTP ' + err.status;
     return (err && err.message) || '网络异常';
@@ -111,12 +113,14 @@
   }
 
   function status() {
+    var token = readToken();
     var meta = readMeta() || {};
     return {
-      loggedIn: !!readToken(),
+      loggedIn: !!token,
       login: meta.login || '',
       gistId: meta.gistId || null,
-      lastSyncAt: meta.lastSyncAt || 0
+      lastSyncAt: meta.lastSyncAt || 0,
+      tokenTail: token ? String(token).slice(-4) : ''
     };
   }
 

@@ -5,6 +5,14 @@
 
   var CHANGELOG = [
     {
+      v: '2.20.3', date: '2026-12-05', title: '云同步可辨识 Token 并一步更换',
+      items: [
+        '修复：列 Gist 返回 404 时提示「Token 缺少 gist 权限（需用 classic Token 并勾选 gist）」，不再误报「找不到云端存档」',
+        '「我的」页云端备份显示当前 Token 尾号 4 位，并新增「更换 GitHub Token」——直接粘贴新 Token 覆盖，无需先退出登录',
+        '登录弹窗注明须用 classic Token 并勾选 gist（细粒度 Token 不支持 gist）'
+      ]
+    },
+    {
       v: '2.20.2', date: '2026-12-05', title: '修复云同步「假成功」',
       items: [
         '修复：同步失败时不再误报「已与云端同步」，改为提示具体原因（Token 权限不足 / Token 无效 / 网络异常）',

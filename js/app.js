@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.20.2';
+  var APP_VERSION = '2.20.3';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3875,18 +3875,39 @@
       '</button>';
   }
 
-  /* 「我的」页云同步区：未登录显示登录入口；已登录显示登录名、上次同步时间与同步/退出操作 */
+  /* 「我的」页云同步区：未登录显示登录入口；已登录显示登录名、Token 尾号、上次同步时间与同步/换 Token/退出操作 */
   function cloudRows() {
     if (typeof CloudSync === 'undefined') return '';
     var st = CloudSync.status();
     if (!st.loggedIn) {
       return row('cloud-login', '云端备份', '粘贴 GitHub Token 后自动云同步');
     }
+    var tail = st.tokenTail ? ' · Token …' + esc(st.tokenTail) : '';
     var last = st.lastSyncAt
       ? ' · 上次同步 ' + fmtDateTime(st.lastSyncAt)
       : ' · 尚未同步';
-    return row('cloud-sync', '云端备份', '已登录 ' + esc(st.login) + last) +
+    return row('cloud-sync', '云端备份', '已登录 ' + esc(st.login) + tail + last) +
+      row('cloud-relogin', '更换 GitHub Token', st.tokenTail ? '当前尾号 ' + esc(st.tokenTail) : '') +
       row('cloud-logout', '退出 GitHub 登录', st.gistId ? '云端存档 ID ' + esc(st.gistId) : '');
+  }
+
+  /* 登录 / 更换 Token 共用的粘贴弹窗 */
+  function showCloudLoginDialog() {
+    showDialog(
+      '<div class="sheet">' +
+      '<h2>登录 GitHub</h2>' +
+      '<p>在 GitHub 生成一个带 <b>gist</b> 权限的 <b>classic</b> Token（细粒度 Token 不支持 gist），粘贴到下面即可。' +
+      '创建入口：<a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=weiqi-cloudsync" target="_blank" rel="noopener">github.com/settings/tokens/new</a></p>' +
+      '<p class="cloud-tip">Token 只保存在本机，用于读写你的 private Gist 存档。</p>' +
+      '<textarea id="cloud-token-text" class="note-textarea import-text" rows="4" placeholder="粘贴 ghp_ 开头的 Token…"></textarea>' +
+      '<div class="sheet-actions">' +
+      '<button class="btn primary block" data-act="cloud-login-save">登录并同步</button>' +
+      '<button class="btn ghost block" data-act="close-dialog">取消</button>' +
+      '</div>' +
+      '</div>'
+    );
+    var input = $('#cloud-token-text');
+    if (input) input.focus();
   }
 
   function viewMe() {
@@ -4686,25 +4707,11 @@
         break;
       }
       case 'me-export': exportSave(); break;
-      case 'cloud-login': {
+      case 'cloud-login':
+      case 'cloud-relogin':
         if (typeof CloudSync === 'undefined') break;
-        showDialog(
-          '<div class="sheet">' +
-          '<h2>登录 GitHub</h2>' +
-          '<p>在 GitHub 生成一个带 <b>gist</b> 权限的 Token，粘贴到下面即可。' +
-          '创建入口：<a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=weiqi-cloudsync" target="_blank" rel="noopener">github.com/settings/tokens/new</a></p>' +
-          '<p class="cloud-tip">Token 只保存在本机，用于读写你的 private Gist 存档。</p>' +
-          '<textarea id="cloud-token-text" class="note-textarea import-text" rows="4" placeholder="粘贴 ghp_ 开头的 Token…"></textarea>' +
-          '<div class="sheet-actions">' +
-          '<button class="btn primary block" data-act="cloud-login-save">登录并同步</button>' +
-          '<button class="btn ghost block" data-act="close-dialog">取消</button>' +
-          '</div>' +
-          '</div>'
-        );
-        var tokenInput = $('#cloud-token-text');
-        if (tokenInput) tokenInput.focus();
+        showCloudLoginDialog();
         break;
-      }
       case 'cloud-login-save': {
         if (typeof CloudSync === 'undefined') break;
         var tokenEl = $('#cloud-token-text');

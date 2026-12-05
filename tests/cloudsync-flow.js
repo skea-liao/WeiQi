@@ -341,6 +341,45 @@ var SUITE = [
     assert.ok(toastEl.textContent.indexOf('同步失败') >= 0, '失败应提示「同步失败」');
     assert.ok(toastEl.textContent.indexOf('Token 权限不足') >= 0, '失败应带具体原因');
     assert.ok(toastEl.textContent.indexOf('已与云端同步') < 0, '不应误报成功');
+  }],
+
+  ['列 Gist 404：提示 Token 缺少 gist 权限，不说找不到云端存档', async function () {
+    useRecorderCfg(false);
+    lsSet(TOKEN_KEY, 'tok-404');
+    mockFetch({
+      'https://api.github.com/user/gists': function () { return errRes(404); }
+    });
+    var r = await CloudSync.syncNow();
+    assert.strictEqual(r.pushed, false, '404 时不能报同步成功');
+    assert.ok(r.reason.indexOf('gist 权限') >= 0, '404 应提示缺少 gist 权限');
+    assert.ok(r.reason.indexOf('找不到云端存档') < 0, '不应说找不到云端存档');
+  }],
+
+  ['「我的」页显示 Token 尾号，更换 Token 后尾号随之更新', async function () {
+    mockFetch({
+      'https://api.github.com/user': function () { return jsonRes({ login: 'github-user' }); },
+      'https://api.github.com/user/gists': function () { return jsonRes([]); },
+      'https://api.github.com/gists': function () { return jsonRes({ id: 'gist-tail' }); }
+    });
+    var st = bootApp({ name: '测试棋' });
+    st.ls.setItem(TOKEN_KEY, 'ghp_aaaaaaaa1234');
+    st.ls.setItem(META_KEY, JSON.stringify({ login: 'github-user', localUpdatedAt: 0, lastSyncAt: 0 }));
+    delete require.cache[require.resolve('../js/app.js')];
+    require('../js/app.js');
+    clickAct('tab-me');
+    var html = document.querySelector('#app').textContent;
+    assert.ok(html.indexOf('…1234') >= 0, '应显示 Token 尾号 1234');
+    assert.ok($('[data-act="cloud-relogin"]'), '已登录应显示更换 Token 入口');
+
+    clickAct('cloud-relogin');
+    var ta = $('#cloud-token-text');
+    assert.ok(ta, '更换 Token 应直接弹出粘贴框，无需先退出登录');
+    ta.value = 'ghp_bbbbbbbb9999';
+    clickAct('cloud-login-save');
+    await sleep(40);
+    var html2 = document.querySelector('#app').textContent;
+    assert.ok(html2.indexOf('…9999') >= 0, '换 Token 后尾号应更新为 9999');
+    assert.strictEqual(st.ls.getItem(TOKEN_KEY), 'ghp_bbbbbbbb9999', '新 Token 应覆盖旧 Token');
   }]
 ];
 
