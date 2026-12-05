@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.16.0';
+  var APP_VERSION = '2.17.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -731,8 +731,8 @@
     }
     if (m > 0) {
       for (var k = 0; k < size; k++) {
-        s += '<text x="' + (k + 0.5 + m) + '" y="' + (m * 0.5) + '" text-anchor="middle" dominant-baseline="central" font-size="0.3" fill="#4a3724" fill-opacity="0.7" font-weight="600">' + COL_LABELS[k] + '</text>';
-        s += '<text x="' + (m * 0.5) + '" y="' + (k + 0.5 + m) + '" text-anchor="middle" dominant-baseline="central" font-size="0.3" fill="#4a3724" fill-opacity="0.7" font-weight="600">' + (size - k) + '</text>';
+        s += '<text x="' + (k + 0.5 + m) + '" y="' + (m * 0.5) + '" text-anchor="middle" dominant-baseline="central" font-size="0.32" fill="#1c130b" fill-opacity="0.95" font-weight="700">' + COL_LABELS[k] + '</text>';
+        s += '<text x="' + (m * 0.5) + '" y="' + (k + 0.5 + m) + '" text-anchor="middle" dominant-baseline="central" font-size="0.32" fill="#1c130b" fill-opacity="0.95" font-weight="700">' + (size - k) + '</text>';
       }
     }
     var hoshi = [];
