@@ -1,17 +1,11 @@
-/* 云同步：GitHub 设备码登录 + private Gist 单文档同步（方案 docs/云同步方案.md，定稿 2026-12-05）。
+/* 云同步：GitHub Token 登录 + private Gist 单文档同步（方案 docs/云同步方案.md，定稿 2026-12-05）。
  * 纯 fetch 实现，无 SDK 无依赖；token 与同步元数据存 localStorage。
+ * 登录：用户在 GitHub 生成带 gist 权限的 Token，粘贴进 App 校验后保存。
+ * 说明：GitHub 设备码接口（github.com/login/device/code）不返回 CORS 头，浏览器无法直接调用，故改用 Token。
  * 数据访问与提示回调由 app.js 经 CloudSync.init 注入，本模块不直接依赖 Store / DOM。 */
 (function (global) {
   'use strict';
 
-  /* GitHub OAuth App 的 client_id（设备码流程无 secret，可公开）。
-   * 前置：GitHub → Settings → Developer settings → OAuth Apps → New OAuth App，
-   * 必须勾选 Enable Device Flow，Redirect URI 必填（设备码流程不会真的跳转，任填本站地址即可），
-   * 不要勾 Expire user access tokens（本模块未实现 refresh_token 续期）。 */
-  var CLIENT_ID = 'Ov23liEHQZct8VQagBAk';
-
-  var DEVICE_URL = 'https://github.com/login/device/code';
-  var TOKEN_URL = 'https://github.com/login/oauth/access_token';
   var API = 'https://api.github.com';
   var GIST_FILE = 'weiqi-save.json';
   var GIST_DESC = 'weiqi-first-step 云存档';
@@ -21,7 +15,6 @@
   var META_KEY = 'weiqi-github-meta';
 
   var cfg = null; /* { getSave, isEmptyLocal, applyCloud, toast } */
-  var pending = null; /* 设备码流程上下文 { device_code, interval } */
   var pushTimer = null;
   var syncing = false;
 
@@ -53,9 +46,16 @@
       headers: headers,
       body: body ? JSON.stringify(body) : undefined
     }).then(function (res) {
-      if (!res || !res.ok) throw new Error('HTTP ' + (res && res.status));
+      if (!res) throw new Error('网络请求失败，请检查网络后重试');
+      if (!res.ok) {
+        var err = new Error('HTTP ' + res.status);
+        err.status = res.status;
+        throw err;
+      }
       if (typeof res.json === 'function') return res.json();
       return Promise.resolve(res);
+    }, function () {
+      throw new Error('网络请求失败，请检查网络后重试');
     });
   }
 
@@ -75,59 +75,21 @@
     return f && typeof f.content === 'string' ? JSON.parse(f.content) : null;
   }
 
-  /* ---------------- 登录：设备码流程 ---------------- */
+  /* ---------------- 登录：粘贴 Token ---------------- */
 
-  function login(onDeviceCode) {
-    var cid = (cfg && cfg.clientId) || CLIENT_ID;
-    if (!cid) return Promise.reject(new Error('GitHub 登录尚未配置（client_id 缺失）'));
-    return api('POST', DEVICE_URL, {
-      client_id: cid,
-      scope: 'gist read:user'
-    }).then(function (dc) {
-      pending = { device_code: dc.device_code, interval: dc.interval || 5 };
-      if (onDeviceCode) {
-        onDeviceCode({
-          userCode: dc.user_code,
-          verifyUrl: dc.verification_uri || 'https://github.com/login/device'
-        });
-      }
-      return poll();
-    });
-  }
-
-  function poll() {
-    var ctx = pending;
-    return new Promise(function (resolve, reject) {
-      function attempt() {
-        api('POST', TOKEN_URL, {
-          client_id: (cfg && cfg.clientId) || CLIENT_ID,
-          device_code: ctx.device_code,
-          grant_type: 'urn:ietf:params:oauth:grant-type:device_code'
-        }).then(function (r) {
-          if (r && r.access_token) {
-            try { global.localStorage.setItem(TOKEN_KEY, r.access_token); } catch (e) {}
-            return api('GET', API + '/user', null, r.access_token);
-          }
-          var err = new Error((r && r.error) || '授权失败');
-          err.pending = !!(r && (r.error === 'authorization_pending' || r.error === 'slow_down'));
-          throw err;
-        }).then(function (user) {
-          var meta = readMeta() || {};
-          meta.login = user.login;
-          writeMeta(meta);
-          pending = null;
-          resolve({ login: user.login, gistId: meta.gistId || null });
-        }, function (err) {
-          if (err && err.pending) {
-            if (err.message === 'slow_down') ctx.interval = (ctx.interval || 5) + 1;
-            setTimeout(attempt, (ctx.interval || 5) * 1000);
-            return;
-          }
-          pending = null;
-          reject(err);
-        });
-      }
-      attempt();
+  function loginWithToken(raw) {
+    var token = String(raw || '').trim();
+    if (!token) return Promise.reject(new Error('请先粘贴 GitHub Token'));
+    return api('GET', API + '/user', null, token).then(function (user) {
+      try { global.localStorage.setItem(TOKEN_KEY, token); } catch (e) {}
+      var meta = readMeta() || {};
+      meta.login = (user && user.login) || '';
+      writeMeta(meta);
+      return { login: meta.login, gistId: meta.gistId || null };
+    }, function (err) {
+      if (err && err.status === 401) throw new Error('Token 无效或已过期，请重新生成');
+      if (err && err.status === 403) throw new Error('Token 权限不足，请确认已勾选 gist');
+      throw err;
     });
   }
 
@@ -234,7 +196,7 @@
 
   global.CloudSync = {
     init: function (config) { cfg = config; },
-    login: login,
+    loginWithToken: loginWithToken,
     logout: logout,
     status: status,
     pull: pull,

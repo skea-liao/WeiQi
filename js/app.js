@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.20.0';
+  var APP_VERSION = '2.20.1';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3880,7 +3880,7 @@
     if (typeof CloudSync === 'undefined') return '';
     var st = CloudSync.status();
     if (!st.loggedIn) {
-      return row('cloud-login', '云端备份', '登录 GitHub 后自动云同步');
+      return row('cloud-login', '云端备份', '粘贴 GitHub Token 后自动云同步');
     }
     var last = st.lastSyncAt
       ? ' · 上次同步 ' + fmtDateTime(st.lastSyncAt)
@@ -4688,23 +4688,34 @@
       case 'me-export': exportSave(); break;
       case 'cloud-login': {
         if (typeof CloudSync === 'undefined') break;
-        CloudSync.login(function (dc) {
-          showDialog(
-            '<div class="sheet">' +
-            '<h2>GitHub 登录</h2>' +
-            '<p>打开 <a href="' + esc(dc.verifyUrl) + '">' + esc(dc.verifyUrl) + '</a>，输入用户码 <b>' + esc(dc.userCode) + '</b> 并授权「gist」权限。</p>' +
-            '<p class="cloud-poll">正在等待授权…（可关闭本窗口，登录在后台继续）</p>' +
-            '<div class="sheet-actions"><button class="btn ghost block" data-act="close-dialog">关闭</button></div>' +
-            '</div>'
-          );
-        }).then(function (res) {
-          closeDialog();
+        showDialog(
+          '<div class="sheet">' +
+          '<h2>登录 GitHub</h2>' +
+          '<p>在 GitHub 生成一个带 <b>gist</b> 权限的 Token，粘贴到下面即可。' +
+          '创建入口：<a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=weiqi-cloudsync" target="_blank" rel="noopener">github.com/settings/tokens/new</a></p>' +
+          '<p class="cloud-tip">Token 只保存在本机，用于读写你的 private Gist 存档。</p>' +
+          '<textarea id="cloud-token-text" class="note-textarea import-text" rows="4" placeholder="粘贴 ghp_ 开头的 Token…"></textarea>' +
+          '<div class="sheet-actions">' +
+          '<button class="btn primary block" data-act="cloud-login-save">登录并同步</button>' +
+          '<button class="btn ghost block" data-act="close-dialog">取消</button>' +
+          '</div>' +
+          '</div>'
+        );
+        var tokenInput = $('#cloud-token-text');
+        if (tokenInput) tokenInput.focus();
+        break;
+      }
+      case 'cloud-login-save': {
+        if (typeof CloudSync === 'undefined') break;
+        var tokenEl = $('#cloud-token-text');
+        var tokenValue = tokenEl ? tokenEl.value : '';
+        closeDialog();
+        CloudSync.loginWithToken(tokenValue).then(function (res) {
           toast('已登录 GitHub（' + res.login + '）');
           go('me');
           CloudSync.syncNow().then(function () { go('me'); }, function () {});
         }, function (err) {
-          closeDialog();
-          toast(err && err.message ? err.message : 'GitHub 登录失败，可稍后再试');
+          toast(err && err.message ? err.message : 'GitHub 登录失败，请检查 Token');
           go('me');
         });
         break;

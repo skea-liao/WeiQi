@@ -1,7 +1,7 @@
 /* 云同步流程：node tests/cloudsync-flow.js
- * mock fetch + 最小 DOM 覆盖：设备码拿码 → 轮询成功 → token 保存；
+ * mock fetch + 最小 DOM 覆盖：粘贴 Token 登录（成功 / 无效 / 空值）；
  * Gist 首次创建 / 已有则比较 updatedAt；本地为空用云端、云端新覆盖本地；
- * 推送防抖；登录态展示（真实 app.js「我的」页）。 */
+ * 推送防抖；「我的」页粘贴 Token 全流程（真实 app.js）。 */
 'use strict';
 
 global.window = global; // 模块直接引用 window
@@ -15,14 +15,19 @@ var CloudSync = global.CloudSync;
 
 var TOKEN_KEY = 'weiqi-github-token';
 var META_KEY = 'weiqi-github-meta';
-var STATE_KEY = 'weiqi-first-step:v1';
-var GAME_KEY = 'weiqi-game:v1';
 
 var passed = 0, failed = 0;
 
 async function t(name, fn) {
-  try { await fn(); passed++; console.log('  ok  ' + name); }
-  catch (e) { failed++; console.log('  FAIL ' + name + ' :: ' + e.message); }
+  try {
+    global.localStorage.clear();
+    await fn();
+    passed++;
+    console.log('  ok  ' + name);
+  } catch (e) {
+    failed++;
+    console.log('  FAIL ' + name + ' :: ' + e.message);
+  }
 }
 
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -31,12 +36,21 @@ function jsonRes(data) {
   return { ok: true, status: 200, json: function () { return Promise.resolve(data); } };
 }
 
+function errRes(status) {
+  return { ok: false, status: status, json: function () { return Promise.resolve({ message: 'error' }); } };
+}
+
 /* 按 URL 精确匹配的 fetch mock；handler 返回响应或响应工厂（第 n 次调用） */
 function mockFetch(routes) {
   var calls = [];
   global.fetch = function (url, opts) {
     var key = String(url).split('?')[0];
-    calls.push({ url: String(url), method: (opts && opts.method) || 'GET', body: opts && opts.body });
+    calls.push({
+      url: String(url),
+      method: (opts && opts.method) || 'GET',
+      body: opts && opts.body,
+      headers: (opts && opts.headers) || {}
+    });
     var route = routes[key];
     var out = typeof route === 'function' ? route(calls.length) : route;
     return Promise.resolve(out || jsonRes({}));
@@ -65,7 +79,6 @@ function useRecorderCfg(empty) {
   var applied = [];
   var toasts = [];
   CloudSync.init({
-    clientId: 'test-client',
     getSave: function () {
       return {
         study: { name: '测试棋', lessons: { 't-qi': true }, levels: {}, stats: { moves: 3 }, weakness: {}, mistakes: [] },
@@ -114,76 +127,52 @@ function clickAct(act) {
 }
 
 var SUITE = [
-  ['设备码拿码 → 轮询成功 → token 保存、登录态可见', async function () {
+  ['粘贴 Token 登录成功：校验 /user 后保存 token', async function () {
     var calls = mockFetch({
-      'https://github.com/login/device/code': function () {
-        return jsonRes({ user_code: 'ABCD-1234', verification_uri: 'https://github.com/login/device', device_code: 'dev-1', interval: 0.01, expires_in: 900 });
-      },
-      'https://github.com/login/oauth/access_token': function () {
-        return jsonRes({ access_token: 'tok-1', token_type: 'bearer' });
-      },
-      'https://api.github.com/user': function () {
-        return jsonRes({ login: 'tester' });
-      }
+      'https://api.github.com/user': function () { return jsonRes({ login: 'tester' }); }
     });
-    var seen = null;
-    CloudSync.init({ clientId: 'test-client' });
-    var res = await CloudSync.login(function (dc) { seen = dc; });
-    assert.strictEqual(seen.userCode, 'ABCD-1234', '用户码未回传 UI');
-    assert.ok(seen.verifyUrl.indexOf('github.com/login/device') >= 0, '验证链接缺失');
+    var res = await CloudSync.loginWithToken('  tok-1  ');
     assert.strictEqual(res.login, 'tester');
-    assert.strictEqual(lsGet(TOKEN_KEY), 'tok-1', 'token 未保存');
+    assert.strictEqual(lsGet(TOKEN_KEY), 'tok-1', 'token 未保存或未去除首尾空格');
     var st = CloudSync.status();
     assert.strictEqual(st.loggedIn, true);
     assert.strictEqual(st.login, 'tester');
-    assert.ok(calls.some(function (c) { return c.url.indexOf('/login/device/code') >= 0 && c.method === 'POST'; }), '未请求设备码');
-    assert.ok(calls.some(function (c) { return c.url.indexOf('/login/oauth/access_token') >= 0; }), '未轮询 token');
+    assert.strictEqual(calls.length, 1, '应只请求一次 /user');
+    assert.strictEqual(calls[0].method, 'GET');
+    assert.ok(calls[0].url.indexOf('/user') >= 0);
+    assert.strictEqual(calls[0].headers.Authorization, 'token tok-1', '未带 Authorization 头');
     CloudSync.logout();
     assert.strictEqual(CloudSync.status().loggedIn, false, '退出后应未登录');
+    assert.strictEqual(lsGet(TOKEN_KEY), null, '退出应清除 token');
   }],
 
-  ['轮询遇 authorization_pending 自动重试后成功', async function () {
-    var n = 0;
+  ['Token 无效（401）：中文提示且不保存 token', async function () {
     mockFetch({
-      'https://github.com/login/device/code': function () {
-        return jsonRes({ user_code: 'WXYZ-5678', verification_uri: 'https://github.com/login/device', device_code: 'dev-2', interval: 0.01, expires_in: 900 });
-      },
-      'https://github.com/login/oauth/access_token': function () {
-        n++;
-        return n === 1
-          ? jsonRes({ error: 'authorization_pending' })
-          : jsonRes({ access_token: 'tok-2', token_type: 'bearer' });
-      },
-      'https://api.github.com/user': function () {
-        return jsonRes({ login: 'tester2' });
-      }
+      'https://api.github.com/user': function () { return errRes(401); }
     });
-    CloudSync.init({ clientId: 'test-client' });
-    var res = await CloudSync.login(function () {});
-    assert.strictEqual(n, 2, 'pending 后应再轮询一次');    assert.strictEqual(res.login, 'tester2');
-    assert.strictEqual(lsGet(TOKEN_KEY), 'tok-2');
+    var msg = '';
+    try { await CloudSync.loginWithToken('bad-token'); } catch (e) { msg = e.message; }
+    assert.strictEqual(msg, 'Token 无效或已过期，请重新生成');
+    assert.strictEqual(lsGet(TOKEN_KEY), null, '失败不应保存 token');
+    assert.strictEqual(CloudSync.status().loggedIn, false);
   }],
 
-  ['云端为空：首次登录后本地数据自动创建 private Gist', async function () {
-    var cfg = useRecorderCfg(false);
+  ['空 Token：直接提示，不发请求', async function () {
+    var calls = mockFetch({});
+    var msg = '';
+    try { await CloudSync.loginWithToken('   '); } catch (e) { msg = e.message; }
+    assert.strictEqual(msg, '请先粘贴 GitHub Token');
+    assert.strictEqual(calls.length, 0, '空值不应发起请求');
+  }],
+
+  ['云端为空：登录后本地数据自动创建 private Gist', async function () {
+    useRecorderCfg(false);
     var calls = mockFetch({
-      'https://github.com/login/device/code': function () {
-        return jsonRes({ user_code: 'ABCD-1234', verification_uri: 'https://github.com/login/device', device_code: 'dev-1', interval: 0.01, expires_in: 900 });
-      },
-      'https://github.com/login/oauth/access_token': function () {
-        return jsonRes({ access_token: 'tok-3', token_type: 'bearer' });
-      },
-      'https://api.github.com/user': function () {
-        return jsonRes({ login: 'tester' });
-      },
-      'https://api.github.com/user/gists': function () {
-        return jsonRes([]); // 云端为空
-      },
-      'https://api.github.com/gists': function () {
-        return jsonRes({ id: 'gist-new' });
-      }
+      'https://api.github.com/user': function () { return jsonRes({ login: 'tester' }); },
+      'https://api.github.com/user/gists': function () { return jsonRes([]); },
+      'https://api.github.com/gists': function () { return jsonRes({ id: 'gist-new' }); }
     });
-    await CloudSync.login(function () {});
+    await CloudSync.loginWithToken('tok-3');
     var r = await CloudSync.syncNow();
     assert.strictEqual(r.pulled, false, '云端为空不应拉取采纳');
     assert.strictEqual(r.pushed, true);
@@ -254,7 +243,7 @@ var SUITE = [
   }],
 
   ['推送防抖：多次保存只排一个定时器，触发后 PATCH 已有 Gist', async function () {
-    var cfg = useRecorderCfg(false);
+    useRecorderCfg(false);
     lsSet(META_KEY, { gistId: 'gist-1', localUpdatedAt: 1000, login: 'tester' });
     lsSet(TOKEN_KEY, 'tok-7');
     var calls = mockFetch({
@@ -284,38 +273,40 @@ var SUITE = [
   }],
 
   ['推送失败静默放弃：返回 pushed:false 不抛错', async function () {
-    var cfg = useRecorderCfg(false);
+    useRecorderCfg(false);
     lsSet(TOKEN_KEY, 'tok-8');
     mockFetch({
-      'https://api.github.com/user/gists': function () {
-        return { ok: false, status: 500, json: function () { return Promise.resolve({}); } };
-      }
+      'https://api.github.com/user/gists': function () { return errRes(500); }
     });
     var r = await CloudSync.push();
     assert.strictEqual(r.pushed, false);
   }],
 
-  ['「我的」页登录态展示：未登录显示入口，登录后显示用户名与同步/退出', async function () {
-    var calls = mockFetch({
-      'https://api.github.com/user/gists': function () { return jsonRes([]); }
+  ['「我的」页：粘贴 Token 登录后显示用户名与同步/退出', async function () {
+    mockFetch({
+      'https://api.github.com/user': function () { return jsonRes({ login: 'github-user' }); },
+      'https://api.github.com/user/gists': function () { return jsonRes([]); },
+      'https://api.github.com/gists': function () { return jsonRes({ id: 'gist-new' }); }
     });
     var st = bootApp({ name: '测试棋' });
     clickAct('tab-me');
-    assert.ok($('[data-act="cloud-login"]'), '未登录应显示 GitHub 登录入口');
+    assert.ok($('[data-act="cloud-login"]'), '未登录应显示登录入口');
     assert.ok(!$('[data-act="cloud-sync"]'), '未登录不应显示立即同步');
 
-    /* 模拟已登录（token + 元数据），走真实拉取路径 */
-    st.ls.setItem(TOKEN_KEY, 'tok-9');
-    st.ls.setItem(META_KEY, JSON.stringify({ login: 'github-user', localUpdatedAt: 0, lastSyncAt: 1730000000000 }));
-    delete require.cache[require.resolve('../js/app.js')];
-    require('../js/app.js');
-    clickAct('tab-me');
-    assert.ok($('[data-act="cloud-sync"]'), '已登录应显示立即同步');
-    assert.ok($('[data-act="cloud-logout"]'), '已登录应显示退出登录');
+    clickAct('cloud-login');
+    var ta = $('#cloud-token-text');
+    assert.ok(ta, '登录弹窗应有 Token 输入框');
+    assert.ok($('[data-act="cloud-login-save"]'), '登录弹窗应有登录并同步按钮');
+    ta.value = 'tok-live';
+    clickAct('cloud-login-save');
+    await sleep(50);
+
+    assert.ok($('[data-act="cloud-sync"]'), '登录后应显示立即同步');
+    assert.ok($('[data-act="cloud-logout"]'), '登录后应显示退出登录');
     var syncRow = $('[data-act="cloud-sync"]');
     assert.ok(syncRow.textContent.indexOf('github-user') >= 0, '应显示登录用户名');
     assert.ok(syncRow.textContent.indexOf('上次同步') >= 0, '应显示上次同步时间');
-    await sleep(20); // 等启动拉取落定
+    assert.strictEqual(st.ls.getItem(TOKEN_KEY), 'tok-live', 'token 应存进本机');
 
     clickAct('cloud-logout');
     assert.ok($('[data-act="cloud-login"]'), '退出后应回到登录入口');

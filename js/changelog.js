@@ -5,6 +5,14 @@
 
   var CHANGELOG = [
     {
+      v: '2.20.1', date: '2026-12-05', title: '云同步登录改为粘贴 Token',
+      items: [
+        '修复：GitHub 设备码接口不支持浏览器跨域（登录报 Failed to fetch），云同步登录改为粘贴 GitHub Token',
+        '登录弹窗内置 Token 创建入口（预勾 gist 权限），校验通过后只存本机；无效/权限不足给中文提示',
+        '同步逻辑不变：private Gist 单文档、保存后 10 秒防抖推送、启动与登录时自动拉取'
+      ]
+    },
+    {
       v: '2.20.0', date: '2026-12-05', title: 'GitHub 云同步',
       items: [
         '新增 GitHub 云同步：设备码登录 GitHub，存档自动同步到 private Gist，换设备登录即恢复',
