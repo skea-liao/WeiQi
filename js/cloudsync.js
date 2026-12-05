@@ -59,6 +59,16 @@
     });
   }
 
+  /* 把网络/HTTP 错误翻成可读原因，供失败提示使用 */
+  function errText(err) {
+    if (err && err.status === 401) return 'Token 无效或已过期';
+    if (err && err.status === 403) return 'Token 权限不足（需勾选 gist）';
+    if (err && err.status === 404) return '找不到云端存档';
+    if (err && err.status === 429) return '请求过于频繁，稍后重试';
+    if (err && err.status) return 'HTTP ' + err.status;
+    return (err && err.message) || '网络异常';
+  }
+
   /* 按 description 标识找到本应用的 Gist，没有返回 null */
   function findGist(token) {
     return api('GET', API + '/user/gists?per_page=100', null, token).then(function (list) {
@@ -135,13 +145,14 @@
         return { adopted: true, reason: empty ? 'empty' : 'newer' };
       }
       return { adopted: false };
-    }, function () { return { adopted: false }; });
+    }, function (err) { return { adopted: false, error: errText(err) }; });
   }
 
-  /* 推送本地到云端（private Gist 单文档），失败静默放弃。 */
+  /* 推送本地到云端（private Gist 单文档）。
+   * 失败不抛错，但必须返回 pushed:false + reason，供调用方提示真实原因。 */
   function push() {
     var token = readToken();
-    if (!token || !cfg) return Promise.resolve({ pushed: false });
+    if (!token || !cfg) return Promise.resolve({ pushed: false, reason: '未登录' });
     var save = cfg.getSave();
     var content = {
       app: 'weiqi-first-step',
@@ -163,8 +174,10 @@
         meta.lastSyncAt = Date.now();
         writeMeta(meta);
         return { pushed: true, gistId: meta.gistId };
+      }, function (err) {
+        return { pushed: false, reason: errText(err) };
       });
-    }, function () { return { pushed: false }; });
+    }, function (err) { return { pushed: false, reason: errText(err) }; });
   }
 
   function buildFiles(text) {
@@ -182,16 +195,28 @@
     }, PUSH_DEBOUNCE_MS);
   }
 
-  /* 手动触发一次全量同步：先拉取（必要时恢复本地），再推送 */
+  /* 手动触发一次全量同步：先拉取（必要时恢复本地），再推送。
+   * 永不 reject：返回 { pulled, pushed, skipped, reason }，失败时 pushed=false 且带原因。
+   * 调用方必须按 pushed 判断，避免把「静默失败」当成同步成功。 */
   function syncNow() {
-    if (syncing) return Promise.resolve({ skipped: true });
+    if (syncing) {
+      return Promise.resolve({ pulled: false, pushed: false, skipped: true, reason: '同步进行中' });
+    }
     syncing = true;
+    function done(r) { syncing = false; return r; }
     return pull().then(function (r) {
-      return push().then(function () {
-        syncing = false;
-        return { pulled: r.adopted, pushed: true };
-      }, function (e) { syncing = false; throw e; });
-    }, function (e) { syncing = false; throw e; });
+      return push().then(function (p) {
+        return done({
+          pulled: !!r.adopted,
+          pushed: !!p.pushed,
+          skipped: false,
+          gistId: p.gistId || null,
+          reason: p.pushed ? '' : (p.reason || '推送失败')
+        });
+      });
+    }, function (err) {
+      return done({ pulled: false, pushed: false, skipped: false, reason: errText(err) });
+    });
   }
 
   global.CloudSync = {

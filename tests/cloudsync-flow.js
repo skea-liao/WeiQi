@@ -282,6 +282,18 @@ var SUITE = [
     assert.strictEqual(r.pushed, false);
   }],
 
+  ['列 Gist 403：syncNow 必须返回失败原因，不能算成功', async function () {
+    useRecorderCfg(false);
+    lsSet(TOKEN_KEY, 'tok-403');
+    mockFetch({
+      'https://api.github.com/user/gists': function () { return errRes(403); }
+    });
+    var r = await CloudSync.syncNow();
+    assert.strictEqual(r.pushed, false, '403 时不能报同步成功');
+    assert.strictEqual(r.skipped, false);
+    assert.strictEqual(r.reason, 'Token 权限不足（需勾选 gist）');
+  }],
+
   ['「我的」页：粘贴 Token 登录后显示用户名与同步/退出', async function () {
     mockFetch({
       'https://api.github.com/user': function () { return jsonRes({ login: 'github-user' }); },
@@ -312,6 +324,23 @@ var SUITE = [
     assert.ok($('[data-act="cloud-login"]'), '退出后应回到登录入口');
     assert.ok(!$('[data-act="cloud-logout"]'), '退出后不应再显示退出按钮');
     assert.strictEqual(st.ls.getItem(TOKEN_KEY), null, '退出应清除 token');
+  }],
+
+  ['「我的」页：同步失败提示具体原因，不弹成功文案', async function () {
+    mockFetch({
+      'https://api.github.com/user/gists': function () { return errRes(403); }
+    });
+    var st = bootApp({ name: '测试棋' });
+    st.ls.setItem(TOKEN_KEY, 'tok-403b');
+    delete require.cache[require.resolve('../js/app.js')];
+    require('../js/app.js');
+    clickAct('tab-me');
+    clickAct('cloud-sync');
+    await sleep(30);
+    var toastEl = document.querySelector('#toast');
+    assert.ok(toastEl.textContent.indexOf('同步失败') >= 0, '失败应提示「同步失败」');
+    assert.ok(toastEl.textContent.indexOf('Token 权限不足') >= 0, '失败应带具体原因');
+    assert.ok(toastEl.textContent.indexOf('已与云端同步') < 0, '不应误报成功');
   }]
 ];
 

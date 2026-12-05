@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.20.1';
+  var APP_VERSION = '2.20.2';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -4711,9 +4711,14 @@
         var tokenValue = tokenEl ? tokenEl.value : '';
         closeDialog();
         CloudSync.loginWithToken(tokenValue).then(function (res) {
-          toast('已登录 GitHub（' + res.login + '）');
+          toast('已登录 GitHub（' + res.login + '），正在同步…');
           go('me');
-          CloudSync.syncNow().then(function () { go('me'); }, function () {});
+          /* 登录后立刻同步一次；按真实结果提示，避免「假成功」 */
+          CloudSync.syncNow().then(function (r) {
+            if (r && r.pushed) toast('已登录并同步完成');
+            else if (!(r && r.skipped)) toast('已登录，但同步失败：' + ((r && r.reason) || '未知原因'));
+            go('me');
+          });
         }, function (err) {
           toast(err && err.message ? err.message : 'GitHub 登录失败，请检查 Token');
           go('me');
@@ -4722,11 +4727,10 @@
       }
       case 'cloud-sync': {
         if (typeof CloudSync === 'undefined') break;
-        CloudSync.syncNow().then(function () {
-          toast('已与云端同步');
-          go('me');
-        }, function () {
-          toast('同步失败，稍后自动重试');
+        CloudSync.syncNow().then(function (r) {
+          if (r && r.pushed) toast(r.pulled ? '已从云端恢复并同步' : '已与云端同步');
+          else if (r && r.skipped) toast('同步进行中，请稍候');
+          else toast('同步失败：' + ((r && r.reason) || '未知原因'));
           go('me');
         });
         break;
