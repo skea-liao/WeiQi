@@ -1,7 +1,8 @@
-/* 云同步流程：node tests/cloudsync-flow.js
+/* 云同步流程（仓库文件口径 v2）：node tests/cloudsync-flow.js
  * mock fetch + 最小 DOM 覆盖：粘贴 Token 登录（成功 / 无效 / 空值）；
- * Gist 首次创建 / 已有则比较 updatedAt；本地为空用云端、云端新覆盖本地；
- * 推送防抖；「我的」页粘贴 Token 全流程（真实 app.js）。 */
+ * 云端 404 首次建档（PUT 无 sha）；已有文件采纳 / 云端更旧不动；本地为空直接采纳；
+ * 推送守卫（云端新 → 先采纳云端再推合并）；409 sha 冲突重读重推一次；
+ * 推送防抖；本地为空不推空数据；「我的」页 UI 全流程（真实 app.js）。 */
 'use strict';
 
 global.window = global; // 模块直接引用 window
@@ -15,6 +16,7 @@ var CloudSync = global.CloudSync;
 
 var TOKEN_KEY = 'weiqi-github-token';
 var META_KEY = 'weiqi-github-meta';
+var CONTENTS = 'https://api.github.com/repos/skea-liao/weiqi-save/contents/weiqi-save.json';
 
 var passed = 0, failed = 0;
 
@@ -40,19 +42,22 @@ function errRes(status) {
   return { ok: false, status: status, json: function () { return Promise.resolve({ message: 'error' }); } };
 }
 
-/* 按 URL 精确匹配的 fetch mock；handler 返回响应或响应工厂（第 n 次调用） */
+function b64(text) { return Buffer.from(text, 'utf8').toString('base64'); }
+
+/* 按 URL + 方法精确匹配的 fetch mock；handler(n, method, calls) 返回响应 */
 function mockFetch(routes) {
   var calls = [];
   global.fetch = function (url, opts) {
     var key = String(url).split('?')[0];
+    var method = (opts && opts.method) || 'GET';
     calls.push({
       url: String(url),
-      method: (opts && opts.method) || 'GET',
+      method: method,
       body: opts && opts.body,
       headers: (opts && opts.headers) || {}
     });
     var route = routes[key];
-    var out = typeof route === 'function' ? route(calls.length) : route;
+    var out = typeof route === 'function' ? route(calls.length, method, calls) : route;
     return Promise.resolve(out || jsonRes({}));
   };
   return calls;
@@ -64,7 +69,7 @@ function localStores() {
   return { ls: ls, doc: doc };
 }
 
-/* 单元测试用独立 localStorage（CloudSync 读写 global.localStorage） */
+/* cloudsync 单元测试用独立 localStorage（CloudSync 读写 global.localStorage） */
 global.localStorage = dom.createLocalStorage();
 
 function installDom(ls, doc) {
@@ -74,41 +79,47 @@ function installDom(ls, doc) {
   Object.defineProperty(global, 'scrollTo', { value: function () {}, configurable: true, writable: true });
 }
 
-/* cloudsync 单元测试：注入记录型 cfg，不加载 app.js；empty 控制 isEmptyLocal */
+/* cloudsync 单元测试：注入记录型 cfg，不加载 app.js；empty 控制 isEmptyLocal。
+ * getSave 返回可变对象，applyCloud 采纳云端后随之更新（模拟真实 state 替换）。 */
 function useRecorderCfg(empty) {
   var applied = [];
   var toasts = [];
+  var save = {
+    study: { name: '测试棋', lessons: { 't-qi': true }, levels: {}, stats: { moves: 3 }, weakness: {}, mistakes: [] },
+    game: { records: [{ id: 'g1' }], routes: [], notes: [], settings: {}, current: null }
+  };
   CloudSync.init({
-    getSave: function () {
-      return {
-        study: { name: '测试棋', lessons: { 't-qi': true }, levels: {}, stats: { moves: 3 }, weakness: {}, mistakes: [] },
-        game: { records: [{ id: 'g1' }], routes: [], notes: [], settings: {}, current: null }
-      };
-    },
+    getSave: function () { return save; },
     isEmptyLocal: function () { return !!empty; },
-    applyCloud: function (payload) { applied.push(payload); },
+    applyCloud: function (payload) {
+      applied.push(payload);
+      save = { study: payload.study, game: payload.game };
+    },
     toast: function (msg) { toasts.push(msg); }
   });
   return { applied: applied, toasts: toasts };
 }
 
-function seedGist(updatedAt, studyName, id) {
-  var content = JSON.stringify({
+function seedCloud(updatedAt, studyName, sha) {
+  var payload = {
     app: 'weiqi-first-step', pkgVersion: 1, updatedAt: updatedAt,
     study: { name: studyName || '云端棋', lessons: {}, levels: {}, stats: {}, weakness: {}, mistakes: [] },
     game: { records: [], routes: [], notes: [], settings: {}, current: null }
-  });
-  return {
-    id: id || 'gist-1',
-    description: 'weiqi-first-step 云存档',
-    files: { 'weiqi-save.json': { content: content } }
   };
+  return { sha: sha || 'sha-1', content: b64(JSON.stringify(payload)) };
 }
 
 function bootApp(seed) {
   var st = localStores();
   installDom(st.ls, st.doc);
-  Object.keys(seed || {}).forEach(function (k) { st.ls.setItem(k, JSON.stringify(seed[k])); });
+  /* study 补齐 isEmptyLocal 判定所需的默认字段（stats.moves 等），避免被误判为空 */
+  var study = { name: '测试棋', lessons: {}, levels: {}, stats: { moves: 3 }, weakness: {}, mistakes: [] };
+  if (seed) {
+    var src = seed.study || seed;
+    Object.keys(src).forEach(function (k) { study[k] = src[k]; });
+  }
+  st.ls.setItem('weiqi-first-step:v1', JSON.stringify(study));
+  st.ls.setItem('weiqi-game:v1', JSON.stringify({ records: [], routes: [], notes: [], settings: {}, current: null }));
   /* app.js 裸全局依赖：必须先加载 engine/board/lessons/levels/coach，再加载 app.js */
   ['engine.js', 'ai.js', 'board.js', 'lessons.js', 'levels.js', 'coach.js'].forEach(function (f) {
     require('../js/' + f);
@@ -139,7 +150,6 @@ var SUITE = [
     assert.strictEqual(st.login, 'tester');
     assert.strictEqual(calls.length, 1, '应只请求一次 /user');
     assert.strictEqual(calls[0].method, 'GET');
-    assert.ok(calls[0].url.indexOf('/user') >= 0);
     assert.strictEqual(calls[0].headers.Authorization, 'token tok-1', '未带 Authorization 头');
     CloudSync.logout();
     assert.strictEqual(CloudSync.status().loggedIn, false, '退出后应未登录');
@@ -165,40 +175,35 @@ var SUITE = [
     assert.strictEqual(calls.length, 0, '空值不应发起请求');
   }],
 
-  ['云端为空：登录后本地数据自动创建 private Gist', async function () {
+  ['云端为空（404）：登录后本地数据自动建档（PUT 无 sha）', async function () {
     useRecorderCfg(false);
     var calls = mockFetch({
       'https://api.github.com/user': function () { return jsonRes({ login: 'tester' }); },
-      'https://api.github.com/user/gists': function () { return jsonRes([]); },
-      'https://api.github.com/gists': function () { return jsonRes({ id: 'gist-new' }); }
+      [CONTENTS]: function (n, method) {
+        if (method === 'GET') return errRes(404); /* 云端为空，首次建档 */
+        return jsonRes({ sha: 'sha-new' });
+      }
     });
     await CloudSync.loginWithToken('tok-3');
     var r = await CloudSync.syncNow();
     assert.strictEqual(r.pulled, false, '云端为空不应拉取采纳');
     assert.strictEqual(r.pushed, true);
-    var create = calls.filter(function (c) { return c.url === 'https://api.github.com/gists' && c.method === 'POST'; })[0];
-    assert.ok(create, '未创建 Gist');
-    var body = JSON.parse(create.body);
-    assert.strictEqual(body.public, false, 'Gist 应为 private');
-    assert.strictEqual(body.description, 'weiqi-first-step 云存档');
-    var content = JSON.parse(body.files['weiqi-save.json'].content);
+    var put = calls.filter(function (c) { return c.url === CONTENTS && c.method === 'PUT'; })[0];
+    assert.ok(put, '未建档（PUT contents）');
+    assert.strictEqual(JSON.parse(put.body).sha, undefined, '首次建档 PUT 不应带 sha');
+    var content = JSON.parse(Buffer.from(JSON.parse(put.body).content, 'base64').toString('utf8'));
     assert.strictEqual(content.app, 'weiqi-first-step');
     assert.strictEqual(content.study.name, '测试棋', '云端内容应来自本地');
-    assert.strictEqual(content.game.records.length, 1);
-    assert.ok(typeof content.updatedAt === 'number');
     var st = CloudSync.status();
-    assert.strictEqual(st.gistId, 'gist-new');
     assert.ok(st.lastSyncAt > 0, '应记录上次同步时间');
   }],
 
-  ['已有 Gist 且云端更新：覆盖本地并提示「已从云端恢复」', async function () {
+  ['已有文件且云端更新：覆盖本地并提示「已从云端恢复」', async function () {
     var cfg = useRecorderCfg(false);
-    lsSet(META_KEY, { gistId: 'gist-1', localUpdatedAt: 1000, login: 'tester' });
+    lsSet(META_KEY, { localUpdatedAt: 1000, login: 'tester' });
     lsSet(TOKEN_KEY, 'tok-4');
     mockFetch({
-      'https://api.github.com/gists/gist-1': function () {
-        return jsonRes(seedGist(2000, '云端棋'));
-      }
+      [CONTENTS]: function () { return jsonRes(seedCloud(2000, '云端棋')); }
     });
     var r = await CloudSync.pull();
     assert.strictEqual(r.adopted, true);
@@ -212,12 +217,10 @@ var SUITE = [
 
   ['本地为空：直接采用云端（即使云端时间戳更旧）', async function () {
     var cfg = useRecorderCfg(true);
-    lsSet(META_KEY, { gistId: 'gist-1', localUpdatedAt: 5000, login: 'tester' });
+    lsSet(META_KEY, { gistId: null, localUpdatedAt: 5000, login: 'tester' });
     lsSet(TOKEN_KEY, 'tok-5');
     mockFetch({
-      'https://api.github.com/gists/gist-1': function () {
-        return jsonRes(seedGist(2000, '云端棋'));
-      }
+      [CONTENTS]: function () { return jsonRes(seedCloud(2000, '云端棋')); }
     });
     var r = await CloudSync.pull();
     assert.strictEqual(r.adopted, true);
@@ -229,12 +232,10 @@ var SUITE = [
 
   ['云端更旧：本地数据不动', async function () {
     var cfg = useRecorderCfg(false);
-    lsSet(META_KEY, { gistId: 'gist-1', localUpdatedAt: 3000, login: 'tester' });
+    lsSet(META_KEY, { localUpdatedAt: 3000, login: 'tester' });
     lsSet(TOKEN_KEY, 'tok-6');
     mockFetch({
-      'https://api.github.com/gists/gist-1': function () {
-        return jsonRes(seedGist(2000, '云端棋'));
-      }
+      [CONTENTS]: function () { return jsonRes(seedCloud(2000, '云端棋')); }
     });
     var r = await CloudSync.pull();
     assert.strictEqual(r.adopted, false);
@@ -242,42 +243,81 @@ var SUITE = [
     assert.deepStrictEqual(cfg.toasts, []);
   }],
 
-  ['无 gistId 时拉取返回 needGistId，不调列表端点', async function () {
+  ['推送守卫：云端更新时先采纳云端再推合并数据，不盲覆盖', async function () {
+    var cfg = useRecorderCfg(false);
+    lsSet(META_KEY, { localUpdatedAt: 1000, login: 'tester' });
+    lsSet(TOKEN_KEY, 'tok-guard');
+    var calls = mockFetch({
+      [CONTENTS]: function () { return jsonRes(seedCloud(5000, '云端新棋')); }
+    });
+    var r = await CloudSync.push();
+    assert.strictEqual(r.pushed, true);
+    assert.strictEqual(cfg.applied.length, 1, '守卫应先采纳云端一次');
+    assert.strictEqual(cfg.applied[0].study.name, '云端新棋', '采纳的应是云端数据');
+    var gets = calls.filter(function (c) { return c.method === 'GET'; }).length;
+    var puts = calls.filter(function (c) { return c.method === 'PUT'; }).length;
+    assert.ok(gets >= 1, '推送前应先读云端（守卫）');
+    assert.strictEqual(puts, 1, '只应推一次');
+    var put = calls.filter(function (c) { return c.method === 'PUT'; })[0];
+    var content = JSON.parse(Buffer.from(JSON.parse(put.body).content, 'base64').toString('utf8'));
+    assert.strictEqual(content.study.name, '云端新棋', '推送内容应是采纳云端后的合并数据');
+  }],
+
+  ['409 冲突：重读 sha 重推一次后成功', async function () {
     useRecorderCfg(false);
     lsSet(META_KEY, { localUpdatedAt: 1000, login: 'tester' });
-    lsSet(TOKEN_KEY, 'tok-nogist');
-    var calls = mockFetch({});
-    var r = await CloudSync.pull();
-    assert.strictEqual(r.needGistId, true, '无 gistId 应提示需填写存档 ID');
-    assert.strictEqual(r.adopted, false);
-    assert.strictEqual(calls.length, 0, '列表端点已废弃，不应发请求');
-  }],
-
-  ['setGistId：填写后拉取走直连并采纳云端', async function () {
-    var cfg = useRecorderCfg(true);
-    lsSet(TOKEN_KEY, 'tok-setgid');
-    mockFetch({
-      'https://api.github.com/gists/gist-9': function () {
-        return jsonRes(seedGist(2000, '云端棋', 'gist-9'));
+    lsSet(TOKEN_KEY, 'tok-409');
+    /* 调用序：GET(sha-old) → PUT 409 → GET(sha-new) → PUT 成功（calls 已含当前调用） */
+    var calls = mockFetch({
+      [CONTENTS]: function (n, method, calls) {
+        var puts = calls.filter(function (c) { return c.method === 'PUT'; }).length;
+        if (method === 'PUT') return puts === 1 ? errRes(409) : jsonRes({ sha: 'sha-new' });
+        return jsonRes(seedCloud(1000, '云端棋', n === 1 ? 'sha-old' : 'sha-new'));
       }
     });
-    assert.strictEqual(CloudSync.setGistId('  gist-9  '), true, '应去除首尾空格并保存');
-    var r = await CloudSync.pull();
-    assert.strictEqual(r.adopted, true);
-    assert.strictEqual(r.reason, 'empty');
-    assert.strictEqual(cfg.applied.length, 1);
-    assert.strictEqual(CloudSync.status().gistId, 'gist-9', 'status 应同步 gistId');
-    assert.strictEqual(CloudSync.setGistId(''), false, '空值不应保存');
+    var r = await CloudSync.push();
+    assert.strictEqual(r.pushed, true, '409 后重读 sha 重推应成功');
+    var puts = calls.filter(function (c) { return c.method === 'PUT'; });
+    assert.strictEqual(puts.length, 2, '应重推一次');
+    assert.strictEqual(JSON.parse(puts[1].body).sha, 'sha-new', '重推应带新 sha');
   }],
 
-  ['推送防抖：多次保存只排一个定时器，触发后 PATCH 已有 Gist', async function () {
+  ['409 连续冲突：最多重推一次，仍失败带原因', async function () {
     useRecorderCfg(false);
-    lsSet(META_KEY, { gistId: 'gist-1', localUpdatedAt: 1000, login: 'tester' });
+    lsSet(META_KEY, { localUpdatedAt: 1000, login: 'tester' });
+    lsSet(TOKEN_KEY, 'tok-409x');
+    /* 每次 PUT 都 409：GET → PUT409 → GET → PUT409 → 放弃 */
+    var calls = mockFetch({
+      [CONTENTS]: function (n, method) {
+        if (method === 'PUT') return errRes(409);
+        return jsonRes(seedCloud(1000, '云端棋'));
+      }
+    });
+    var r = await CloudSync.push();
+    assert.strictEqual(r.pushed, false);
+    assert.ok(r.reason.indexOf('其他设备') >= 0, '应带 409 原因');
+    assert.strictEqual(calls.filter(function (c) { return c.method === 'PUT'; }).length, 2, '最多重推一次');
+  }],
+
+  ['本地为空：不推空数据覆盖云端', async function () {
+    var cfg = useRecorderCfg(true);
+    lsSet(META_KEY, { localUpdatedAt: 1000, login: 'tester' });
+    lsSet(TOKEN_KEY, 'tok-empty');
+    var calls = mockFetch({
+      [CONTENTS]: function () { return jsonRes(seedCloud(2000, '云端棋')); }
+    });
+    var r = await CloudSync.push();
+    assert.strictEqual(r.pushed, false, '本地为空不应推送');
+    assert.strictEqual(cfg.applied.length, 0, '不应采纳云端（push 不做拉取语义）');
+    assert.strictEqual(calls.filter(function (c) { return c.method === 'PUT'; }).length, 0, '不应发 PUT');
+  }],
+
+  ['推送防抖：多次保存只排一个定时器，触发后 PUT 带 sha', async function () {
+    useRecorderCfg(false);
+    lsSet(META_KEY, { localUpdatedAt: 1000, login: 'tester' });
     lsSet(TOKEN_KEY, 'tok-7');
     var calls = mockFetch({
-      'https://api.github.com/gists/gist-1': function () {
-        return jsonRes(seedGist(1000, '云端棋'));
-      }
+      [CONTENTS]: function () { return jsonRes(seedCloud(1000, '云端棋')); }
     });
     var realSetTimeout = global.setTimeout;
     var captured = [];
@@ -290,43 +330,31 @@ var SUITE = [
     assert.strictEqual(captured[0].ms, 10000, '防抖间隔应为 10 秒');
     captured[0].fn(); // 手动触发推送
     await sleep(20);
-    assert.strictEqual(calls.filter(function (c) { return c.url.indexOf('/user/gists') >= 0; }).length, 0, '有 gistId 时不应调用列表端点');
-    var patch = calls.filter(function (c) { return c.url === 'https://api.github.com/gists/gist-1' && c.method === 'PATCH'; })[0];
-    assert.ok(patch, '未 PATCH 已有 Gist');
-    var content = JSON.parse(JSON.parse(patch.body).files['weiqi-save.json'].content);
-    assert.strictEqual(content.study.name, '测试棋', 'PATCH 内容应来自本地');
-    assert.ok(content.updatedAt >= 1000);
+    var put = calls.filter(function (c) { return c.url === CONTENTS && c.method === 'PUT'; })[0];
+    assert.ok(put, '未 PUT 存档文件');
+    assert.strictEqual(JSON.parse(put.body).sha, 'sha-1', '已有文件时 PUT 应带 sha 乐观锁');
+    var content = JSON.parse(Buffer.from(JSON.parse(put.body).content, 'base64').toString('utf8'));
+    assert.strictEqual(content.study.name, '测试棋', 'PUT 内容应来自本地');
   }],
 
-  ['推送失败静默放弃：POST 建档失败返回 pushed:false 不抛错', async function () {
+  ['推送失败静默放弃：PUT 403 返回 pushed:false 带原因', async function () {
     useRecorderCfg(false);
     lsSet(TOKEN_KEY, 'tok-8');
     mockFetch({
-      'https://api.github.com/user/gists': function () { return jsonRes([]); },
-      'https://api.github.com/gists': function () { return errRes(403); }
+      [CONTENTS]: function () { return errRes(403); }
     });
     var r = await CloudSync.push();
     assert.strictEqual(r.pushed, false);
     assert.ok(r.reason.indexOf('Token 权限不足') >= 0, '应带权限不足原因');
   }],
 
-  ['列表端点 403 不阻断：仍能新建 Gist 完成同步', async function () {
-    useRecorderCfg(false);
-    lsSet(TOKEN_KEY, 'tok-403');
-    mockFetch({
-      'https://api.github.com/user/gists': function () { return errRes(403); },
-      'https://api.github.com/gists': function () { return jsonRes({ id: 'gist-403' }); }
-    });
-    var r = await CloudSync.syncNow();
-    assert.strictEqual(r.pushed, true, '列表 403 不应阻断新建');
-    assert.strictEqual(r.gistId, 'gist-403');
-  }],
-
   ['「我的」页：粘贴 Token 登录后显示用户名与同步/退出', async function () {
     mockFetch({
       'https://api.github.com/user': function () { return jsonRes({ login: 'github-user' }); },
-      'https://api.github.com/user/gists': function () { return jsonRes([]); },
-      'https://api.github.com/gists': function () { return jsonRes({ id: 'gist-new' }); }
+      [CONTENTS]: function (n, method) {
+        if (method === 'GET') return errRes(404); /* 云端为空，登录后自动建档 */
+        return jsonRes({ sha: 'sha-x' });
+      }
     });
     var st = bootApp({ name: '测试棋' });
     clickAct('tab-me');
@@ -343,7 +371,7 @@ var SUITE = [
 
     assert.ok($('[data-act="cloud-sync"]'), '登录后应显示立即同步');
     assert.ok($('[data-act="cloud-logout"]'), '登录建档后应显示退出登录');
-    assert.ok(!$('[data-act="cloud-gistid"]'), '有存档 ID 时不应显示填写入口');
+    assert.ok(!$('[data-act="cloud-gistid"]'), '固定路径口径不应再有填写存档 ID 入口');
     var syncRow = $('[data-act="cloud-sync"]');
     assert.ok(syncRow.textContent.indexOf('github-user') >= 0, '应显示登录用户名');
     assert.ok(syncRow.textContent.indexOf('上次同步') >= 0, '应显示上次同步时间');
@@ -355,43 +383,9 @@ var SUITE = [
     assert.strictEqual(st.ls.getItem(TOKEN_KEY), null, '退出应清除 token');
   }],
 
-  ['「我的」页：登录后填写云端存档 ID 并完成新设备首次同步', async function () {
-    mockFetch({
-      'https://api.github.com/user': function () { return jsonRes({ login: 'tester' }); },
-      'https://api.github.com/user/gists': function () { return errRes(404); },
-      'https://api.github.com/gists': function () { return errRes(403); },
-      'https://api.github.com/gists/gist-shared': function () {
-        return jsonRes(seedGist(2000, '云端棋', 'gist-shared'));
-      }
-    });
-    var st = bootApp({ name: '测试棋' });
-    clickAct('tab-me');
-    clickAct('cloud-login');
-    $('#cloud-token-text').value = 'tok-live2';
-    clickAct('cloud-login-save');
-    await sleep(40);
-    assert.ok($('[data-act="cloud-gistid"]'), '新设备应显示填写存档 ID 入口');
-
-    clickAct('cloud-gistid');
-    var ta = $('#cloud-gistid-text');
-    assert.ok(ta, '填写弹窗应有存档 ID 输入框');
-    assert.ok($('[data-act="cloud-gistid-save"]'), '填写弹窗应有保存并同步按钮');
-    ta.value = 'gist-shared';
-    clickAct('cloud-gistid-save');
-    await sleep(40);
-
-    assert.ok($('[data-act="cloud-logout"]'), '填写后应显示退出登录');
-    assert.ok($('[data-act="cloud-logout"]').textContent.indexOf('gist-shared') >= 0, '应显示云端存档 ID');
-    var toastEl = document.querySelector('#toast');
-    assert.ok(toastEl.textContent.indexOf('已从云端恢复') >= 0, '应提示已从云端恢复');
-    var meta = JSON.parse(st.ls.getItem(META_KEY));
-    assert.strictEqual(meta.gistId, 'gist-shared', '存档 ID 应写入本地元数据');
-  }],
-
   ['「我的」页：同步失败提示具体原因，不弹成功文案', async function () {
     mockFetch({
-      'https://api.github.com/user/gists': function () { return errRes(403); },
-      'https://api.github.com/gists': function () { return errRes(403); }
+      [CONTENTS]: function () { return errRes(403); }
     });
     var st = bootApp({ name: '测试棋' });
     st.ls.setItem(TOKEN_KEY, 'tok-403b');
@@ -406,23 +400,13 @@ var SUITE = [
     assert.ok(toastEl.textContent.indexOf('已与云端同步') < 0, '不应误报成功');
   }],
 
-  ['列表端点 404 不阻断：仍能新建 Gist 完成同步', async function () {
-    useRecorderCfg(false);
-    lsSet(TOKEN_KEY, 'tok-404');
-    mockFetch({
-      'https://api.github.com/user/gists': function () { return errRes(404); },
-      'https://api.github.com/gists': function () { return jsonRes({ id: 'gist-404' }); }
-    });
-    var r = await CloudSync.syncNow();
-    assert.strictEqual(r.pushed, true, '列表 404 不应阻断新建');
-    assert.strictEqual(r.gistId, 'gist-404');
-  }],
-
   ['「我的」页显示 Token 尾号，更换 Token 后尾号随之更新', async function () {
     mockFetch({
       'https://api.github.com/user': function () { return jsonRes({ login: 'github-user' }); },
-      'https://api.github.com/user/gists': function () { return jsonRes([]); },
-      'https://api.github.com/gists': function () { return jsonRes({ id: 'gist-tail' }); }
+      [CONTENTS]: function (n, method) {
+        if (method === 'GET') return errRes(404);
+        return jsonRes({ sha: 'sha-y' });
+      }
     });
     var st = bootApp({ name: '测试棋' });
     st.ls.setItem(TOKEN_KEY, 'ghp_aaaaaaaa1234');

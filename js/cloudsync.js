@@ -1,14 +1,21 @@
-/* 云同步：GitHub Token 登录 + private Gist 单文档同步（方案 docs/云同步方案.md，定稿 2026-12-05）。
+/* 云同步：GitHub Token 登录 + private 仓库单文件同步（方案 docs/云同步方案.md v2，定稿 2026-12-06）。
  * 纯 fetch 实现，无 SDK 无依赖；token 与同步元数据存 localStorage。
- * 登录：用户在 GitHub 生成带 gist 权限的 Token，粘贴进 App 校验后保存。
- * 说明：GitHub 设备码接口（github.com/login/device/code）不返回 CORS 头，浏览器无法直接调用，故改用 Token。
+ * 登录：用户在 GitHub 生成带 repo 权限的 classic Token，粘贴进 App 校验后保存。
+ * 存储：固定仓库 skea-liao/weiqi-save 的 weiqi-save.json，登录后按固定路径直连 Contents API，
+ *       无「发现」环节；推送前先读云端做时间戳守卫（云端新则先采纳再推），PUT 带 sha 乐观锁。
  * 数据访问与提示回调由 app.js 经 CloudSync.init 注入，本模块不直接依赖 Store / DOM。 */
 (function (global) {
   'use strict';
 
   var API = 'https://api.github.com';
-  var GIST_FILE = 'weiqi-save.json';
-  var GIST_DESC = 'weiqi-first-step 云存档';
+
+  /* 固定同步目标：private 仓库单文件，直连路径，新设备零配置 */
+  var CONFIG = {
+    owner: 'skea-liao',
+    repo: 'weiqi-save',
+    path: 'weiqi-save.json'
+  };
+
   var PUSH_DEBOUNCE_MS = 10000;
 
   var TOKEN_KEY = 'weiqi-github-token';
@@ -37,6 +44,10 @@
 
   /* ---------------- GitHub API ---------------- */
 
+  function contentsUrl() {
+    return API + '/repos/' + CONFIG.owner + '/' + CONFIG.repo + '/contents/' + CONFIG.path;
+  }
+
   function api(method, url, body, token) {
     var headers = { 'Accept': 'application/json' };
     if (token) headers['Authorization'] = 'token ' + token;
@@ -60,40 +71,39 @@
   }
 
   /* 把网络/HTTP 错误翻成可读原因，供失败提示使用。
-   * GitHub 对「Token 无 gist 权限」的请求用 404 隐藏资源，因此 404 实际是权限问题，
-   * 不能提示成「找不到云端存档」，否则会误导成云端没有数据。 */
+   * GitHub 对「Token 无 repo 权限」的请求用 404 隐藏资源，因此 404 需要与「云端尚无存档」区分。 */
   function errText(err) {
     if (err && err.status === 401) return 'Token 无效或已过期';
-    if (err && err.status === 403) return 'Token 权限不足（请确认已勾选 user 与 gist）';
-    if (err && err.status === 404) return '云端存档不存在（可能已被删除，重新同步将重建）';
+    if (err && err.status === 403) return 'Token 权限不足（请确认已勾选 repo）';
+    if (err && err.status === 404) return '云端存档不存在（首次同步将自动创建）';
+    if (err && err.status === 409) return '云端存档已被其他设备更新，请重试';
     if (err && err.status === 429) return '请求过于频繁，稍后重试';
     if (err && err.status) return 'HTTP ' + err.status;
     return (err && err.message) || '网络异常';
   }
 
-  /* 按 ID 直接读取 Gist。常规同步优先走此路径，绕开列表端点。
-   * 任意失败（不存在、无权限、网络错误）都返回 null，交由调用方兜底，不抛错。 */
-  function getGist(id, token) {
-    return api('GET', API + '/gists/' + id, null, token).then(function (gist) {
-      if (gist && gist.id === id && gist.files && gist.files[GIST_FILE]) return gist;
-      return null;
-    }, function () { return null; });
+  /* base64 编解码（UTF-8 安全）：Node 测试环境走 Buffer，浏览器走 btoa/atob + unescape/escape 转换 */
+  function b64Encode(text) {
+    if (typeof Buffer !== 'undefined') return Buffer.from(text, 'utf8').toString('base64');
+    return btoa(unescape(encodeURIComponent(text)));
   }
 
-  /* 按 description 标识找到本应用的 Gist，没有或列表端点异常都返回 null（首次发现兜底） */
-  function findGist(token) {
-    return api('GET', API + '/user/gists?per_page=100', null, token).then(function (list) {
-      var arr = Array.isArray(list) ? list : [];
-      for (var i = 0; i < arr.length; i++) {
-        if (String(arr[i].description || '').indexOf('weiqi-first-step') >= 0) return arr[i];
-      }
-      return null;
-    }, function () { return null; });
+  function b64Decode(s) {
+    if (typeof Buffer !== 'undefined') return Buffer.from(s, 'base64').toString('utf8');
+    return decodeURIComponent(escape(atob(s)));
   }
 
-  function gistContent(gist) {
-    var f = gist && gist.files && gist.files[GIST_FILE];
-    return f && typeof f.content === 'string' ? JSON.parse(f.content) : null;
+  /* 读取云端存档文件：404（尚无文件）返回 null；其他错误抛出，交调用方兜底 */
+  function readCloud(token) {
+    return api('GET', contentsUrl(), null, token).then(function (res) {
+      if (!res || typeof res.content !== 'string') return null;
+      var data = null;
+      try { data = JSON.parse(b64Decode(res.content)); } catch (e) { return null; }
+      return { sha: res.sha || null, data: data };
+    }, function (err) {
+      if (err && err.status === 404) return null;
+      throw err;
+    });
   }
 
   /* ---------------- 登录：粘贴 Token ---------------- */
@@ -106,10 +116,10 @@
       var meta = readMeta() || {};
       meta.login = (user && user.login) || '';
       writeMeta(meta);
-      return { login: meta.login, gistId: meta.gistId || null };
+      return { login: meta.login };
     }, function (err) {
       if (err && err.status === 401) throw new Error('Token 无效或已过期，请重新生成');
-      if (err && err.status === 403) throw new Error('Token 权限不足，请确认已勾选 user 与 gist');
+      if (err && err.status === 403) throw new Error('Token 权限不足，请确认已勾选 repo');
       throw err;
     });
   }
@@ -121,24 +131,12 @@
     } catch (e) {}
   }
 
-  /* 新设备手动填写云端 Gist ID：列表端点对个别账号恒定 404、无法自动发现，
-   * 首次同步成功的设备会显示存档 ID，新设备粘贴后即可直连拉取。 */
-  function setGistId(id) {
-    var meta = readMeta() || {};
-    var v = String(id || '').trim();
-    if (!v) return false;
-    meta.gistId = v;
-    writeMeta(meta);
-    return true;
-  }
-
   function status() {
     var token = readToken();
     var meta = readMeta() || {};
     return {
       loggedIn: !!token,
       login: meta.login || '',
-      gistId: meta.gistId || null,
       lastSyncAt: meta.lastSyncAt || 0,
       tokenTail: token ? String(token).slice(-4) : ''
     };
@@ -147,73 +145,84 @@
   /* ---------------- 拉取 / 推送 ---------------- */
 
   /* 拉取云端：本地为空直接采用云端；云端更新则覆盖本地并提示「已从云端恢复」。
-   * 无 gistId 且列表端点不可用时返回 needGistId，提示新设备手动填写存档 ID。
    * 失败静默放弃（返回 { adopted: false }），下次启动重试。 */
   function pull() {
     var token = readToken();
     if (!token || !cfg) return Promise.resolve({ adopted: false });
-    var meta = readMeta() || {};
-    if (!meta.gistId) return Promise.resolve({ adopted: false, needGistId: true });
-    /* 已有 gistId 直接读该 Gist，绕开列表端点。 */
-    return getGist(meta.gistId, token).then(function (gist) {
-      if (!gist) return { adopted: false };
-      var cloud = gistContent(gist);
-      if (!cloud || !cloud.study || typeof cloud.study !== 'object' || !cloud.game) {
+    return readCloud(token).then(function (cloud) {
+      if (!cloud || !cloud.data) return { adopted: false };
+      var cloudData = cloud.data;
+      if (!cloudData.study || typeof cloudData.study !== 'object' || !cloudData.game) {
         return { adopted: false };
       }
+      var meta = readMeta() || {};
       var localUpdatedAt = meta.localUpdatedAt || 0;
       var empty = cfg.isEmptyLocal();
-      if (empty || (cloud.updatedAt || 0) > localUpdatedAt) {
-        cfg.applyCloud(cloud);
-        meta.localUpdatedAt = cloud.updatedAt || Date.now();
+      if (empty || (cloudData.updatedAt || 0) > localUpdatedAt) {
+        cfg.applyCloud(cloudData);
+        meta.localUpdatedAt = cloudData.updatedAt || Date.now();
         meta.lastSyncAt = Date.now();
         writeMeta(meta);
         if (!empty && cfg.toast) cfg.toast('已从云端恢复');
         return { adopted: true, reason: empty ? 'empty' : 'newer' };
       }
       return { adopted: false };
+    }, function () {
+      return { adopted: false };
     });
   }
 
-  /* 推送本地到云端（private Gist 单文档）。
-   * 失败不抛错，但必须返回 pushed:false + reason，供调用方提示真实原因。 */
-  function push() {
-    var token = readToken();
-    if (!token || !cfg) return Promise.resolve({ pushed: false, reason: '未登录' });
-    var save = cfg.getSave();
-    var content = {
+  function buildContent(save) {
+    return {
       app: 'weiqi-first-step',
       pkgVersion: 1,
       updatedAt: Date.now(),
       study: save.study,
       game: save.game
     };
-    var text = JSON.stringify(content);
-    var meta = readMeta() || {};
-    /* 已有 gistId：直接更新该 Gist；否则先尝试发现。列表端点异常时不再阻断，直接新建。 */
-    var discover = meta.gistId ? getGist(meta.gistId, token) : findGist(token);
-    return discover.then(function (gist) {
-      var useExisting = !!(gist && gist.id);
-      var url = useExisting ? API + '/gists/' + gist.id : API + '/gists';
-      var body = useExisting
-        ? { description: GIST_DESC, files: buildFiles(text) }
-        : { description: GIST_DESC, public: false, files: buildFiles(text) };
-      return api(useExisting ? 'PATCH' : 'POST', url, body, token).then(function (res) {
-        meta.gistId = useExisting ? gist.id : res.id;
+  }
+
+  /* 推送本地到云端（private 仓库单文件）。
+   * 守卫：先读云端，云端更新且本地非空 → 先采纳云端再推合并数据，绝不盲覆盖。
+   * sha 乐观锁：PUT 携带当前 sha；409 冲突 → 重读 sha 重推一次（最多 1 次）。
+   * 本地为空时不推空数据覆盖云端。
+   * 失败不抛错，但必须返回 pushed:false + reason，供调用方提示真实原因。 */
+  function pushWithGuard(token, meta, attempt) {
+    return readCloud(token).then(function (cloud) {
+      var save = cfg.getSave();
+      var content = buildContent(save);
+      if (cloud && cloud.data && (cloud.data.updatedAt || 0) > (meta.localUpdatedAt || 0)) {
+        cfg.applyCloud(cloud.data);
+        save = cfg.getSave();
+        content = buildContent(save);
+      }
+      var body = {
+        message: 'weiqi-first-step save ' + content.updatedAt,
+        content: b64Encode(JSON.stringify(content))
+      };
+      if (cloud && cloud.sha) body.sha = cloud.sha;
+      return api('PUT', contentsUrl(), body, token).then(function () {
         meta.localUpdatedAt = content.updatedAt;
         meta.lastSyncAt = Date.now();
         writeMeta(meta);
-        return { pushed: true, gistId: meta.gistId };
+        return { pushed: true };
       }, function (err) {
+        if (err && err.status === 409 && attempt < 1) {
+          return pushWithGuard(token, readMeta() || {}, attempt + 1);
+        }
         return { pushed: false, reason: errText(err) };
       });
+    }, function (err) {
+      return { pushed: false, reason: errText(err) };
     });
   }
 
-  function buildFiles(text) {
-    var files = {};
-    files[GIST_FILE] = { content: text };
-    return files;
+  function push() {
+    var token = readToken();
+    if (!token || !cfg) return Promise.resolve({ pushed: false, reason: '未登录' });
+    var meta = readMeta() || {};
+    if (cfg.isEmptyLocal()) return Promise.resolve({ pushed: false, reason: '本地为空' });
+    return pushWithGuard(token, meta, 0);
   }
 
   /* 保存后调用：防抖 10 秒静默推送，多次保存只推一次 */
@@ -240,8 +249,6 @@
           pulled: !!r.adopted,
           pushed: !!p.pushed,
           skipped: false,
-          needGistId: !!r.needGistId,
-          gistId: p.gistId || null,
           reason: p.pushed ? '' : (p.reason || '推送失败')
         });
       });
@@ -254,7 +261,6 @@
     init: function (config) { cfg = config; },
     loginWithToken: loginWithToken,
     logout: logout,
-    setGistId: setGistId,
     status: status,
     pull: pull,
     push: push,
