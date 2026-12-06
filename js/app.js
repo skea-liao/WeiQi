@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.22.1';
+  var APP_VERSION = '2.22.2';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -523,8 +523,8 @@
       esc(text || '') + '" placeholder="' +
       esc(placeholder || '例如：这手太急了，应该先补强自己的棋…') + '">' + esc(text || '') + '</textarea>' +
       '<div class="sheet-actions">' +
-      '<button class="btn primary block" data-act="note-save">保存记录</button>' +
       '<button class="btn ghost block" data-act="note-cancel">取消</button>' +
+      '<button class="btn primary block" data-act="note-save">保存</button>' +
       '</div>';
   }
 
@@ -532,11 +532,7 @@
     if (!reviewState.active || !reviewState.gid) { toast('这局还不能记笔记'); return; }
     var moveNo = kind === 'move' ? (reviewState.index + 1) : 0;
     if (kind === 'move' && !reviewState.timeline.length) { toast('还没有可记录的一手'); return; }
-    var title = kind === 'move' ? '记第 ' + moveNo + ' 手' : '记整盘';
-    var hint = kind === 'move' ? '写下这一手的想法，保存后还能继续追加。' : '写下对整盘棋的总结，保存后还能继续追加。';
     showNoteSheet(
-      '<h3 class="note-sheet-title">' + esc(title) + '</h3>' +
-      '<p class="note-sheet-hint">' + esc(hint) + '</p>',
       noteSheetBody('', '例如：这手太急了，应该先补强自己的棋…'),
       function (text) {
         if (!text.trim()) { toast('写点内容再保存'); return; }
@@ -554,8 +550,6 @@
     var note = findReviewNote(id);
     if (!note) { toast('这条记录已不存在'); return; }
     showNoteSheet(
-      '<h3 class="note-sheet-title">编辑记录</h3>' +
-      '<p class="note-sheet-hint">修改这条记录的正文，保存后生效。</p>',
       noteSheetBody(note.text, '编辑这条记录的内容…'),
       function (text) {
         if (!text.trim()) { toast('写点内容再保存'); return; }
@@ -858,10 +852,10 @@
      保存/取消走主点击分发器（data-act=note-save / note-cancel），不直接绑元素监听。 */
   var noteSheet = null;
 
-  function showNoteSheet(title, bodyHTML, onSave) {
+  function showNoteSheet(bodyHTML, onSave) {
     var card = document.createElement('div');
     card.className = 'note-sheet';
-    card.innerHTML = '<div class="note-sheet-head">' + title + '</div>' + bodyHTML;
+    card.innerHTML = bodyHTML;
     card.style.cssText =
       'position:fixed;z-index:60;width:380px;max-width:94vw;' +
       'max-height:60vh;display:flex;flex-direction:column;background:rgba(255,255,255,0.94);' +
@@ -872,11 +866,26 @@
     card.style.left = ((vw - card.offsetWidth) / 2) + 'px';
     card.style.top = (vh - card.offsetHeight - 16) + 'px';
     card.style.right = 'auto'; card.style.bottom = 'auto'; card.style.transform = 'none';
-    noteSheet = { card: card, onSave: onSave };
+    /* 键盘弹出时重定位：visualViewport 缩小说明键盘已出现，卡片贴到可视区底部 */
+    function reposition() {
+      var vv = window.visualViewport;
+      if (!vv) return;
+      var bottom = vv.height - vv.offsetTop;
+      card.style.top = Math.max(8, bottom - card.offsetHeight - 8) + 'px';
+    }
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', reposition);
+      window.visualViewport.addEventListener('scroll', reposition);
+    }
+    noteSheet = { card: card, onSave: onSave, reposition: reposition };
   }
 
   function closeNoteSheet() {
     if (noteSheet && noteSheet.card && noteSheet.card.parentNode) {
+      if (noteSheet.reposition && window.visualViewport) {
+        window.visualViewport.removeEventListener('resize', noteSheet.reposition);
+        window.visualViewport.removeEventListener('scroll', noteSheet.reposition);
+      }
       noteSheet.card.parentNode.removeChild(noteSheet.card);
     }
     noteSheet = null;
