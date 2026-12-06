@@ -1162,6 +1162,28 @@ h1, h2, h3, p { margin: 0; }
   font: inherit; font-size: 11px; color: var(--ink-3); cursor: pointer;
 }
 .rv-note-del:active { color: var(--accent-2); }
+.rv-note-edit {
+  flex: none; padding: 4px 6px; border: none; background: none;
+  font: inherit; font-size: 11px; color: var(--accent); cursor: pointer;
+}
+.rv-note-edit:active { opacity: .6; }
+
+/* 复盘记录回收站弹窗 */
+.trash-list { margin-top: 12px; }
+.trash-row {
+  display: flex; align-items: flex-start; gap: 8px;
+  margin-bottom: 8px; padding: 11px 13px;
+  background: var(--card); border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+}
+.trash-row-main { flex: 1; min-width: 0; }
+.trash-row-text {
+  display: block; margin-top: 5px;
+  font-size: 13.5px; line-height: 1.65; color: var(--ink-2);
+  white-space: pre-wrap; word-break: break-word;
+}
+.trash-row-main time { font-size: 10.5px; color: var(--ink-3); }
+.trash-row-actions { flex: none; display: flex; gap: 4px; }
 
 /* ---------- 教练提示面板 ---------- */
 .coach-panel { margin-top: 12px; }

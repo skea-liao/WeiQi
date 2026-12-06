@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.13';
+  var APP_VERSION = '2.21.14';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -155,6 +155,8 @@
   /* ---------------- 对局模式（独立存储，不改动学习进度） ---------------- */
 
   var GAME_KEY = 'weiqi-game:v1';
+  /* 复盘记录回收站：纯设备本地删除状态，不纳入云同步（避免跨设备恢复冲突） */
+  var TRASH_KEY = 'weiqi-review-trash';
   var GAME_SIZES = [5, 7, 9, 13, 19];
   var GAME_LEVELS = [
     { id: 'easy', name: '入门', desc: '刚学棋，偶尔漏招' },
@@ -393,6 +395,143 @@
     var before = gameStore.notes.length;
     gameStore.notes = gameStore.notes.filter(function (n) { return n.id !== id; });
     if (gameStore.notes.length !== before) saveGameStore();
+  }
+
+  /* ---------------- 复盘记录编辑 ---------------- */
+
+  function findReviewNote(id) {
+    for (var i = 0; i < gameStore.notes.length; i++) {
+      if (gameStore.notes[i].id === id) return gameStore.notes[i];
+    }
+    return null;
+  }
+
+  /* 编辑一条复盘记录：只改正文，保留手数归属与时间戳 */
+  function editReviewNote(id, text) {
+    text = String(text == null ? '' : text).trim().slice(0, 500);
+    var n = findReviewNote(id);
+    if (!n || !n.text) return false;
+    n.text = text;
+    saveGameStore();
+    return true;
+  }
+
+  /* ---------------- 复盘记录回收站（纯本地） ---------------- */
+
+  function getReviewTrash() {
+    var raw = Store.read(TRASH_KEY, null);
+    return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : null;
+  }
+
+  function saveReviewTrash(trash) {
+    if (!trash || typeof trash !== 'object') trash = {};
+    if (typeof trash.ids !== 'object' || trash.ids === null || Array.isArray(trash.ids)) trash.ids = {};
+    if (typeof trash.list !== 'object' || trash.list === null) trash.list = {};
+    Store.write(TRASH_KEY, trash);
+  }
+
+  function putReviewNoteInTrash(note) {
+    var trash = getReviewTrash() || {};
+    if (typeof trash.ids !== 'object' || trash.ids === null || Array.isArray(trash.ids)) trash.ids = {};
+    if (typeof trash.list !== 'object' || trash.list === null) trash.list = {};
+    trash.ids[note.id] = true;
+    trash.list[note.id] = JSON.parse(JSON.stringify(note));
+    saveReviewTrash(trash);
+  }
+
+  function reviewNoteIdsInTrash() {
+    var trash = getReviewTrash();
+    var ids = [];
+    if (trash && typeof trash.ids === 'object' && !Array.isArray(trash.ids)) {
+      Object.keys(trash.ids).forEach(function (k) { if (trash.ids[k]) ids.push(k); });
+    }
+    return ids;
+  }
+
+  function restoreReviewNote(note) {
+    if (!note || !note.id) return false;
+    gameStore.notes.push({
+      id: note.id,
+      gameId: note.gameId,
+      kind: note.kind === 'move' ? 'move' : 'game',
+      moveNo: note.moveNo,
+      text: note.text,
+      at: note.at
+    });
+    gameStore.notes = gameStore.notes.slice(-200);
+    var trash = getReviewTrash();
+    if (trash && trash.ids) delete trash.ids[note.id];
+    if (trash && trash.list) delete trash.list[note.id];
+    saveReviewTrash(trash);
+    saveGameStore();
+    return true;
+  }
+
+  function deleteReviewNoteFromTrash(id) {
+    var trash = getReviewTrash();
+    if (!trash || typeof trash.ids !== 'object' || !trash.ids[id]) return false;
+    delete trash.ids[id];
+    delete trash.list[id];
+    saveReviewTrash(trash);
+    return true;
+  }
+
+  /* 回收站弹窗：列出被删记录，可恢复、彻底删除 */
+  function showReviewTrashDialog() {
+    var trash = getReviewTrash() || {};
+    var ids = reviewNoteIdsInTrash();
+    var rows = ids.map(function (id) {
+      var n = trash.list && trash.list[id];
+      if (!n) return '';
+      var label = n.kind === 'move' ? ('第 ' + n.moveNo + ' 手') : '整盘';
+      return '<div class="trash-row">' +
+        '<div class="trash-row-main">' +
+        '<span class="rv-note-tag' + (n.kind === 'move' ? ' move' : '') + '">' + label + '</span>' +
+        '<span class="trash-row-text">' + esc(n.text) + '</span>' +
+        '<time>' + fmtDateTime(n.at) + '</time>' +
+        '</div>' +
+        '<div class="trash-row-actions">' +
+        '<button class="btn ghost" data-act="review-trash-restore" data-id="' + esc(id) + '">恢复</button>' +
+        '<button class="btn danger" data-act="review-trash-purge" data-id="' + esc(id) + '">彻底删除</button>' +
+        '</div>' +
+        '</div>';
+    }).join('');
+    showDialog(
+      '<div class="sheet">' +
+      '<h2>回收站</h2>' +
+      '<p>回收站内的记录仅保存在本机，不会被同步。</p>' +
+      '<div class="trash-list">' + rows + '</div>' +
+      '<div class="sheet-actions">' +
+      '<button class="btn ghost block" data-act="review-trash-close">关闭</button>' +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  /* 编辑一条复盘记录：预填现有正文，保存即写回 */
+  function openReviewNoteEditDialog(id) {
+    var note = findReviewNote(id);
+    if (!note) { toast('这条记录已不存在'); return; }
+    showDialog(
+      '<div class="sheet">' +
+      '<h2>编辑记录</h2>' +
+      '<p>修改这条记录的正文，保存后生效。</p>' +
+      '<div style="margin-top:14px">' +
+      '<textarea id="review-note-edit-input" class="note-textarea" maxlength="500" rows="4"></textarea>' +
+      '</div>' +
+      '<div class="sheet-actions">' +
+      '<button class="btn primary block" data-act="review-note-edit-save" data-id="' + esc(id) + '">保存修改</button>' +
+      '<button class="btn ghost block" data-act="review-note-cancel">取消</button>' +
+      '</div>' +
+      '</div>',
+      'overlay-clear'
+    );
+    var ta = $('#review-note-edit-input');
+    if (ta) {
+      ta.value = note.text;
+      ta.focus();
+      if (ta.setSelectionRange) ta.setSelectionRange(ta.value.length, ta.value.length);
+    }
   }
 
   /* 写记录弹层：kind=game 整盘；kind=move 当前手 */
@@ -2785,6 +2924,7 @@
         '<time>' + fmtDateTime(n.at) + '</time></span>' +
         '<span class="rv-note-text">' + esc(n.text) + '</span>' +
         '</button>' +
+        '<button class="rv-note-edit" data-act="review-note-edit" data-id="' + esc(n.id) + '" title="编辑这条记录" aria-label="编辑这条记录">编辑</button>' +
         '<button class="rv-note-del" data-act="review-note-del" data-id="' + esc(n.id) + '" aria-label="删除这条记录">删除</button>' +
         '</div>';
     }).join('');
@@ -3967,6 +4107,7 @@
       '</div>' +
       '<div class="me-group">' +
       row('me-records', '对局记录', gameStore.records.length + ' 局 · ' + gameWins() + ' 胜 ' + gameLosses() + ' 负') +
+      row('me-records-trash', '回收站', reviewNoteIdsInTrash().length + ' 条') +
       row('me-export', '导出存档') +
       row('me-import', '导入存档') +
       '</div>' +
@@ -4422,22 +4563,38 @@
         var delId = btn.dataset.id || '';
         showDialog(
           '<div class="sheet">' +
-          '<h2>删除这条记录？</h2>' +
-          '<p>删除后无法恢复。</p>' +
+          '<h2>移到回收站？</h2>' +
+          '<p>移到回收站后，可在「我的 - 回收站」恢复。</p>' +
           '<div class="sheet-actions">' +
-          '<button class="btn danger block" data-act="review-note-del-yes" data-id="' + esc(delId) + '">确认删除</button>' +
+          '<button class="btn danger block" data-act="review-note-del-yes" data-id="' + esc(delId) + '">移入回收站</button>' +
           '<button class="btn ghost block" data-act="review-note-cancel">取消</button>' +
           '</div>' +
           '</div>'
         );
         break;
       }
-      case 'review-note-del-yes':
+      case 'review-note-del-yes': {
+        var delNote = findReviewNote(btn.dataset.id || '');
+        if (delNote) putReviewNoteInTrash(delNote);
         deleteReviewNote(btn.dataset.id || '');
         closeDialog();
         render();
-        toast('已删除');
+        toast('已移到回收站');
         break;
+      }
+      case 'review-note-edit':
+        openReviewNoteEditDialog(btn.dataset.id || '');
+        break;
+      case 'review-note-edit-save': {
+        var eta = $('#review-note-edit-input');
+        var etext = eta ? eta.value : '';
+        if (!etext.trim()) { toast('写点内容再保存'); break; }
+        if (!editReviewNote(btn.dataset.id || '', etext)) { toast('保存失败，请重试'); break; }
+        closeDialog();
+        render();
+        toast('已保存修改');
+        break;
+      }
       case 'review-note-jump': {
         var jumpNo = Number(btn.dataset.move) || 0;
         if (jumpNo > 0 && jumpNo <= reviewState.timeline.length) {
@@ -4815,6 +4972,30 @@
         }, 80);
         break;
       }
+      case 'me-records-trash': {
+        if (reviewNoteIdsInTrash().length === 0) { toast('回收站是空的'); break; }
+        showReviewTrashDialog();
+        break;
+      }
+      case 'review-trash-restore': {
+        var trash = getReviewTrash() || {};
+        var rn = trash.list && trash.list[btn.dataset.id];
+        if (rn) restoreReviewNote(rn);
+        render();
+        showReviewTrashDialog();
+        toast('已恢复');
+        break;
+      }
+      case 'review-trash-purge': {
+        deleteReviewNoteFromTrash(btn.dataset.id || '');
+        render();
+        showReviewTrashDialog();
+        toast('已彻底删除');
+        break;
+      }
+      case 'review-trash-close':
+        closeDialog();
+        break;
       case 'me-update': checkUpdate(); break;
       case 'me-changelog':
         showDialog(

@@ -167,7 +167,7 @@ async function main() {
     assert.strictEqual(onPill.textContent, '1', '时间轴应跳到第 1 手');
   });
 
-  await t('删除需二次确认，确认后移除该条', function () {
+  await t('删除移入回收站：确认后 notes 少一条、回收站有一条', function () {
     var before = readGameStore().notes.length;
     var del = doc.querySelector('[data-act="review-note-del"]');
     del.click();
@@ -179,6 +179,59 @@ async function main() {
     clickAct('review-note-del-yes');
     assert.strictEqual(readGameStore().notes.length, before - 1, '确认后应少一条');
     assert.strictEqual(doc.querySelectorAll('.rv-note').length, before - 1, '列表应同步减少');
+    var trash = JSON.parse(ls.getItem('weiqi-review-trash'));
+    assert.ok(trash && trash.ids && Object.keys(trash.ids).length === 1, '回收站应有 1 条');
+  });
+
+  await t('回收站：我的页入口显示条数，恢复后记录加回', function () {
+    clickAct('tab-me');
+    var trashRow = doc.querySelector('[data-act="me-records-trash"]');
+    assert.ok(trashRow, '我的页应有回收站入口');
+    assert.ok(trashRow.textContent.indexOf('1 条') >= 0, '回收站行应显示 1 条');
+    trashRow.click();
+    assert.ok($('.trash-list .trash-row'), '回收站弹窗应列出记录');
+    assert.ok($('[data-act="review-trash-restore"]'), '应有恢复按钮');
+    assert.ok($('[data-act="review-trash-purge"]'), '应有彻底删除按钮');
+    clickAct('review-trash-restore');
+    assert.strictEqual(readGameStore().notes.length, 3, '恢复后 notes 应加回一条');
+    var trash = JSON.parse(ls.getItem('weiqi-review-trash'));
+    assert.ok(!trash || !trash.ids || Object.keys(trash.ids).length === 0, '恢复后回收站应清空');
+    clickAct('review-trash-close');
+  });
+
+  await t('编辑记录：预填原文、保存后正文更新', async function () {
+    clickAct('tab-game');
+    doc.querySelector('[data-act="record-open"]').click();
+    await sleep(60);
+    var editBtn = doc.querySelector('[data-act="review-note-edit"]');
+    assert.ok(editBtn, '每条记录应有编辑按钮');
+    editBtn.click();
+    var ta = $('#review-note-edit-input');
+    assert.ok(ta, '应弹出编辑输入框');
+    assert.ok(ta.value.indexOf('整盘总结：开局太急') >= 0, '应预填原文');
+    ta.value = '整盘总结：开局太急，中盘稳住';
+    clickAct('review-note-edit-save');
+    var data = readGameStore();
+    assert.strictEqual(data.notes.length, 3, '编辑不新增条数');
+    var updated = data.notes.filter(function (n) { return n.kind === 'game'; })[0];
+    assert.strictEqual(updated.text, '整盘总结：开局太急，中盘稳住', '正文应更新');
+    assert.ok($('.rv-note-text').textContent.indexOf('整盘总结：开局太急，中盘稳住') >= 0, '列表应显示新正文');
+  });
+
+  await t('回收站彻底删除：记录从回收站移除且 notes 不变', function () {
+    var notesBefore = readGameStore().notes.length;
+    var del = doc.querySelector('[data-act="review-note-del"]');
+    del.click();
+    clickAct('review-note-del-yes');
+    assert.strictEqual(readGameStore().notes.length, notesBefore - 1, '删除后 notes 少一条');
+    clickAct('tab-me');
+    doc.querySelector('[data-act="me-records-trash"]').click();
+    assert.ok($('.trash-list .trash-row'), '回收站弹窗应列出记录');
+    clickAct('review-trash-purge');
+    var trash = JSON.parse(ls.getItem('weiqi-review-trash'));
+    assert.ok(!trash || !trash.ids || Object.keys(trash.ids).length === 0, '彻底删除后回收站应为空');
+    assert.strictEqual(readGameStore().notes.length, notesBefore - 1, '彻底删除不影响 notes');
+    clickAct('review-trash-close');
   });
 
   await t('刷新后记录保留，记录行显示条数', async function () {
