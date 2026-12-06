@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.8';
+  var APP_VERSION = '2.21.9';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -155,6 +155,8 @@
   /* ---------------- 对局模式（独立存储，不改动学习进度） ---------------- */
 
   var GAME_KEY = 'weiqi-game:v1';
+  /* 复盘记录回收站：纯设备本地删除状态，不纳入云同步（避免跨设备恢复冲突） */
+  var TRASH_KEY = 'weiqi-review-trash';
   var GAME_SIZES = [5, 7, 9, 13, 19];
   var GAME_LEVELS = [
     { id: 'easy', name: '入门', desc: '刚学棋，偶尔漏招' },
@@ -395,27 +397,173 @@
     if (gameStore.notes.length !== before) saveGameStore();
   }
 
-  /* 写记录弹层：kind=game 整盘；kind=move 当前手 */
+  /* ---------------- 复盘记录编辑 ---------------- */
+
+  function findReviewNote(id) {
+    for (var i = 0; i < gameStore.notes.length; i++) {
+      if (gameStore.notes[i].id === id) return gameStore.notes[i];
+    }
+    return null;
+  }
+
+  /* 编辑一条复盘记录：只改正文，保留时间戳与手数归属 */
+  function editReviewNote(id, text) {
+    text = String(text == null ? '' : text).trim().slice(0, 500);
+    var n = findReviewNote(id);
+    if (!n || !n.text) return false;
+    n.text = text;
+    saveGameStore();
+    return true;
+  }
+
+  /* ---------------- 复盘记录回收站（纯本地） ---------------- */
+
+  function getReviewTrash() {
+    var raw = Store.read(TRASH_KEY, null);
+    return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : null;
+  }
+
+  function saveReviewTrash(trash) {
+    if (!trash || typeof trash !== 'object') trash = {};
+    trash.ids = trash.ids && typeof trash.ids === 'object' && !Array.isArray(trash.ids) ? trash.ids : {};
+    trash.list = trash.list && typeof trash.list === 'object' ? trash.list : {};
+    Store.write(TRASH_KEY, trash);
+  }
+
+  function putReviewNoteInTrash(note) {
+    var trash = getReviewTrash() || {};
+    if (typeof trash.ids !== 'object' || trash.ids === null || Array.isArray(trash.ids)) {
+      trash.ids = {};
+    }
+    if (typeof trash.list !== 'object' || trash.list === null || Array.isArray(trash.list)) {
+      trash.list = {};
+    }
+    trash.ids[note.id] = true;
+    trash.list[note.id] = JSON.parse(JSON.stringify(note));
+    saveReviewTrash(trash);
+  }
+
+  function reviewNoteIdsInTrash() {
+    var trash = getReviewTrash();
+    var ids = [];
+    if (trash && typeof trash.ids === 'object' && !Array.isArray(trash.ids)) {
+      Object.keys(trash.ids).forEach(function (k) { if (trash.ids[k]) ids.push(k); });
+    }
+    return ids;
+  }
+
+  function restoreReviewNote(note) {
+    if (!note || !note.id) return false;
+    gameStore.notes.push({
+      id: note.id,
+      gameId: note.gameId,
+      kind: note.kind === 'move' ? 'move' : 'game',
+      moveNo: note.moveNo,
+      text: note.text,
+      at: note.at
+    });
+    /* 删掉回收站里的这条，使其回到正常记录列表 */
+    var trash = getReviewTrash();
+    if (trash && typeof trash.ids === 'object' && trash.ids) {
+      delete trash.ids[note.id];
+    }
+    var keyNote = trash && trash.list && trash.list[note.id];
+    if (keyNote) {
+      delete trash.list[note.id];
+    }
+    saveReviewTrash(trash);
+    saveGameStore();
+    return true;
+  }
+
+  function deleteReviewNoteFromTrash(id) {
+    var trash = getReviewTrash();
+    if (!trash || typeof trash.ids !== 'object' || !trash.ids[id]) return false;
+    delete trash.ids[id];
+    delete trash.list[id];
+    saveReviewTrash(trash);
+    return true;
+  }
+
+  /* 回收站弹窗：列出被删记录，可恢复、彻底删除 */
+  function showReviewTrashDialog() {
+    var trash = getReviewTrash() || {};
+    var ids = reviewNoteIdsInTrash();
+    var rows = ids.map(function (id) {
+      var n = trash.list && trash.list[id];
+      if (!n) return '';
+      var label = n.kind === 'move' ? ('第 ' + n.moveNo + ' 手') : '整盘';
+      return '<div class="trash-row">' +
+        '<div class="trash-row-main">' +
+        '<span class="rv-note-tag' + (n.kind === 'move' ? ' move' : '') + '">' + label + '</span>' +
+        '<span class="rv-note-text">' + esc(n.text) + '</span>' +
+        '<time>' + fmtDateTime(n.at) + '</time>' +
+        '</div>' +
+        '<div class="trash-row-actions">' +
+        '<button class="btn ghost" data-act="review-trash-restore" data-id="' + esc(id) + '">恢复</button>' +
+        '<button class="btn danger" data-act="review-trash-purge" data-id="' + esc(id) + '">彻底删除</button>' +
+        '</div>' +
+        '</div>';
+    }).join('');
+    showDialog(
+      '<div class="sheet">' +
+      '<h2>复盘记录回收站</h2>' +
+      '<p>回收站内的记录不会被同步，仅保存在本机。</p>' +
+      '<div class="trash-list">' + rows + '</div>' +
+      '<div class="sheet-actions">' +
+      '<button class="btn ghost block" data-act="review-trash-close">关闭</button>' +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  /* 写记录弹层：kind=game 整盘；kind=move 当前手。浮层卡片浮在棋盘上方，棋盘清晰 */
+  function noteSheetBody(text, placeholder) {
+    return '<textarea data-act="note-input" class="note-textarea" maxlength="500" rows="4" value="' +
+      esc(text || '') + '" placeholder="' +
+      esc(placeholder || '例如：这手太急了，应该先补强自己的棋…') + '">' + esc(text || '') + '</textarea>' +
+      '<div class="sheet-actions">' +
+      '<button class="btn primary block" data-act="note-save">保存记录</button>' +
+      '<button class="btn ghost block" data-act="note-cancel">取消</button>' +
+      '</div>';
+  }
+
   function openReviewNoteDialog(kind) {
     if (!reviewState.active || !reviewState.gid) { toast('这局还不能记笔记'); return; }
     var moveNo = kind === 'move' ? (reviewState.index + 1) : 0;
     if (kind === 'move' && !reviewState.timeline.length) { toast('还没有可记录的一手'); return; }
     var title = kind === 'move' ? '记第 ' + moveNo + ' 手' : '记整盘';
-    showDialog(
-      '<div class="sheet">' +
-      '<h2>' + title + '</h2>' +
-      '<p>' + (kind === 'move' ? '写下这一手的想法，保存后还能继续追加。' : '写下对整盘棋的总结，保存后还能继续追加。') + '</p>' +
-      '<div style="margin-top:14px">' +
-      '<textarea id="review-note-input" class="note-textarea" maxlength="500" rows="4" placeholder="例如：这手太急了，应该先补强自己的棋…"></textarea>' +
-      '</div>' +
-      '<div class="sheet-actions">' +
-      '<button class="btn primary block" data-act="review-note-save" data-kind="' + kind + '" data-move="' + moveNo + '">保存记录</button>' +
-      '<button class="btn ghost block" data-act="review-note-cancel">取消</button>' +
-      '</div>' +
-      '</div>'
+    var hint = kind === 'move' ? '写下这一手的想法，保存后还能继续追加。' : '写下对整盘棋的总结，保存后还能继续追加。';
+    showNoteSheet(
+      '<h3 class="note-sheet-title">' + esc(title) + '</h3>' +
+      '<p class="note-sheet-hint">' + esc(hint) + '</p>',
+      noteSheetBody('', '例如：这手太急了，应该先补强自己的棋…'),
+      function (text) {
+        if (!text.trim()) { toast('写点内容再保存'); return; }
+        if (!addReviewNote(reviewState.gid, kind === 'move' ? 'move' : 'game', moveNo, text)) {
+          toast('保存失败，请重试'); return;
+        }
+        render();
+        toast('已记下这条记录');
+      }
     );
-    var ta = $('#review-note-input');
-    if (ta) ta.focus();
+  }
+
+  /* 编辑一条复盘记录：浮层卡片预填现有正文，保存即写回 */
+  function openReviewNoteEditDialog(id) {
+    var note = findReviewNote(id);
+    if (!note) { toast('这条记录已不存在'); return; }
+    showNoteSheet(
+      '<h3 class="note-sheet-title">编辑记录</h3>' +
+      '<p class="note-sheet-hint">修改这条记录的正文，保存后生效。</p>',
+      noteSheetBody(note.text, '编辑这条记录的内容…'),
+      function (text) {
+        if (!text.trim()) { toast('写点内容再保存'); return; }
+        if (!editReviewNote(id, text)) { toast('保存失败，请重试'); return; }
+        render();
+        toast('已保存修改');
+      }
+    );
   }
 
   var gameStore = loadGameStore();
@@ -704,6 +852,37 @@
   function closeDialog() {
     $('#dialog-root').innerHTML = '';
     pendingAction = null;
+  }
+
+  /* 复盘记录编辑/新增：浮层卡片，浮在复盘棋盘上方，不遮暗棋盘，便于边看棋盘边写记录。
+     保存/取消走主点击分发器（data-act=note-save / note-cancel），不直接绑元素监听。 */
+  var noteSheet = null;
+
+  function showNoteSheet(title, bodyHTML, onSave) {
+    var card = document.createElement('div');
+    card.className = 'note-sheet';
+    card.innerHTML = '<div class="note-sheet-head">' + title + '</div>' + bodyHTML;
+    card.style.cssText =
+      'position:fixed;z-index:60;width:380px;max-width:94vw;' +
+      'max-height:78vh;display:flex;flex-direction:column;background:rgba(255,255,255,0.86);' +
+      'border:1px solid var(--line);border-radius:var(--radius);' +
+      'box-shadow:0 24px 48px rgba(30,20,10,0.22);color:var(--ink);font:inherit;';
+    document.body.appendChild(card);
+    var boardEl = document.querySelector('.review-board');
+    var br = boardEl ? boardEl.getBoundingClientRect() : null;
+    if (br) {
+      card.style.left = (br.left + br.width / 2 - card.offsetWidth / 2) + 'px';
+      card.style.top = (br.top + br.height / 2 - card.offsetHeight / 2) + 'px';
+      card.style.right = 'auto'; card.style.bottom = 'auto'; card.style.transform = 'none';
+    }
+    noteSheet = { card: card, onSave: onSave };
+  }
+
+  function closeNoteSheet() {
+    if (noteSheet && noteSheet.card && noteSheet.card.parentNode) {
+      noteSheet.card.parentNode.removeChild(noteSheet.card);
+    }
+    noteSheet = null;
   }
 
   /* 需要丢弃当前尝试的二次确认弹窗：confirmAct 为确认后执行的动作 */
@@ -2414,7 +2593,7 @@
   /* viewNo=当前显示手数；latestNo=最新手数；stuck=停在历史（新提示不强制切换）；
      collapsed=用户主动收起（明棋下不再自动弹出，点「有新提示」才展开） */
   var coachState = { viewNo: 0, latestNo: 0, open: false, ask: false, stuck: false, collapsed: false, wantOpen: false };
-  var reviewState = { active: false, size: 5, timeline: [], index: 0, summary: null, keyPoint: null, alt: null, record: null, gid: '' };
+  var reviewState = { active: false, size: 5, timeline: [], index: 0, summary: null, summaryOpen: false, keyPoint: null, alt: null, record: null, gid: '' };
   var liveGameBeforeReview = null;   /* 复盘历史记录时，先保住正在进行的那盘 */
 
   /* 从对局记录还原出一盘已结束的对局，用于随时复盘。
@@ -2760,8 +2939,9 @@
     });
   }
 
-  /* 复盘笔记列表：整盘在前、单手按手数排列；点单手条可跳到那一手 */
-  function reviewNotesHtml(gid) {
+  /* 复盘笔记列表：整盘组放最前 + 手分组，组内时间新在前；当前手组高亮；
+     当前手的电脑提示放在该组最后面。点单手条可跳到那一手，每条可编辑/删除 */
+  function reviewNotesHtml(gid, moveNo) {
     var list = notesForGame(gid);
     if (!list.length) {
       return '<div class="rv-notes">' +
@@ -2769,28 +2949,67 @@
         '<p class="rv-notes-empty">复盘时随时写下想法：可记整盘，也可记当前这一手，能反复追加。</p>' +
         '</div>';
     }
-    var sorted = list.slice().sort(function (a, b) {
-      if (a.kind !== b.kind) return a.kind === 'game' ? -1 : 1;
-      if (a.kind === 'move' && a.moveNo !== b.moveNo) return a.moveNo - b.moveNo;
-      return a.at - b.at;
-    });
-    var rows = sorted.map(function (n) {
+    var currentMoveNo = moveNo || reviewState.index + 1;
+    function isCurrentMove(n) { return n.kind === 'move' && n.moveNo === currentMoveNo; }
+    function noteRow(n) {
       var label = n.kind === 'move' ? ('第 ' + n.moveNo + ' 手') : '整盘';
       var jump = n.kind === 'move' && n.moveNo > 0 && n.moveNo <= reviewState.timeline.length
         ? ' data-act="review-note-jump" data-move="' + n.moveNo + '"'
         : '';
-      return '<div class="rv-note">' +
+      return '<div class="rv-note' + (isCurrentMove(n) ? ' current' : '') + '">' +
         '<button class="rv-note-main"' + (jump || ' data-act="review-note-none"') + '>' +
         '<span class="rv-note-head"><span class="rv-note-tag' + (n.kind === 'move' ? ' move' : '') + '">' + label + '</span>' +
         '<time>' + fmtDateTime(n.at) + '</time></span>' +
         '<span class="rv-note-text">' + esc(n.text) + '</span>' +
         '</button>' +
+        '<button class="rv-note-edit" data-act="review-note-edit" data-id="' + esc(n.id) + '" title="编辑这条记录" aria-label="编辑这条记录">编辑</button>' +
         '<button class="rv-note-del" data-act="review-note-del" data-id="' + esc(n.id) + '" aria-label="删除这条记录">删除</button>' +
         '</div>';
-    }).join('');
+    }
+    function groupRows(rs) { return rs.map(noteRow).join(''); }
+    function groupBlock(rs, cls, on) {
+      var body = rs.length ? groupRows(rs) : '<p class="rv-notes-empty">（该组暂无记录）</p>';
+      return '<div class="rv-group rv-group-' + cls + (on ? ' on' : '') + '">' + body + '</div>';
+    }
+    /* 整盘组（最前） */
+    var gameRows = list.filter(function (n) { return n.kind === 'game'; })
+      .sort(function (a, b) { return a.at - b.at; });
+    /* 手分组：按手数升序 */
+    var moveMap = {};
+    list.filter(function (n) { return n.kind === 'move'; }).forEach(function (n) {
+      (moveMap[n.moveNo] = moveMap[n.moveNo] || []).push(n);
+    });
+    var moveNos = Object.keys(moveMap).map(Number).sort(function (a, b) { return a - b; });
+    var blocks = [];
+    blocks.push(groupBlock(gameRows, 'game', false));
+    var curGroup = [];
+    if (moveNos.indexOf(currentMoveNo) >= 0) {
+      curGroup = moveMap[currentMoveNo].slice().sort(function (a, b) { return b.at - a.at; });
+      blocks.push(groupBlock(curGroup, 'move', true));
+      var entry = reviewState.timeline[reviewState.index];
+      var moveNote = '';
+      if (entry && entry.note) {
+        var tone = entry.note.tone === 'bad' ? 'bad' : (entry.note.tone === 'good' ? 'good' : '');
+        moveNote = '<div class="rv-move-note ' + tone + '">' +
+          '<div class="coach-head compact">' + esc('第 ' + (reviewState.index + 1) + ' 手 · 电脑提示') + '</div>' +
+          '<div class="coach-line compact">' + esc(entry.note.headline || '') + '</div>' +
+          '<div class="coach-detail compact">' + esc(entry.note.detail || '') + '</div>' +
+          (entry.note.keyPoint ? '<button class="btn ghost coach-key">看要点</button>' : '') +
+          '</div>';
+      } else if (entry && entry.illegal) {
+        moveNote = '<div class="rv-move-note">这一手当时没能落子。</div>';
+      } else {
+        moveNote = '<div class="rv-move-note">这一手没有特别要讲的，可以继续翻看。</div>';
+      }
+      if (moveNote) blocks.push('<div class="rv-group-move-note">' + moveNote + '</div>');
+    }
+    moveNos.forEach(function (k) {
+      if (k === currentMoveNo) return;
+      blocks.push(groupBlock(moveMap[k].slice().sort(function (a, b) { return b.at - a.at; }), 'move', false));
+    });
     return '<div class="rv-notes">' +
-      '<div class="section-title"><h2>我的记录</h2><span>共 ' + list.length + ' 条</span></div>' +
-      rows +
+      '<div class="rv-move-head"><span class="rv-move-tag">我的记录</span><span class="rv-move-sub">整盘组最前 · 手分组 · 同手按时间新在前</span></div>' +
+      blocks.join('') +
       '</div>';
   }
 
@@ -2804,29 +3023,16 @@
         (rs.timeline[i].illegal ? ' bad' : '') + '" data-act="review-goto" data-i="' + i + '">' + (i + 1) + '</button>';
     }
     if (!pills) pills = '<span class="rv-empty">还没有落子</span>';
-    var noteHtml;
-    if (entry && entry.illegal) {
-      noteHtml = '<div class="note-card">这一手当时没能落子。</div>';
-    } else if (entry && entry.note) {
-      var n = entry.note;
-      var cls = n.tone === 'bad' ? 'bad' : (n.tone === 'good' ? 'good' : '');
-      noteHtml = '<div class="coach-card ' + cls + '">' +
-        '<div class="coach-head">第 ' + (rs.index + 1) + ' 手 · ' + (entry.color === BLACK ? '黑' : '白') + ' · ' + (entry.actor === 'user' ? '你下的' : '电脑下的') + '</div>' +
-        '<div class="coach-line">' + esc(n.headline) + '</div>' +
-        '<div class="coach-detail">' + esc(n.detail) + '</div>' +
-        (n.keyPoint ? '<button class="btn ghost coach-key" data-act="review-key">看要点</button>' : '') +
-        '</div>';
-    } else {
-      noteHtml = '<div class="note-card">这一手没有特别要讲的，可以继续翻看。</div>';
-    }
     var canAlt = !!(entry && entry.boardBefore && entry.move && !entry.illegal);
     var altHtml = '';
     if (rs.alt) {
-      var an = rs.alt.note;
-      altHtml = '<div class="coach-card good">' +
+      altHtml = '<div class="rv-alt">' +
+        '<button class="btn ghost alt-btn" data-act="review-alt">如果换一手（看别的下法）</button>' +
+        '<div class="coach-card good rv-compact">' +
         '<div class="coach-head">换一手 · 第 ' + (rs.index + 1) + ' 手改下</div>' +
-        '<div class="coach-line">' + (an ? esc(an.headline) : '换一条下法试试') + '</div>' +
-        '<div class="coach-detail">' + (an ? esc(an.detail) : '这是电脑在同一个局面给出的另一手，看看结果有什么不同。') + '</div>' +
+        '<div class="coach-line">' + (rs.alt.note ? esc(rs.alt.note.headline) : '换一条下法试试') + '</div>' +
+        '<div class="coach-detail">' + (rs.alt.note ? esc(rs.alt.note.detail) : '这是电脑在同一个局面给出的另一手，看看结果有什么不同。') + '</div>' +
+        '</div>' +
         '</div>';
     }
     var sum = rs.summary;
@@ -2835,15 +3041,21 @@
       var txt = items.map(function (p) { return '第 ' + p.moveNo + ' 手 ' + (p.text || ''); }).join('；');
       return '<div class="rs-block ' + cls + '"><span class="rs-tag">' + label + '</span>' + esc(txt) + '</div>';
     }
-    var sumHtml = sum
-      ? '<div class="review-summary">' +
+    var sumOpen = rs.summaryOpen;
+    var sumHtml = '';
+    if (sum) {
+      var sumBlock = '<div class="review-summary">' +
         '<div class="rs-line">' + esc(sum.overall) + '</div>' +
         '<div class="rs-advice">' + esc(sum.advice) + '</div>' +
         rsBlock('你的亮点', sum.highlights, 'good') +
         rsBlock('你的问题', sum.mistakes, 'bad') +
         rsBlock('电脑的好棋', sum.aiGood, 'ai') +
-        '</div>'
-      : '';
+        '</div>';
+      sumHtml = '<div class="review-summary-switch">' +
+        '<button class="btn ghost summary-toggle" data-act="review-summary-toggle">' +
+        (sumOpen ? '收起整盘评价' : '展开整盘评价') + '</button></div>' +
+        (sumOpen ? sumBlock : '');
+    }
     return '' +
       '<div class="screen has-tabbar review-screen">' +
       '<div class="topbar">' +
@@ -2858,15 +3070,13 @@
       '<button class="btn ghost" data-act="review-next"' + (rs.index >= total - 1 ? ' disabled' : '') + '>下一手</button>' +
       (game && !game.over ? '<button class="btn ghost" data-act="review-close">返回实战</button>' : '') +
       '</div>' +
-      noteHtml +
+      reviewNotesHtml(rs.gid, rs.index + 1) +
       '<div class="review-note-actions">' +
       '<button class="btn ghost" data-act="review-note-game">记整盘</button>' +
       '<button class="btn ghost" data-act="review-note-move"' + (entry ? '' : ' disabled') + '>记第 ' + (rs.index + 1) + ' 手</button>' +
       '</div>' +
-      (canAlt ? '<div class="review-actions"><button class="btn ghost block" data-act="review-alt">如果换一手（看别的下法）</button></div>' : '') +
       altHtml +
       sumHtml +
-      reviewNotesHtml(rs.gid) +
       '</div>';
   }
 
@@ -3957,6 +4167,7 @@
       row('me-records', '对局记录', gameStore.records.length + ' 局 · ' + gameWins() + ' 胜 ' + gameLosses() + ' 负') +
       row('me-export', '导出存档') +
       row('me-import', '导入存档') +
+      row('me-records-trash', '复盘记录回收站', reviewNoteIdsInTrash().length) +
       '</div>' +
       '<div class="me-group">' +
       row('me-update', '检查更新') +
@@ -4122,6 +4333,19 @@
     var btn = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!btn) return;
     var act = btn.dataset.act;
+
+    /* 复盘记录浮层卡片的保存/取消：不属于退出复盘的动作，先处理 */
+    if (act === 'note-save' || act === 'note-cancel') {
+      if (noteSheet && noteSheet.card) {
+        if (act === 'note-save') {
+          var input = noteSheet.card.querySelector('[data-act="note-input"]');
+          noteSheet.onSave(input ? input.value : '');
+        }
+        closeNoteSheet();
+      }
+      return;
+    }
+
     if (reviewState.active && act.indexOf('review-') !== 0) {
       if (reviewState.record) {
         game = liveGameBeforeReview;
@@ -4394,37 +4618,61 @@
       case 'review-note-cancel':
         closeDialog();
         break;
-      case 'review-note-save': {
-        var nta = $('#review-note-input');
-        var nkind = btn.dataset.kind === 'move' ? 'move' : 'game';
-        var nmove = Number(btn.dataset.move) || 0;
-        var ntext = nta ? nta.value : '';
-        if (!ntext.trim()) { toast('写点内容再保存'); break; }
-        if (!addReviewNote(reviewState.gid, nkind, nmove, ntext)) { toast('保存失败，请重试'); break; }
-        closeDialog();
-        render();
-        toast('已记下这条记录');
-        break;
-      }
       case 'review-note-del': {
         var delId = btn.dataset.id || '';
         showDialog(
           '<div class="sheet">' +
-          '<h2>删除这条记录？</h2>' +
-          '<p>删除后无法恢复。</p>' +
+          '<h2>移到回收站？</h2>' +
+          '<p>删除后可在「我的 - 复盘记录回收站」恢复。</p>' +
           '<div class="sheet-actions">' +
-          '<button class="btn danger block" data-act="review-note-del-yes" data-id="' + esc(delId) + '">确认删除</button>' +
+          '<button class="btn danger block" data-act="review-note-del-yes" data-id="' + esc(delId) + '">移入回收站</button>' +
           '<button class="btn ghost block" data-act="review-note-cancel">取消</button>' +
           '</div>' +
           '</div>'
         );
         break;
       }
-      case 'review-note-del-yes':
+      case 'review-note-del-yes': {
+        var delNote = findReviewNote(btn.dataset.id || '');
+        if (delNote) putReviewNoteInTrash(delNote);
         deleteReviewNote(btn.dataset.id || '');
         closeDialog();
         render();
-        toast('已删除');
+        toast('已移到回收站');
+        break;
+      }
+      case 'review-note-edit':
+        openReviewNoteEditDialog(btn.dataset.id || '');
+        break;
+      case 'review-summary-toggle': {
+        reviewState.summaryOpen = !reviewState.summaryOpen;
+        render();
+        break;
+      }
+      case 'me-records-trash': {
+        if (reviewNoteIdsInTrash().length === 0) { toast('回收站是空的'); break; }
+        showReviewTrashDialog();
+        break;
+      }
+      case 'review-trash-restore': {
+        var trash = getReviewTrash() || {};
+        var rn = trash.list && trash.list[btn.dataset.id];
+        if (rn) restoreReviewNote(rn);
+        render();
+        showReviewTrashDialog();
+        toast('已恢复');
+        break;
+      }
+      case 'review-trash-purge': {
+        var purgId = btn.dataset.id;
+        deleteReviewNoteFromTrash(purgId);
+        render();
+        showReviewTrashDialog();
+        toast('已彻底删除');
+        break;
+      }
+      case 'review-trash-close':
+        closeDialog();
         break;
       case 'review-note-jump': {
         var jumpNo = Number(btn.dataset.move) || 0;

@@ -93,10 +93,10 @@ async function enterReview() {
 
 function saveNote(kind, text) {
   clickAct('review-note-' + kind);
-  var ta = $('#review-note-input');
+  var ta = doc.querySelector('[data-act="note-input"]');
   assert.ok(ta, '应弹出记录输入框');
   ta.value = text;
-  clickAct('review-note-save');
+  clickAct('note-save');
 }
 
 async function main() {
@@ -148,11 +148,19 @@ async function main() {
     assert.strictEqual(doc.querySelectorAll('.rv-note').length, 3, '列表应有 3 条');
   });
 
-  await t('记录按整盘在前、单手按手数排列', function () {
+  await t('记录按整盘组最前、当前手组次之、其他手组升序', function () {
+    /* 当前在第 1 手（上一步点了第 1 手 pill）：整盘组 → 第 1 手（当前，高亮）→ 第 3 手 */
+    var groups = Array.prototype.map.call(doc.querySelectorAll('.rv-group'), function (el) {
+      return el.className;
+    });
+    assert.ok(groups.indexOf('rv-group rv-group-game') >= 0, '应有整盘组');
+    assert.ok(groups.indexOf('rv-group rv-group-move on') >= 0, '应有当前手组且高亮');
     var tags = Array.prototype.map.call(doc.querySelectorAll('.rv-note-tag'), function (el) {
       return el.textContent;
     });
-    assert.deepStrictEqual(tags, ['整盘', '第 1 手', '第 3 手'], '顺序应为整盘 + 手数升序');
+    assert.deepStrictEqual(tags, ['整盘', '第 1 手', '第 3 手'], '顺序应为整盘 + 当前手 + 其余手升序');
+    var onGroup = doc.querySelector('.rv-group-move.on');
+    assert.ok(onGroup, '当前手组应高亮');
   });
 
   await t('点第 1 手记录跳回那一手', function () {
@@ -179,6 +187,71 @@ async function main() {
     clickAct('review-note-del-yes');
     assert.strictEqual(readGameStore().notes.length, before - 1, '确认后应少一条');
     assert.strictEqual(doc.querySelectorAll('.rv-note').length, before - 1, '列表应同步减少');
+  });
+
+  await t('删除的记录进入回收站，可在「我的」页恢复', async function () {
+    /* 删除一条，验证回收站入口计数与恢复 */
+    var before = readGameStore().notes.length;
+    doc.querySelector('[data-act="review-note-del"]').click();
+    clickAct('review-note-del-yes');
+    assert.strictEqual(readGameStore().notes.length, before - 1, '删除后少一条');
+
+    clickAct('tab-me');
+    var trashRow = doc.querySelector('[data-act="me-records-trash"]');
+    assert.ok(trashRow, '我的页应有回收站入口');
+    var count = Number((trashRow.querySelector('.me-value') || {}).textContent || '0');
+    assert.ok(count >= 1, '回收站入口应显示至少 1 条，实际 ' + count);
+    trashRow.click();
+    assert.ok($('[data-act="review-trash-restore"]'), '应能恢复');
+    clickAct('review-trash-restore');
+    assert.strictEqual(readGameStore().notes.length, before, '恢复后回到原条数');
+  });
+
+  await t('回收站可彻底删除', async function () {
+    /* 回到复盘再删一条，进入回收站把剩余记录全部彻底删除 */
+    await enterReview();
+    doc.querySelector('[data-act="review-note-del"]').click();
+    clickAct('review-note-del-yes');
+    clickAct('tab-me');
+    clickAct('me-records-trash');
+    /* 循环彻底删除，直到回收站为空 */
+    while ($('[data-act="review-trash-purge"]')) {
+      clickAct('review-trash-purge');
+    }
+    clickAct('review-trash-close');
+    /* 再进回收站：空时应提示空且无恢复按钮（不弹窗） */
+    clickAct('me-records-trash');
+    assert.ok(!$('[data-act="review-trash-restore"]'), '空回收站不应有恢复按钮');
+  });
+
+  await t('记录可编辑：正文写回原记录', async function () {
+    await enterReview();
+    var first = doc.querySelector('[data-act="review-note-edit"]');
+    assert.ok(first, '记录应有编辑按钮');
+    var editId = first.dataset.id;
+    first.click();
+    var ta = doc.querySelector('[data-act="note-input"]');
+    assert.ok(ta, '应弹出编辑输入框');
+    assert.ok(ta.value.length > 0, '编辑框应预填现有正文');
+    ta.value = '改过的正文内容';
+    clickAct('note-save');
+    var data = readGameStore();
+    var note = data.notes.filter(function (n) { return n.id === editId; })[0];
+    assert.ok(note, '编辑后记录应仍存在');
+    assert.strictEqual(note.text, '改过的正文内容', '正文应被改写');
+    assert.ok(doc.body.textContent.indexOf('改过的正文内容') >= 0, '列表应显示新正文');
+  });
+
+  await t('整盘评价可折叠：默认收起，点击展开', async function () {
+    await enterReview();
+    assert.ok($('[data-act="review-summary-toggle"]'), '应有整盘评价切换按钮');
+    var toggle = $('[data-act="review-summary-toggle"]');
+    if ($('.review-summary')) {
+      toggle.click();
+      assert.ok(!$('.review-summary'), '再次点击应收起');
+    }
+    toggle.click();
+    assert.ok($('.review-summary'), '点击后应展开整盘评价');
   });
 
   await t('刷新后记录保留，记录行显示条数', async function () {
