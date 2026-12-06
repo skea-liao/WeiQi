@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.7';
+  var APP_VERSION = '2.21.8';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3902,7 +3902,11 @@
       '</button>';
   }
 
-  /* 「我的」页云同步区：未登录显示登录入口；已登录显示登录名、Token 尾号、上次同步时间与同步/换 Token/退出操作 */
+  function cloudLoggedIn() {
+    return typeof CloudSync !== 'undefined' && !!CloudSync.status().loggedIn;
+  }
+
+  /* 「我的」页云同步区：未登录显示登录入口；已登录显示同步与更换 Token（退出登录在最底部单独成组） */
   function cloudRows() {
     if (typeof CloudSync === 'undefined') return '';
     var st = CloudSync.status();
@@ -3911,10 +3915,8 @@
     }
     var last = st.lastSyncAt ? fmtDateTime(st.lastSyncAt) : '尚未同步';
     var account = esc(st.login) + (st.tokenTail ? ' · …' + esc(st.tokenTail) : '');
-    var rows = row('cloud-sync', '立即同步', '上次同步 ' + last) +
-      row('cloud-relogin', '更换 Token', account) +
-      row('cloud-logout', '退出登录', '');
-    return rows;
+    return row('cloud-sync', '立即同步', '上次同步 ' + last) +
+      row('cloud-relogin', '更换 Token', account);
   }
 
   /* 登录 / 更换 Token 共用的粘贴弹窗 */
@@ -3937,11 +3939,7 @@
   }
 
   function viewMe() {
-    var ld = lessonsDoneCount(), lvd = levelsDoneCount();
-    var firstBadge = lvd > 0;
-    var captureBadge = (state.stats.captures || 0) >= 10;
-    var bookBadge = ld === LESSONS.length;
-    var allBadge = lvd === LEVELS.length;
+    var logoutRow = cloudLoggedIn() ? row('cloud-logout', '退出登录', '', true) : '';
     return '' +
       '<div class="screen has-tabbar">' +
       '<div class="topbar"><div class="topbar-title">我的</div></div>' +
@@ -3950,29 +3948,24 @@
       '<span class="me-user-meta">' +
       '<span class="me-name">' + esc(state.name || '小棋手') + '</span>' +
       '<span class="me-since">从 ' + new Date(state.createdAt || Date.now()).toLocaleDateString('zh-CN') + ' 开始学棋</span>' +
-      '<span class="me-badges">' +
-      '<span class="badge ' + (firstBadge ? 'earned' : '') + '">首胜</span>' +
-      '<span class="badge ' + (captureBadge ? 'earned jade' : '') + '">吃子达人</span>' +
-      '<span class="badge ' + (bookBadge ? 'earned' : '') + '">学完全部讲解</span>' +
-      '<span class="badge ' + (allBadge ? 'earned jade' : '') + '">全部通关</span>' +
-      '</span>' +
       '</span>' +
       '</button>' +
-      '<div class="me-group">' +
-      row('tab-path', '学习进度', lvd + '/' + LEVELS.length + ' 关 · ' + totalStars() + ' 星') +
-      row('tab-game', '对局战绩', gameWins() + ' 胜 ' + gameLosses() + ' 负 · ' + (state.stats.moves || 0) + ' 手') +
-      '</div>' +
       '<div class="me-group">' +
       cloudRows() +
       '</div>' +
       '<div class="me-group">' +
+      row('me-records', '对局记录', gameStore.records.length + ' 局 · ' + gameWins() + ' 胜 ' + gameLosses() + ' 负') +
       row('me-export', '导出存档') +
       row('me-import', '导入存档') +
-      row('me-share', '分享成绩') +
       '</div>' +
       '<div class="me-group">' +
+      row('me-update', '检查更新') +
       row('me-changelog', '版本与更新', 'v' + esc(APP_VERSION)) +
-      row('me-more', '更多', '检查更新 · 放到桌面') +
+      '</div>' +
+      '<div class="me-group">' +
+      row('me-desktop', '放到桌面') +
+      row('me-clear', '清除数据', '', true) +
+      logoutRow +
       '</div>' +
       '<p class="fade-note">围棋第一步 · 为初学者做的小应用</p>' +
       '</div>';
@@ -4801,20 +4794,16 @@
         break;
       case 'me-clear-yes': clearAll(); break;
       case 'me-share': shareProgress(); break;
-      case 'me-more':
-        showDialog(
-          '<div class="sheet">' +
-          '<h2>更多</h2>' +
-          '<div class="sheet-actions">' +
-          '<button class="btn block" data-act="me-update">检查更新</button>' +
-          '<button class="btn block" data-act="me-desktop">放到桌面</button>' +
-          '<button class="btn danger block" data-act="me-clear">清除数据</button>' +
-          '<button class="btn ghost block" data-act="close-dialog">取消</button>' +
-          '</div>' +
-          '</div>'
-        );
+      case 'me-records': {
+        closeDialog();
+        go('game', { lobby: true });
+        setTimeout(function () {
+          var target = $('.record-list') || $('.note-card');
+          if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 80);
         break;
-      case 'me-update': closeDialog(); checkUpdate(); break;
+      }
+      case 'me-update': checkUpdate(); break;
       case 'me-changelog':
         showDialog(
           '<div class="sheet">' +

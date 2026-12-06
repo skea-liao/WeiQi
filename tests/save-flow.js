@@ -104,18 +104,20 @@ var SUITE = [
     assert.strictEqual(Store.validateImport({ app: 'weiqi-first-step', pkgVersion: 1, study: {}, game: {} }).ok, true);
   }],
 
-  ['「我的」页出现数据区入口，「更多」内含检查更新/放到桌面/清除', function () {
-    boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [], settings: {}, current: null } });
+  ['「我的」页常用入口齐全，低频入口在底部组', function () {
+    boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [{ id: 'g1', result: 'win' }], settings: {}, current: null } });
     goMe();
+    assert.ok($('[data-act="me-records"]'), '缺少对局记录入口');
+    assert.ok($('[data-act="me-records"]').textContent.indexOf('对局记录') >= 0, '对局记录文案缺失');
     assert.ok($('[data-act="me-export"]'), '缺少导出按钮');
     assert.ok($('[data-act="me-import"]'), '缺少导入按钮');
-    assert.ok($('[data-act="me-import"]') && $('[data-act="me-import"]').textContent.indexOf('导入存档') >= 0, '导入入口文案缺失');
-    assert.ok($('[data-act="me-share"]'), '缺少分享按钮');
-    assert.ok($('[data-act="me-more"]'), '缺少更多入口');
-    clickAct('me-more');
-    assert.ok($('[data-act="me-clear"]'), '更多弹层缺少清除按钮');
-    assert.ok($('[data-act="me-update"]'), '更多弹层缺少检查更新');
-    assert.ok($('[data-act="me-desktop"]'), '更多弹层缺少放到桌面');
+    assert.ok($('[data-act="me-import"]').textContent.indexOf('导入存档') >= 0, '导入入口文案缺失');
+    assert.ok($('[data-act="me-update"]'), '缺少检查更新');
+    assert.ok($('[data-act="me-changelog"]'), '缺少版本与更新');
+    assert.ok($('[data-act="me-desktop"]'), '缺少放到桌面');
+    assert.ok($('[data-act="me-clear"]'), '缺少清除按钮');
+    assert.ok(!$('[data-act="me-share"]'), '分享成绩入口应已移除');
+    assert.ok(!$('[data-act="me-more"]'), '「更多」入口应已移除');
   }],
 
   ['导出：生成 JSON 并包含学习进度与对局数据', function () {
@@ -195,7 +197,6 @@ var SUITE = [
   ['清除：需二次确认，确认后删除两份数据并回首页', function () {
     boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [{ id: 'g1' }], settings: {}, current: null } });
     goMe();
-    clickAct('me-more');
     clickAct('me-clear');
     assert.ok($('.overlay'), '未弹出清除确认');
     assert.ok(ls.getItem(STATE_KEY), '确认前不应删除');
@@ -254,31 +255,13 @@ var SUITE = [
     assert.strictEqual(g.routes.length, 1, '带目标字段的路线应能落地');
     assert.strictEqual(g.notes.length, 1, '复盘笔记应能落地');
   }],
-  ['分享：无系统分享时走剪贴板文案', function () {
-    boot({
-      [STATE_KEY]: Object.assign(baseSeed(), { stats: { moves: 19, captures: 2 } }),
-      [GAME_KEY]: { records: [{ id: 'g1', result: 'loss', size: 9, moves: 31 }], settings: {}, current: null }
-    });
+  ['对局记录：点击直达对局页记录区', async function () {
+    boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [{ id: 'g1', gid: 'g1', size: 9, moves: 10, line: [1, 2], result: 'win' }], settings: {}, current: null } });
     goMe();
-    var captured = null;
-    global.navigator.clipboard = {
-      writeText: function (text) { captured = text; return Promise.resolve(); }
-    };
-    clickAct('me-share');
-    assert.ok(captured, '未复制分享文本');
-    assert.ok(captured.indexOf('测试棋') >= 0, '缺少昵称');
-    assert.ok(captured.indexOf('围棋第一步') >= 0, '缺少产品名');
-    assert.ok(captured.indexOf('1/34') >= 0, '缺少过关进度');
-  }],
-
-  ['分享：支持 navigator.share 时优先系统分享', function () {
-    boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [], settings: {}, current: null } });
-    goMe();
-    var shared = null;
-    global.navigator.share = function (opts) { shared = opts; return Promise.resolve(); };
-    clickAct('me-share');
-    assert.ok(shared, '未调用系统分享');
-    assert.ok(shared.text.indexOf('测试棋') >= 0, '分享文本缺少昵称');
+    clickAct('me-records');
+    await sleep(120);
+    assert.ok($('[data-act="game-start"]'), '应跳到对局大厅');
+    assert.ok($('.record-list'), '大厅应渲染出记录列表');
   }]
 ];
 
