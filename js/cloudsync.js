@@ -52,6 +52,10 @@
     var headers = { 'Accept': 'application/json' };
     if (token) headers['Authorization'] = 'token ' + token;
     if (body) headers['Content-Type'] = 'application/json';
+    /* GET 防 HTTP 缓存：带时间戳参数，浏览器不得复用旧响应（曾致恢复后的云端数据读不到） */
+    if (method === 'GET') {
+      url = url + (url.indexOf('?') >= 0 ? '&' : '?') + '_=' + Date.now();
+    }
     return fetch(url, {
       method: method,
       headers: headers,
@@ -268,7 +272,8 @@
           pulled: !!r.adopted,
           pushed: !!p.pushed,
           skipped: false,
-          reason: p.pushed ? '' : (p.reason || '推送失败')
+          reason: p.pushed ? '' : (p.reason || '推送失败'),
+          pullReason: r.adopted ? '' : (r.reason || '')
         });
       });
     }, function (err) {

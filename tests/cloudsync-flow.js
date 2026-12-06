@@ -206,7 +206,7 @@ var SUITE = [
     var payload = JSON.parse(Buffer.from(cloudResp.content, 'base64').toString('utf8'));
     payload.game.records = [{ id: 'g9' }];
     cloudResp.content = b64(JSON.stringify(payload));
-    mockFetch({
+    var calls = mockFetch({
       [CONTENTS]: function () { return jsonRes(cloudResp); }
     });
     var r = await CloudSync.pull();
@@ -217,6 +217,7 @@ var SUITE = [
     assert.deepStrictEqual(cfg.toasts, ['已从云端恢复']);
     var meta = JSON.parse(lsGet(META_KEY));
     assert.strictEqual(meta.localUpdatedAt, 2000, '本地时间戳应跟到云端');
+    assert.ok(calls[0].url.indexOf('_=') >= 0, 'GET 应带缓存破坏参数，防止读到旧响应');
   }],
 
   ['本地为空：直接采用云端（即使云端时间戳更旧）', async function () {
@@ -439,9 +440,13 @@ var SUITE = [
     assert.ok(!$('[data-act="cloud-gistid"]'), '固定路径口径不应再有填写存档 ID 入口');
     var syncRow = $('[data-act="cloud-sync"]');
     assert.ok(syncRow.textContent.indexOf('github-user') >= 0, '应显示登录用户名');
+    assert.ok(syncRow.textContent.indexOf('立即同步') >= 0, '同步入口应命名为「立即同步」');
     assert.ok(syncRow.textContent.indexOf('上次同步') >= 0, '应显示上次同步时间');
     assert.strictEqual(st.ls.getItem(TOKEN_KEY), 'tok-live', 'token 应存进本机');
 
+    clickAct('cloud-sync');
+    await sleep(50);
+    assert.ok($('#toast').textContent.length > 0, '点立即同步应给出结果提示');
     clickAct('cloud-logout');
     assert.ok($('[data-act="cloud-logout-yes"]'), '点退出应弹确认框而非直接退出');
     assert.ok($('[data-act="close-dialog"]'), '确认框应提供取消');

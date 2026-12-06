@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.2';
+  var APP_VERSION = '2.21.3';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3886,7 +3886,7 @@
     var last = st.lastSyncAt
       ? ' · 上次同步 ' + fmtDateTime(st.lastSyncAt)
       : ' · 尚未同步';
-    var rows = row('cloud-sync', '云端备份', '已登录 ' + esc(st.login) + tail + last) +
+    var rows = row('cloud-sync', '立即同步', '已登录 ' + esc(st.login) + tail + last + ' · 先拉云端最新数据，再上传本地更改') +
       row('cloud-relogin', '更换 GitHub Token', st.tokenTail ? '当前尾号 ' + esc(st.tokenTail) : '') +
       row('cloud-logout', '退出 GitHub 登录', '');
     return rows;
@@ -4736,9 +4736,13 @@
       case 'cloud-sync': {
         if (typeof CloudSync === 'undefined') break;
         CloudSync.syncNow().then(function (r) {
-          if (r && r.pushed) toast(r.pulled ? '已从云端恢复并同步' : '已与云端同步');
-          else if (r && r.skipped) toast('同步进行中，请稍候');
-          else toast('同步失败：' + ((r && r.reason) || '未知原因'));
+          var msg;
+          if (r.skipped) msg = '同步进行中，请稍候';
+          else if (r.pulled && r.pushed) msg = '双向同步完成：云端数据已恢复到本地';
+          else if (r.pulled) msg = '已从云端恢复；本地上传跳过（' + r.reason + '）';
+          else if (r.pushed) msg = '同步完成：本地已上传云端';
+          else msg = '同步失败：' + (r.reason || '未知原因');
+          toast(msg);
           go('me');
         });
         break;
