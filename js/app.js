@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.10';
+  var APP_VERSION = '2.21.11';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3715,7 +3715,13 @@
   function setupSWUpdate() {
     if (!('serviceWorker' in navigator) || !navigator.serviceWorker) return;
     var reg = swReg();
-    if (reg) { bindSWUpdate(reg); return; }
+    if (reg) {
+      bindSWUpdate(reg);
+      /* 每次启动强制重新比对 sw.js：iOS 主屏 PWA 的自动检查可能延迟，
+       * 显式 update() 保证每次打开都拿到最新版本号 */
+      try { reg.update().catch(function () {}); } catch (e) {}
+      return;
+    }
     window.__weiqiSWReady = function (r) { bindSWUpdate(r); };
   }
 
@@ -3723,9 +3729,15 @@
   function announceNewVersion() {
     var seen = getSeenVersion();
     if (!seen) { setSeenVersion(APP_VERSION); return; }
-    /* 有等待中的新 SW 时，交给底部提示条引导，避免弹窗叠加 */
+    /* 有等待中的新 SW 时，交给底部提示条引导，避免弹窗叠加；
+     * 弹窗前再复查一次（新 SW 可能在本函数之后才进入 waiting） */
     if (pendingUpdate) return;
-    if (cmpVersion(APP_VERSION, seen) > 0) setTimeout(showWhatsNew, 600);
+    if (cmpVersion(APP_VERSION, seen) > 0) {
+      setTimeout(function () {
+        if (pendingUpdate) return;
+        showWhatsNew();
+      }, 600);
+    }
   }
 
   /* ---------------- 数据：导出 / 导入 / 清除 / 分享 ---------------- */
@@ -4840,8 +4852,10 @@
 
   function boot() {
     renderTabbar();
-    announceNewVersion();
+    /* 先绑定 SW 更新监听（可能同步置 pendingUpdate），再判断是否弹版本说明，
+     * 避免「已更新到 vX」弹窗与底部更新提示条叠加 */
     setupSWUpdate();
+    announceNewVersion();
     /* 启动保险：已登录时打开即先拉云端最新存档，完成或超时（5 秒）后再进首屏；
        失败 / 超时静默回退本地，不阻塞启动。 */
     if (typeof CloudSync === 'undefined' || !CloudSync.status().loggedIn) {
