@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.9';
+  var APP_VERSION = '2.22.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3070,11 +3070,11 @@
       '<button class="btn ghost" data-act="review-next"' + (rs.index >= total - 1 ? ' disabled' : '') + '>下一手</button>' +
       (game && !game.over ? '<button class="btn ghost" data-act="review-close">返回实战</button>' : '') +
       '</div>' +
-      reviewNotesHtml(rs.gid, rs.index + 1) +
       '<div class="review-note-actions">' +
       '<button class="btn ghost" data-act="review-note-game">记整盘</button>' +
       '<button class="btn ghost" data-act="review-note-move"' + (entry ? '' : ' disabled') + '>记第 ' + (rs.index + 1) + ' 手</button>' +
       '</div>' +
+      reviewNotesHtml(rs.gid, rs.index + 1) +
       altHtml +
       sumHtml +
       '</div>';

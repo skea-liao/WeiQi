@@ -1114,8 +1114,8 @@ h1, h2, h3, p { margin: 0; }
 }
 
 /* ---------- 复盘笔记 ---------- */
-.review-note-actions { display: flex; gap: 8px; margin-top: 10px; }
-.review-note-actions .btn { flex: 1; padding: 6px 8px; font-size: 12.5px; }
+.review-note-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.review-note-actions .btn { padding: 6px 8px; font-size: 12.5px; }
 .review-note-actions .btn[disabled] { opacity: .4; }
 .note-textarea {
   width: 100%; box-sizing: border-box;
