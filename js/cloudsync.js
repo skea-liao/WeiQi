@@ -64,8 +64,8 @@
    * 不能提示成「找不到云端存档」，否则会误导成云端没有数据。 */
   function errText(err) {
     if (err && err.status === 401) return 'Token 无效或已过期';
-    if (err && err.status === 403) return 'Token 权限不足（需勾选 gist）';
-    if (err && err.status === 404) return 'Token 缺少 gist 权限（需用 classic Token 并勾选 gist）';
+    if (err && err.status === 403) return 'Token 权限不足（需勾选 user 与 gist）';
+    if (err && err.status === 404) return 'Token 权限不足（需用 classic Token 并勾选 user 与 gist）';
     if (err && err.status === 429) return '请求过于频繁，稍后重试';
     if (err && err.status) return 'HTTP ' + err.status;
     return (err && err.message) || '网络异常';

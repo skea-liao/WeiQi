@@ -291,7 +291,7 @@ var SUITE = [
     var r = await CloudSync.syncNow();
     assert.strictEqual(r.pushed, false, '403 时不能报同步成功');
     assert.strictEqual(r.skipped, false);
-    assert.strictEqual(r.reason, 'Token 权限不足（需勾选 gist）');
+    assert.strictEqual(r.reason, 'Token 权限不足（需勾选 user 与 gist）');
   }],
 
   ['「我的」页：粘贴 Token 登录后显示用户名与同步/退出', async function () {
@@ -343,7 +343,7 @@ var SUITE = [
     assert.ok(toastEl.textContent.indexOf('已与云端同步') < 0, '不应误报成功');
   }],
 
-  ['列 Gist 404：提示 Token 缺少 gist 权限，不说找不到云端存档', async function () {
+  ['列 Gist 404：提示 Token 权限不足，不说找不到云端存档', async function () {
     useRecorderCfg(false);
     lsSet(TOKEN_KEY, 'tok-404');
     mockFetch({
@@ -351,7 +351,7 @@ var SUITE = [
     });
     var r = await CloudSync.syncNow();
     assert.strictEqual(r.pushed, false, '404 时不能报同步成功');
-    assert.ok(r.reason.indexOf('gist 权限') >= 0, '404 应提示缺少 gist 权限');
+    assert.ok(r.reason.indexOf('user 与 gist') >= 0, '404 应提示需勾选 user 与 gist');
     assert.ok(r.reason.indexOf('找不到云端存档') < 0, '不应说找不到云端存档');
   }],
 

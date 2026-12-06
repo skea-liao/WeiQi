@@ -5,6 +5,13 @@
 
   var CHANGELOG = [
     {
+      v: '2.20.4', date: '2026-12-06', title: '云同步权限提示修正',
+      items: [
+        '修正：列 Gist 返回 404 的提示，由「缺少 gist 权限」改为「需用 classic Token 并勾选 user 与 gist」（该端点需 user scope，仅勾 gist 会 404）',
+        '403 权限不足提示同步改为「需勾选 user 与 gist」'
+      ]
+    },
+    {
       v: '2.20.3', date: '2026-12-05', title: '云同步可辨识 Token 并一步更换',
       items: [
         '修复：列 Gist 返回 404 时提示「Token 缺少 gist 权限（需用 classic Token 并勾选 gist）」，不再误报「找不到云端存档」',
