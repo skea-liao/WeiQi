@@ -113,6 +113,7 @@ async function main() {
     assert.ok($('[data-act="review-note-game"]'), '应有记整盘按钮');
     assert.ok($('[data-act="review-note-move"]'), '应有记当前手按钮');
     assert.ok($('.rv-notes-empty'), '应有空态提示');
+    assert.strictEqual($('.rv-pill.on').textContent, '1', '复盘应从第一手开始');
   });
 
   await t('整盘记录：保存后写入 notes 并显示时间戳', function () {
@@ -129,22 +130,21 @@ async function main() {
   });
 
   await t('单手记录：反复追加两条并记录手数', function () {
-    /* 时间轴共 3 手，默认在第 3 手 */
-    saveNote('move', '第三手应该先补棋');
+    /* 时间轴共 3 手，默认停在第 1 手 */
+    saveNote('move', '第一手占角更稳');
     var data = readGameStore();
     assert.strictEqual(data.notes.length, 2, '应累计 2 条');
     var mn = data.notes[1];
     assert.strictEqual(mn.kind, 'move');
-    assert.strictEqual(mn.moveNo, 3, '应记为第 3 手');
+    assert.strictEqual(mn.moveNo, 1, '应记为第 1 手');
     assert.ok(mn.at >= data.notes[0].at, '新记录时间戳不应更早');
 
-    clickAct('review-goto');
-    var pill = doc.querySelectorAll('.rv-pill')[0];
+    var pill = doc.querySelectorAll('.rv-pill')[2];
     pill.click();
-    saveNote('move', '第一手占角更稳');
+    saveNote('move', '第三手应该先补棋');
     data = readGameStore();
     assert.strictEqual(data.notes.length, 3, '应可反复追加');
-    assert.strictEqual(data.notes[2].moveNo, 1, '应记为第 1 手');
+    assert.strictEqual(data.notes[2].moveNo, 3, '应记为第 3 手');
     assert.strictEqual(doc.querySelectorAll('.rv-note').length, 3, '列表应有 3 条');
   });
 

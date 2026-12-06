@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.9';
+  var APP_VERSION = '2.21.10';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -2710,10 +2710,9 @@
         });
       } catch (e) { toast('暂时无法复盘'); return; }
       closeDialog();
-      var n = rev.timeline.length;
       if (fromRecord) liveGameBeforeReview = game;   /* 还原前先保住正在进行的那盘 */
       game = g;
-      reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: n ? n - 1 : 0, summary: rev.summary, keyPoint: null, alt: null, record: fromRecord, gid: g.gid || '' };
+      reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: 0, summary: rev.summary, keyPoint: null, alt: null, record: fromRecord, gid: g.gid || '' };
       route.screen = 'game';
       route.lobby = false;
       render();
