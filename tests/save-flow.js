@@ -218,10 +218,10 @@ var SUITE = [
     clickAct('record-open');
     await sleep(60);
     clickAct('review-note-move');
-    var ta = doc.querySelector('[data-act="note-input"]');
+    var ta = $('#review-note-input');
     assert.ok(ta, '复盘笔记弹窗应有输入框');
     ta.value = '这手太急了';
-    clickAct('note-save');
+    clickAct('review-note-save');
     assert.ok(pushed >= 1, '对局保存（复盘笔记）应触发云同步推送');
     assert.strictEqual(JSON.parse(ls.getItem(GAME_KEY)).notes.length, 1, '笔记应写入对局存档');
     delete global.CloudSync;

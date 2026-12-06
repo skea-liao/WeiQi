@@ -1114,8 +1114,8 @@ h1, h2, h3, p { margin: 0; }
 }
 
 /* ---------- 复盘笔记 ---------- */
-.review-note-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
-.review-note-actions .btn { padding: 6px 8px; font-size: 12.5px; }
+.review-note-actions { display: flex; gap: 10px; margin-top: 10px; }
+.review-note-actions .btn { flex: 1; }
 .review-note-actions .btn[disabled] { opacity: .4; }
 .note-textarea {
   width: 100%; box-sizing: border-box;
@@ -1126,30 +1126,19 @@ h1, h2, h3, p { margin: 0; }
   resize: vertical; min-height: 104px;
 }
 .note-textarea:focus { outline: none; border-color: var(--accent); }
-.rv-notes { margin-top: 16px; }
+.rv-notes { margin-top: 18px; }
 .rv-notes-empty { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--ink-3); }
-.rv-move-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
-.rv-move-tag { font-size: 14px; font-weight: 800; color: var(--ink); }
-.rv-move-sub { font-size: 10.5px; color: var(--ink-3); }
-.rv-group { margin-bottom: 6px; }
-.rv-group-game { margin-bottom: 12px; }
-.rv-group-move {
-  padding: 8px 10px; border-radius: 14px;
-  border: 1px solid var(--line); background: var(--card-2);
-}
-.rv-group-move.on { border-color: var(--accent); background: var(--accent-soft); }
 .rv-note {
-  display: flex; align-items: flex-start; gap: 6px;
-  margin-bottom: 8px; padding: 10px 12px;
-  background: var(--card); border-radius: 13px;
+  display: flex; align-items: flex-start; gap: 8px;
+  margin-bottom: 8px; padding: 11px 13px;
+  background: var(--card); border-radius: 14px;
   box-shadow: var(--shadow-sm);
 }
-.rv-note.current { border-left: 3px solid var(--accent); }
 .rv-note-main {
   flex: 1; min-width: 0; padding: 0; border: none; background: none;
   font: inherit; text-align: left; color: inherit; cursor: pointer;
 }
-.rv-note-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rv-note-head { display: flex; align-items: center; gap: 8px; }
 .rv-note-tag {
   flex: none; padding: 1px 8px; border-radius: 999px;
   font-size: 10.5px; font-weight: 800;
@@ -1162,39 +1151,11 @@ h1, h2, h3, p { margin: 0; }
   font-size: 13.5px; line-height: 1.65; color: var(--ink-2);
   white-space: pre-wrap; word-break: break-word;
 }
-.rv-note-edit, .rv-note-del {
+.rv-note-del {
   flex: none; padding: 4px 6px; border: none; background: none;
   font: inherit; font-size: 11px; color: var(--ink-3); cursor: pointer;
 }
-.rv-note-edit:active { color: var(--jade); }
 .rv-note-del:active { color: var(--accent-2); }
-/* 当前手电脑提示：放在该手组末尾，紧凑 */
-.rv-group-move-note { margin: 8px 0 6px; }
-.rv-move-note {
-  padding: 10px 13px; border-radius: 13px;
-  background: var(--card); border-left: 3px solid var(--jade);
-  font-size: 12.5px; color: var(--ink-2);
-}
-.rv-move-note.good { border-left-color: var(--gold); }
-.rv-move-note.bad { border-left-color: var(--accent); }
-.rv-move-note .coach-head, .rv-move-note .coach-line, .rv-move-note .coach-detail { font-size: 12.5px; }
-.rv-move-note .coach-head.compact { margin-bottom: 4px; font-weight: 800; color: var(--ink); }
-.rv-move-note .coach-line.compact { font-weight: 700; color: var(--ink); }
-.rv-move-note .coach-detail.compact { margin-top: 3px; color: var(--ink-2); }
-/* 浮层记录卡片 */
-.note-sheet .note-textarea { background: rgba(255, 253, 248, 0.95); }
-/* 回收站 */
-.trash-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; max-height: 56vh; overflow-y: auto; }
-.trash-row {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
-  padding: 10px 12px; border-radius: 13px;
-  background: var(--card-2); border: 1px solid var(--line);
-}
-.trash-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.trash-row-main .rv-note-tag { display: inline-block; width: fit-content; }
-.trash-row-main time { font-size: 10.5px; color: var(--ink-3); }
-.trash-row-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
-.trash-row-actions .btn { padding: 5px 10px; font-size: 12px; }
 
 /* ---------- 教练提示面板 ---------- */
 .coach-panel { margin-top: 12px; }
@@ -1326,22 +1287,13 @@ h1, h2, h3, p { margin: 0; }
 .rv-pill.on { background: var(--jade); color: #fff; border-color: var(--jade); }
 .rv-pill.bad { border-color: var(--accent); }
 .rv-empty { font-size: 13px; color: var(--ink-3); }
-.review-nav { display: flex; gap: 8px; margin: 6px 0 12px; }
-.review-nav .btn { flex: 1; padding: 6px 4px; font-size: 12.5px; }
+.review-nav { display: flex; gap: 10px; margin: 6px 0 12px; }
+.review-nav .btn { flex: 1; }
 .review-nav .btn[disabled] { opacity: 0.4; }
-/* 换一手：紧凑按钮 + 紧凑提示卡 */
-.rv-alt { margin-top: 10px; }
-.rv-alt .alt-btn { width: 100%; padding: 7px 10px; font-size: 12.5px; }
-.rv-compact { margin-top: 8px; padding: 10px 13px; }
-.rv-compact .coach-head { font-size: 12.5px; }
-.rv-compact .coach-line { font-size: 13px; }
-.rv-compact .coach-detail { font-size: 12.5px; }
+.review-actions { margin-top: 10px; }
 .coach-card + .coach-card { margin-top: 10px; }
-/* 整盘评价：可展开/收起 */
-.review-summary-switch { margin-top: 12px; }
-.review-summary-switch .summary-toggle { width: 100%; padding: 7px 10px; font-size: 12.5px; }
 .review-summary {
-  margin-top: 10px; padding: 14px 16px; border-radius: 16px;
+  margin-top: 12px; padding: 14px 16px; border-radius: 16px;
   background: var(--jade-soft); color: #22575f;
 }
 .rs-line { font-size: 14px; font-weight: 800; }
