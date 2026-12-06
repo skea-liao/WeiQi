@@ -864,17 +864,14 @@
     card.innerHTML = '<div class="note-sheet-head">' + title + '</div>' + bodyHTML;
     card.style.cssText =
       'position:fixed;z-index:60;width:380px;max-width:94vw;' +
-      'max-height:78vh;display:flex;flex-direction:column;background:rgba(255,255,255,0.86);' +
+      'max-height:60vh;display:flex;flex-direction:column;background:rgba(255,255,255,0.94);' +
       'border:1px solid var(--line);border-radius:var(--radius);' +
-      'box-shadow:0 24px 48px rgba(30,20,10,0.22);color:var(--ink);font:inherit;';
+      'box-shadow:0 -8px 32px rgba(30,20,10,0.18);color:var(--ink);font:inherit;';
     document.body.appendChild(card);
-    var boardEl = document.querySelector('.review-board');
-    var br = boardEl ? boardEl.getBoundingClientRect() : null;
-    if (br) {
-      card.style.left = (br.left + br.width / 2 - card.offsetWidth / 2) + 'px';
-      card.style.top = (br.top + br.height / 2 - card.offsetHeight / 2) + 'px';
-      card.style.right = 'auto'; card.style.bottom = 'auto'; card.style.transform = 'none';
-    }
+    var vw = window.innerWidth, vh = window.innerHeight;
+    card.style.left = ((vw - card.offsetWidth) / 2) + 'px';
+    card.style.top = (vh - card.offsetHeight - 16) + 'px';
+    card.style.right = 'auto'; card.style.bottom = 'auto'; card.style.transform = 'none';
     noteSheet = { card: card, onSave: onSave };
   }
 
