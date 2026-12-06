@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.11';
+  var APP_VERSION = '2.21.12';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -4852,10 +4852,10 @@
 
   function boot() {
     renderTabbar();
-    /* 先绑定 SW 更新监听（可能同步置 pendingUpdate），再判断是否弹版本说明，
-     * 避免「已更新到 vX」弹窗与底部更新提示条叠加 */
+    /* 先绑定 SW 更新监听（可能同步置 pendingUpdate，底部「发现新版本」条）；
+     * 版本说明弹窗改在 bootAfterSync（云端同步完成）后再弹，避免与
+     * 「已从云端恢复」toast、底部更新条叠加 */
     setupSWUpdate();
-    announceNewVersion();
     /* 启动保险：已登录时打开即先拉云端最新存档，完成或超时（5 秒）后再进首屏；
        失败 / 超时静默回退本地，不阻塞启动。 */
     if (typeof CloudSync === 'undefined' || !CloudSync.status().loggedIn) {
@@ -4879,6 +4879,8 @@
   }
 
   function bootAfterSync() {
+    /* 云端同步已结束（采纳提示已出），此时再弹版本说明，两者不叠加 */
+    announceNewVersion();
     if (!state.name) {
       go('welcome');
       return;
