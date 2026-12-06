@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.20.5';
+  var APP_VERSION = '2.20.6';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3886,9 +3886,14 @@
     var last = st.lastSyncAt
       ? ' · 上次同步 ' + fmtDateTime(st.lastSyncAt)
       : ' · 尚未同步';
-    return row('cloud-sync', '云端备份', '已登录 ' + esc(st.login) + tail + last) +
-      row('cloud-relogin', '更换 GitHub Token', st.tokenTail ? '当前尾号 ' + esc(st.tokenTail) : '') +
-      row('cloud-logout', '退出 GitHub 登录', st.gistId ? '云端存档 ID ' + esc(st.gistId) : '');
+    var rows = row('cloud-sync', '云端备份', '已登录 ' + esc(st.login) + tail + last) +
+      row('cloud-relogin', '更换 GitHub Token', st.tokenTail ? '当前尾号 ' + esc(st.tokenTail) : '');
+    if (!st.gistId) {
+      rows += row('cloud-gistid', '填写云端存档 ID', '新设备首次同步需填写');
+    } else {
+      rows += row('cloud-logout', '退出 GitHub 登录', '云端存档 ID ' + esc(st.gistId));
+    }
+    return rows;
   }
 
   /* 登录 / 更换 Token 共用的粘贴弹窗 */
@@ -4722,7 +4727,8 @@
           go('me');
           /* 登录后立刻同步一次；按真实结果提示，避免「假成功」 */
           CloudSync.syncNow().then(function (r) {
-            if (r && r.pushed) toast('已登录并同步完成');
+            if (r && r.needGistId) toast('已登录，请填写云端存档 ID 后同步');
+            else if (r && r.pushed) toast('已登录并同步完成');
             else if (!(r && r.skipped)) toast('已登录，但同步失败：' + ((r && r.reason) || '未知原因'));
             go('me');
           });
@@ -4737,6 +4743,40 @@
         CloudSync.syncNow().then(function (r) {
           if (r && r.pushed) toast(r.pulled ? '已从云端恢复并同步' : '已与云端同步');
           else if (r && r.skipped) toast('同步进行中，请稍候');
+          else toast('同步失败：' + ((r && r.reason) || '未知原因'));
+          go('me');
+        });
+        break;
+      }
+      case 'cloud-gistid':
+        if (typeof CloudSync === 'undefined') break;
+        showDialog(
+          '<div class="sheet">' +
+          '<h2>填写云端存档 ID</h2>' +
+          '<p>在旧设备的「我的」页「云端备份」行末尾可见存档 ID（32 位字符串），粘贴到下面即可完成新设备首次同步。</p>' +
+          '<textarea id="cloud-gistid-text" class="note-textarea import-text" rows="3" placeholder="粘贴云端存档 ID…"></textarea>' +
+          '<div class="sheet-actions">' +
+          '<button class="btn primary block" data-act="cloud-gistid-save">保存并同步</button>' +
+          '<button class="btn ghost block" data-act="close-dialog">取消</button>' +
+          '</div>' +
+          '</div>'
+        );
+        var gidInput = $('#cloud-gistid-text');
+        if (gidInput) gidInput.focus();
+        break;
+      case 'cloud-gistid-save': {
+        if (typeof CloudSync === 'undefined') break;
+        var gidEl = $('#cloud-gistid-text');
+        var gidValue = gidEl ? gidEl.value : '';
+        closeDialog();
+        if (!CloudSync.setGistId(gidValue)) {
+          toast('存档 ID 不能为空');
+          go('me');
+          break;
+        }
+        CloudSync.syncNow().then(function (r) {
+          if (r && r.pulled) toast('已从云端恢复');
+          else if (r && r.pushed) toast('已连接云端存档');
           else toast('同步失败：' + ((r && r.reason) || '未知原因'));
           go('me');
         });

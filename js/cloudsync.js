@@ -121,6 +121,17 @@
     } catch (e) {}
   }
 
+  /* 新设备手动填写云端 Gist ID：列表端点对个别账号恒定 404、无法自动发现，
+   * 首次同步成功的设备会显示存档 ID，新设备粘贴后即可直连拉取。 */
+  function setGistId(id) {
+    var meta = readMeta() || {};
+    var v = String(id || '').trim();
+    if (!v) return false;
+    meta.gistId = v;
+    writeMeta(meta);
+    return true;
+  }
+
   function status() {
     var token = readToken();
     var meta = readMeta() || {};
@@ -136,14 +147,15 @@
   /* ---------------- 拉取 / 推送 ---------------- */
 
   /* 拉取云端：本地为空直接采用云端；云端更新则覆盖本地并提示「已从云端恢复」。
+   * 无 gistId 且列表端点不可用时返回 needGistId，提示新设备手动填写存档 ID。
    * 失败静默放弃（返回 { adopted: false }），下次启动重试。 */
   function pull() {
     var token = readToken();
     if (!token || !cfg) return Promise.resolve({ adopted: false });
     var meta = readMeta() || {};
-    /* 已有 gistId 直接读该 Gist，否则退回列表发现；两者失败都静默放弃，下次重试。 */
-    var chain = meta.gistId ? getGist(meta.gistId, token) : findGist(token);
-    return chain.then(function (gist) {
+    if (!meta.gistId) return Promise.resolve({ adopted: false, needGistId: true });
+    /* 已有 gistId 直接读该 Gist，绕开列表端点。 */
+    return getGist(meta.gistId, token).then(function (gist) {
       if (!gist) return { adopted: false };
       var cloud = gistContent(gist);
       if (!cloud || !cloud.study || typeof cloud.study !== 'object' || !cloud.game) {
@@ -228,6 +240,7 @@
           pulled: !!r.adopted,
           pushed: !!p.pushed,
           skipped: false,
+          needGistId: !!r.needGistId,
           gistId: p.gistId || null,
           reason: p.pushed ? '' : (p.reason || '推送失败')
         });
@@ -241,6 +254,7 @@
     init: function (config) { cfg = config; },
     loginWithToken: loginWithToken,
     logout: logout,
+    setGistId: setGistId,
     status: status,
     pull: pull,
     push: push,
