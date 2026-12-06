@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.3';
+  var APP_VERSION = '2.21.4';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -344,6 +344,8 @@
 
   function saveGameStore() {
     Store.write(GAME_KEY, gameStore);
+    /* 云同步：对局记录 / 复盘笔记保存同样防抖静默推送（与 saveState 同口径） */
+    if (typeof CloudSync !== 'undefined') CloudSync.schedulePush();
   }
 
   /* ---------------- 复盘笔记：整盘 / 单手，可反复多条 ---------------- */

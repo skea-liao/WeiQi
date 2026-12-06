@@ -63,6 +63,7 @@ function clickAct(act) {
 
 function readState() { return JSON.parse(ls.getItem(STATE_KEY)); }
 function readGame() { return JSON.parse(ls.getItem(GAME_KEY)); }
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
 function goMe() { clickAct('tab-me'); }
 
@@ -200,6 +201,25 @@ var SUITE = [
     assert.ok($('#toast').textContent.indexOf('已清除') >= 0, '清除未提示');
   }],
 
+  ['对局保存：复盘笔记保存后触发云同步防抖推送', async function () {
+    boot({
+      [STATE_KEY]: baseSeed(),
+      [GAME_KEY]: { records: [{ id: 'g1', gid: 'g1', size: 9, moves: 10, line: [1, 2] }], settings: {}, current: null }
+    });
+    var pushed = 0;
+    global.CloudSync = { schedulePush: function () { pushed++; } };
+    clickAct('tab-game');
+    clickAct('record-open');
+    await sleep(60);
+    clickAct('review-note-move');
+    var ta = $('#review-note-input');
+    assert.ok(ta, '复盘笔记弹窗应有输入框');
+    ta.value = '这手太急了';
+    clickAct('review-note-save');
+    assert.ok(pushed >= 1, '对局保存（复盘笔记）应触发云同步推送');
+    assert.strictEqual(JSON.parse(ls.getItem(GAME_KEY)).notes.length, 1, '笔记应写入对局存档');
+    delete global.CloudSync;
+  }],
   ['分享：无系统分享时走剪贴板文案', function () {
     boot({
       [STATE_KEY]: Object.assign(baseSeed(), { stats: { moves: 19, captures: 2 } }),
