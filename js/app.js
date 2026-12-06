@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.8';
+  var APP_VERSION = '2.22.2';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -412,7 +412,8 @@
       '<button class="btn primary block" data-act="review-note-save" data-kind="' + kind + '" data-move="' + moveNo + '">保存记录</button>' +
       '<button class="btn ghost block" data-act="review-note-cancel">取消</button>' +
       '</div>' +
-      '</div>'
+      '</div>',
+      'overlay-clear'
     );
     var ta = $('#review-note-input');
     if (ta) ta.focus();
@@ -697,8 +698,8 @@
     try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
   }
 
-  function showDialog(html) {
-    $('#dialog-root').innerHTML = '<div class="overlay">' + html + '</div>';
+  function showDialog(html, cls) {
+    $('#dialog-root').innerHTML = '<div class="overlay' + (cls ? ' ' + cls : '') + '">' + html + '</div>';
   }
 
   function closeDialog() {
