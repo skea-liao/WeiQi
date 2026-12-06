@@ -1313,7 +1313,7 @@ h1, h2, h3, p { margin: 0; }
 .rv-pill.bad { border-color: var(--accent); }
 .rv-empty { font-size: 13px; color: var(--ink-3); }
 .review-nav { display: flex; gap: 10px; margin: 6px 0 12px; }
-.review-nav .btn { flex: 1; }
+.review-nav .btn { flex: 1; white-space: nowrap; font-size: 13px; padding: 8px 2px; }
 .review-nav .btn[disabled] { opacity: 0.4; }
 .review-actions { margin-top: 10px; }
 .coach-card + .coach-card { margin-top: 10px; }
