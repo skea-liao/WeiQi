@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.4';
+  var APP_VERSION = '2.21.5';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -242,6 +242,9 @@
   /* 路线记录：最多 50 条，超出丢最旧 */
   function sanitizeRoutes(routes) {
     if (!Array.isArray(routes)) return [];
+    /* Classic 可能未加载（脚本未全部就绪/缓存错位）：退化为不校验目标状态，绝不让路线清洗抛错 */
+    var goalStates = (typeof Classic !== 'undefined' && Classic && Array.isArray(Classic.GOAL_STATES))
+      ? Classic.GOAL_STATES : [];
     var out = [];
     for (var i = 0; i < routes.length && out.length < 50; i++) {
       var r = routes[i];
@@ -271,7 +274,7 @@
           moveCount: typeof res.moveCount === 'number' ? res.moveCount : moves.length,
           goal: goalType ? {
             type: typeof goalType.type === 'string' ? goalType.type : 'unknown',
-            state: typeof goalType.state === 'string' && Classic.GOAL_STATES.indexOf(goalType.state) >= 0
+            state: typeof goalType.state === 'string' && goalStates.indexOf(goalType.state) >= 0
               ? goalType.state : 'unknown',
             title: typeof goalType.title === 'string' ? goalType.title : ''
           } : { type: 'unknown', state: 'unknown', title: '' },
@@ -279,7 +282,9 @@
           difficulty: GAME_LEVELS.some(function (l) { return l.id === res.difficulty; })
             ? res.difficulty : (typeof r.difficulty === 'string' && GAME_LEVELS.some(function (l) { return l.id === r.difficulty; })
               ? r.difficulty : 'normal'),
-          score: res && typeof res.score === 'object' ? {
+          /* typeof null === 'object'：score 为 null（未数子的经典路线）时必须先判空，
+             否则读取 null.black 抛异常，曾被 loadGameStore 整包吞掉、清空全部对局记录 */
+          score: res && res.score && typeof res.score === 'object' ? {
             black: typeof res.score.black === 'number' ? res.score.black : 0,
             white: typeof res.score.white === 'number' ? res.score.white : 0
           } : null
@@ -306,6 +311,11 @@
     };
   }
 
+  /* 单字段清洗隔离：某字段清洗抛错只丢该字段（事故：路线清洗异常曾整包回退，连对局记录一起清空） */
+  function safeField(fn, fallback) {
+    try { return fn(); } catch (e) { return fallback; }
+  }
+
   /* obj 可缺省（读 localStorage）；导入存档时直接传入待清洗的对象 */
   function loadGameStore(obj) {
     try {
@@ -319,21 +329,24 @@
       out.settings.coachMode = st.coachMode === 'manual' ? 'manual' : 'auto';
       out.settings.coachStrict = st.coachStrict === true;
       out.settings.coachAutoReview = st.coachAutoReview === true;
-      out.records = Array.isArray(obj.records)
-        ? obj.records.filter(function (r) { return r && typeof r === 'object'; }).slice(0, 50)
-          .map(function (r, i) {
-            var copy = {};
-            for (var k in r) {
-              if (Object.prototype.hasOwnProperty.call(r, k)) copy[k] = r[k];
-            }
-            if (typeof copy.gid !== 'string' || !copy.gid) {
-              copy.gid = 'g' + (typeof copy.at === 'number' ? copy.at : ('idx' + i));
-            }
-            return copy;
-          }) : [];
-      out.routes = sanitizeRoutes(obj.routes);
-      out.notes = sanitizeNotes(obj.notes);
-      out.current = sanitizeCurrent(obj.current);
+      /* 分字段容错：任一字段清洗失败只丢该字段，绝不清空其它字段 */
+      out.records = safeField(function () {
+        return Array.isArray(obj.records)
+          ? obj.records.filter(function (r) { return r && typeof r === 'object'; }).slice(0, 50)
+            .map(function (r, i) {
+              var copy = {};
+              for (var k in r) {
+                if (Object.prototype.hasOwnProperty.call(r, k)) copy[k] = r[k];
+              }
+              if (typeof copy.gid !== 'string' || !copy.gid) {
+                copy.gid = 'g' + (typeof copy.at === 'number' ? copy.at : ('idx' + i));
+              }
+              return copy;
+            }) : [];
+      }, []);
+      out.routes = safeField(function () { return sanitizeRoutes(obj.routes); }, []);
+      out.notes = safeField(function () { return sanitizeNotes(obj.notes); }, []);
+      out.current = safeField(function () { return sanitizeCurrent(obj.current); }, null);
       /* 发现脏数据时顺手回写归一化结果，避免每次启动都带着坏档运行 */
       if (JSON.stringify(out) !== JSON.stringify(obj)) Store.write(GAME_KEY, out);
       return out;
@@ -3796,10 +3809,18 @@
     toast('导入成功，已恢复进度');
   }
 
-  /* 云端恢复：与导入同口径——用云端载荷重归一化 state / gameStore 并回写本地 */
+  /* 云端恢复：与导入同口径——用云端载荷重归一化 state / gameStore 并回写本地。
+   * 落地校验：云端带棋盘数据而清洗后为空（清洗异常）→ 放弃本次采纳，保留本地，绝不静默清空。 */
   function applyCloudSave(payload) {
+    var nextGame = loadGameStore(payload.game);
+    var srcGame = (payload && payload.game) || {};
+    var cloudHasGame = !!(srcGame.records && srcGame.records.length) ||
+      !!(srcGame.routes && srcGame.routes.length) ||
+      !!(srcGame.notes && srcGame.notes.length);
+    var loadedHasGame = !!(nextGame.records.length || nextGame.routes.length || nextGame.notes.length);
+    if (cloudHasGame && !loadedHasGame) return;
     state = loadState(payload.study);
-    gameStore = loadGameStore(payload.game);
+    gameStore = nextGame;
     saveState();
     saveGameStore();
     cancelAI();

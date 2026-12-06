@@ -220,6 +220,35 @@ var SUITE = [
     assert.strictEqual(JSON.parse(ls.getItem(GAME_KEY)).notes.length, 1, '笔记应写入对局存档');
     delete global.CloudSync;
   }],
+  ['导入：路线 result.score 为 null 时，对局记录不被清洗异常吞掉', function () {
+    boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [], routes: [], notes: [], settings: {}, current: null } });
+    goMe();
+    var payload = {
+      app: 'weiqi-first-step', pkgVersion: 1,
+      study: baseSeed(),
+      game: {
+        records: [{ id: 'g1', gid: 'g1', size: 9, moves: 12, line: [1, 2], result: 'win', at: 1796536712000 }],
+        routes: [{
+          gid: 'g2', classicId: 'classic-corner-01', size: 9,
+          setup: [[1, 3, 3], [2, 4, 3]], moves: [[3, 3]],
+          result: {
+            outcome: 'win', reason: 'score', endKind: 'pass', moveCount: 1,
+            goal: { type: 'make-eyes', state: 'achieved', title: '做活' },
+            goalAt: 1, difficulty: 'normal', score: null
+          },
+          at: 1796536712000
+        }],
+        notes: [{ id: 'n1', gameId: 'g1', kind: 'game', moveNo: 0, text: '测试笔记', at: 1796536712000 }],
+        settings: {}, current: null
+      }
+    };
+    pasteImport(JSON.stringify(payload));
+    clickAct('me-import-yes');
+    var g = readGame();
+    assert.strictEqual(g.records.length, 1, '对局记录不应因路线清洗异常被整包清空');
+    assert.strictEqual(g.routes.length, 1, '带目标字段的路线应能落地');
+    assert.strictEqual(g.notes.length, 1, '复盘笔记应能落地');
+  }],
   ['分享：无系统分享时走剪贴板文案', function () {
     boot({
       [STATE_KEY]: Object.assign(baseSeed(), { stats: { moves: 19, captures: 2 } }),
