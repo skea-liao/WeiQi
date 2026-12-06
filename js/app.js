@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.0';
+  var APP_VERSION = '2.21.2';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -4744,6 +4744,18 @@
         break;
       }
       case 'cloud-logout':
+        showDialog(
+          '<div class="sheet">' +
+          '<h2>退出 GitHub 登录</h2>' +
+          '<p>退出后本机不再自动同步云端存档（云端数据不受影响，换设备登录可恢复）。确定退出吗？</p>' +
+          '<div class="sheet-actions">' +
+          '<button class="btn danger block" data-act="cloud-logout-yes">确认退出</button>' +
+          '<button class="btn ghost block" data-act="close-dialog">取消</button>' +
+          '</div>' +
+          '</div>'
+        );
+        break;
+      case 'cloud-logout-yes':
         if (typeof CloudSync !== 'undefined') CloudSync.logout();
         toast('已退出 GitHub 登录');
         go('me');

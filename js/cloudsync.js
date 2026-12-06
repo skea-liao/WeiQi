@@ -144,7 +144,15 @@
 
   /* ---------------- 拉取 / 推送 ---------------- */
 
+  /* 内容守卫：存档里是否存在棋盘数据（对局记录/路线/复盘笔记）。
+   * 时间戳可被旧值欺骗（换设备/换账号残留），内容不能——时间戳之外必须再过这一关。 */
+  function gameHasData(save) {
+    var g = (save && save.game) || {};
+    return !!(g.records && g.records.length || g.routes && g.routes.length || g.notes && g.notes.length);
+  }
+
   /* 拉取云端：本地为空直接采用云端；云端更新则覆盖本地并提示「已从云端恢复」。
+   * 内容守卫：本地有棋盘数据而云端没有 → 不采纳（防止残缺云端抹掉本地记录）。
    * 失败静默放弃（返回 { adopted: false }），下次启动重试。 */
   function pull() {
     var token = readToken();
@@ -158,7 +166,12 @@
       var meta = readMeta() || {};
       var localUpdatedAt = meta.localUpdatedAt || 0;
       var empty = cfg.isEmptyLocal();
-      if (empty || (cloudData.updatedAt || 0) > localUpdatedAt) {
+      var localHasGame = gameHasData(cfg.getSave());
+      var cloudHasGame = gameHasData(cloudData);
+      if (!empty && localHasGame && !cloudHasGame) {
+        return { adopted: false };
+      }
+      if (empty || (cloudData.updatedAt || 0) > localUpdatedAt || (!localHasGame && cloudHasGame)) {
         cfg.applyCloud(cloudData);
         meta.localUpdatedAt = cloudData.updatedAt || Date.now();
         meta.lastSyncAt = Date.now();
@@ -191,10 +204,16 @@
     return readCloud(token).then(function (cloud) {
       var save = cfg.getSave();
       var content = buildContent(save);
-      if (cloud && cloud.data && (cloud.data.updatedAt || 0) > (meta.localUpdatedAt || 0)) {
+      if (cloud && cloud.data && (cloud.data.updatedAt || 0) > (meta.localUpdatedAt || 0) &&
+          (gameHasData(cloud.data) || !gameHasData(save))) {
+        /* 采纳云端的前提：云端带棋盘数据，或本地本就没有棋盘数据（采纳不抹本地记录） */
         cfg.applyCloud(cloud.data);
         save = cfg.getSave();
         content = buildContent(save);
+      }
+      /* 内容守卫：云端有棋盘数据而本地没有 → 拒绝推送，防止残缺本地抹掉云端记录 */
+      if (cloud && cloud.data && gameHasData(cloud.data) && !gameHasData(content)) {
+        return { pushed: false, reason: '云端有对局记录而本地没有，已保留云端数据' };
       }
       var body = {
         message: 'weiqi-first-step save ' + content.updatedAt,

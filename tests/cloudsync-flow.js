@@ -202,8 +202,12 @@ var SUITE = [
     var cfg = useRecorderCfg(false);
     lsSet(META_KEY, { localUpdatedAt: 1000, login: 'tester' });
     lsSet(TOKEN_KEY, 'tok-4');
+    var cloudResp = seedCloud(2000, '云端棋');
+    var payload = JSON.parse(Buffer.from(cloudResp.content, 'base64').toString('utf8'));
+    payload.game.records = [{ id: 'g9' }];
+    cloudResp.content = b64(JSON.stringify(payload));
     mockFetch({
-      [CONTENTS]: function () { return jsonRes(seedCloud(2000, '云端棋')); }
+      [CONTENTS]: function () { return jsonRes(cloudResp); }
     });
     var r = await CloudSync.pull();
     assert.strictEqual(r.adopted, true);
@@ -248,7 +252,13 @@ var SUITE = [
     lsSet(META_KEY, { localUpdatedAt: 1000, login: 'tester' });
     lsSet(TOKEN_KEY, 'tok-guard');
     var calls = mockFetch({
-      [CONTENTS]: function () { return jsonRes(seedCloud(5000, '云端新棋')); }
+      [CONTENTS]: function () {
+        var resp = seedCloud(5000, '云端新棋');
+        var pl = JSON.parse(Buffer.from(resp.content, 'base64').toString('utf8'));
+        pl.game.records = [{ id: 'g-cloud' }];
+        resp.content = b64(JSON.stringify(pl));
+        return jsonRes(resp);
+      }
     });
     var r = await CloudSync.push();
     assert.strictEqual(r.pushed, true);
@@ -261,6 +271,61 @@ var SUITE = [
     var put = calls.filter(function (c) { return c.method === 'PUT'; })[0];
     var content = JSON.parse(Buffer.from(JSON.parse(put.body).content, 'base64').toString('utf8'));
     assert.strictEqual(content.study.name, '云端新棋', '推送内容应是采纳云端后的合并数据');
+  }],
+
+  ['拉取守卫：本地有对局记录而云端没有 → 不采纳（即使云端时间戳更新）', async function () {
+    var cfg = useRecorderCfg(false);
+    lsSet(META_KEY, { localUpdatedAt: 1000, login: 'tester' });
+    lsSet(TOKEN_KEY, 'tok-pull-guard');
+    mockFetch({
+      [CONTENTS]: function () { return jsonRes(seedCloud(5000, '云端残缺棋')); }
+    });
+    var r = await CloudSync.pull();
+    assert.strictEqual(r.adopted, false, '云端缺棋盘数据不应覆盖本地');
+    assert.strictEqual(cfg.applied.length, 0, '不应采纳残缺云端');
+    assert.deepStrictEqual(cfg.toasts, []);
+  }],
+
+  ['推送守卫：本地无对局记录而云端有 → 拒绝推送，不发 PUT', async function () {
+    var toasts = [];
+    var save = {
+      study: { name: '新设备棋', lessons: { 't-qi': true }, levels: {}, stats: { moves: 3 }, weakness: {}, mistakes: [] },
+      game: { records: [], routes: [], notes: [], settings: {}, current: null }
+    };
+    CloudSync.init({
+      getSave: function () { return save; },
+      isEmptyLocal: function () { return false; },
+      applyCloud: function () {},
+      toast: function (msg) { toasts.push(msg); }
+    });
+    lsSet(META_KEY, { localUpdatedAt: 5000, login: 'tester' });
+    lsSet(TOKEN_KEY, 'tok-push-guard');
+    var cloudResp = seedCloud(1000, '云端棋');
+    var cpayload = JSON.parse(Buffer.from(cloudResp.content, 'base64').toString('utf8'));
+    cpayload.game.records = [{ id: 'g9' }];
+    cloudResp.content = b64(JSON.stringify(cpayload));
+    var calls = mockFetch({
+      [CONTENTS]: function () { return jsonRes(cloudResp); }
+    });
+    var r = await CloudSync.push();
+    assert.strictEqual(r.pushed, false, '残缺本地不应覆盖有数据的云端');
+    assert.ok(String(r.reason).indexOf('对局记录') >= 0, '失败原因应说明内容守卫：' + r.reason);
+    var puts = calls.filter(function (c) { return c.method === 'PUT'; });
+    assert.strictEqual(puts.length, 0, '守卫拦截时不应发出 PUT');
+  }],
+
+  ['云端无对局记录而本地有 → 推送允许（残缺云端的恢复路径）', async function () {
+    var cfg = useRecorderCfg(false);
+    lsSet(META_KEY, { localUpdatedAt: 1000, login: 'tester' });
+    lsSet(TOKEN_KEY, 'tok-restore');
+    var calls = mockFetch({
+      [CONTENTS]: function () { return jsonRes(seedCloud(5000, '云端残缺棋')); }
+    });
+    var r = await CloudSync.push();
+    assert.strictEqual(r.pushed, true, '本地有记录时应允许推送以恢复云端');
+    var put = calls.filter(function (c) { return c.method === 'PUT'; })[0];
+    var content = JSON.parse(Buffer.from(JSON.parse(put.body).content, 'base64').toString('utf8'));
+    assert.strictEqual((content.game.records || []).length, 1, '推送内容应带本地对局记录');
   }],
 
   ['409 冲突：重读 sha 重推一次后成功', async function () {
@@ -378,6 +443,10 @@ var SUITE = [
     assert.strictEqual(st.ls.getItem(TOKEN_KEY), 'tok-live', 'token 应存进本机');
 
     clickAct('cloud-logout');
+    assert.ok($('[data-act="cloud-logout-yes"]'), '点退出应弹确认框而非直接退出');
+    assert.ok($('[data-act="close-dialog"]'), '确认框应提供取消');
+    assert.strictEqual(st.ls.getItem(TOKEN_KEY), 'tok-live', '确认前不应已退出');
+    clickAct('cloud-logout-yes');
     assert.ok($('[data-act="cloud-login"]'), '退出后应回到登录入口');
     assert.ok(!$('[data-act="cloud-logout"]'), '退出后不应再显示退出按钮');
     assert.strictEqual(st.ls.getItem(TOKEN_KEY), null, '退出应清除 token');
