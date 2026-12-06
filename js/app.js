@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.14';
+  var APP_VERSION = '2.21.15';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -2995,14 +2995,12 @@
       '<div class="rv-timeline">' + pills + '</div>' +
       '<div class="review-nav">' +
       '<button class="btn ghost" data-act="review-prev"' + (rs.index <= 0 ? ' disabled' : '') + '>上一手</button>' +
+      '<button class="btn ghost" data-act="review-note-game">记整盘</button>' +
+      '<button class="btn ghost" data-act="review-note-move"' + (entry ? '' : ' disabled') + '>记第 ' + (rs.index + 1) + ' 手</button>' +
       '<button class="btn ghost" data-act="review-next"' + (rs.index >= total - 1 ? ' disabled' : '') + '>下一手</button>' +
       (game && !game.over ? '<button class="btn ghost" data-act="review-close">返回实战</button>' : '') +
       '</div>' +
       noteHtml +
-      '<div class="review-note-actions">' +
-      '<button class="btn ghost" data-act="review-note-game">记整盘</button>' +
-      '<button class="btn ghost" data-act="review-note-move"' + (entry ? '' : ' disabled') + '>记第 ' + (rs.index + 1) + ' 手</button>' +
-      '</div>' +
       (canAlt ? '<div class="review-actions"><button class="btn ghost block" data-act="review-alt">如果换一手（看别的下法）</button></div>' : '') +
       altHtml +
       sumHtml +
