@@ -439,9 +439,10 @@ var SUITE = [
     assert.ok($('[data-act="cloud-logout"]'), '登录建档后应显示退出登录');
     assert.ok(!$('[data-act="cloud-gistid"]'), '固定路径口径不应再有填写存档 ID 入口');
     var syncRow = $('[data-act="cloud-sync"]');
-    assert.ok(syncRow.textContent.indexOf('github-user') >= 0, '应显示登录用户名');
     assert.ok(syncRow.textContent.indexOf('立即同步') >= 0, '同步入口应命名为「立即同步」');
     assert.ok(syncRow.textContent.indexOf('上次同步') >= 0, '应显示上次同步时间');
+    var reloginRow = $('[data-act="cloud-relogin"]');
+    assert.ok(reloginRow.textContent.indexOf('github-user') >= 0, '应显示登录用户名');
     assert.strictEqual(st.ls.getItem(TOKEN_KEY), 'tok-live', 'token 应存进本机');
 
     clickAct('cloud-sync');

@@ -104,14 +104,18 @@ var SUITE = [
     assert.strictEqual(Store.validateImport({ app: 'weiqi-first-step', pkgVersion: 1, study: {}, game: {} }).ok, true);
   }],
 
-  ['「我的」页出现数据区与四个操作入口', function () {
+  ['「我的」页出现数据区入口，「更多」内含检查更新/放到桌面/清除', function () {
     boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [], settings: {}, current: null } });
     goMe();
     assert.ok($('[data-act="me-export"]'), '缺少导出按钮');
     assert.ok($('[data-act="me-import"]'), '缺少导入按钮');
     assert.ok($('[data-act="me-import"]') && $('[data-act="me-import"]').textContent.indexOf('导入存档') >= 0, '导入入口文案缺失');
-    assert.ok($('[data-act="me-clear"]'), '缺少清除按钮');
     assert.ok($('[data-act="me-share"]'), '缺少分享按钮');
+    assert.ok($('[data-act="me-more"]'), '缺少更多入口');
+    clickAct('me-more');
+    assert.ok($('[data-act="me-clear"]'), '更多弹层缺少清除按钮');
+    assert.ok($('[data-act="me-update"]'), '更多弹层缺少检查更新');
+    assert.ok($('[data-act="me-desktop"]'), '更多弹层缺少放到桌面');
   }],
 
   ['导出：生成 JSON 并包含学习进度与对局数据', function () {
@@ -191,6 +195,7 @@ var SUITE = [
   ['清除：需二次确认，确认后删除两份数据并回首页', function () {
     boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [{ id: 'g1' }], settings: {}, current: null } });
     goMe();
+    clickAct('me-more');
     clickAct('me-clear');
     assert.ok($('.overlay'), '未弹出清除确认');
     assert.ok(ls.getItem(STATE_KEY), '确认前不应删除');

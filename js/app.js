@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.6';
+  var APP_VERSION = '2.21.7';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3909,13 +3909,11 @@
     if (!st.loggedIn) {
       return row('cloud-login', '云端备份', '粘贴 GitHub Token 后自动云同步');
     }
-    var tail = st.tokenTail ? ' · Token …' + esc(st.tokenTail) : '';
-    var last = st.lastSyncAt
-      ? ' · 上次同步 ' + fmtDateTime(st.lastSyncAt)
-      : ' · 尚未同步';
-    var rows = row('cloud-sync', '立即同步', '已登录 ' + esc(st.login) + tail + last + ' · 先拉云端最新数据，再上传本地更改') +
-      row('cloud-relogin', '更换 GitHub Token', st.tokenTail ? '当前尾号 ' + esc(st.tokenTail) : '') +
-      row('cloud-logout', '退出 GitHub 登录', '');
+    var last = st.lastSyncAt ? fmtDateTime(st.lastSyncAt) : '尚未同步';
+    var account = esc(st.login) + (st.tokenTail ? ' · …' + esc(st.tokenTail) : '');
+    var rows = row('cloud-sync', '立即同步', '上次同步 ' + last) +
+      row('cloud-relogin', '更换 Token', account) +
+      row('cloud-logout', '退出登录', '');
     return rows;
   }
 
@@ -3961,8 +3959,7 @@
       '</span>' +
       '</button>' +
       '<div class="me-group">' +
-      row('tab-path', '学习进度', lvd + ' / ' + LEVELS.length + ' 关 · ' + ld + ' / ' + LESSONS.length + ' 知识点') +
-      row('tab-path', '练习星星', totalStars() + ' / ' + (LEVELS.length * 3)) +
+      row('tab-path', '学习进度', lvd + '/' + LEVELS.length + ' 关 · ' + totalStars() + ' 星') +
       row('tab-game', '对局战绩', gameWins() + ' 胜 ' + gameLosses() + ' 负 · ' + (state.stats.moves || 0) + ' 手') +
       '</div>' +
       '<div class="me-group">' +
@@ -3972,12 +3969,10 @@
       row('me-export', '导出存档') +
       row('me-import', '导入存档') +
       row('me-share', '分享成绩') +
-      row('me-clear', '清除数据', '', true) +
       '</div>' +
       '<div class="me-group">' +
-      row('me-update', '检查更新', '检查新版本') +
       row('me-changelog', '版本与更新', 'v' + esc(APP_VERSION)) +
-      row('me-desktop', '放到桌面') +
+      row('me-more', '更多', '检查更新 · 放到桌面') +
       '</div>' +
       '<p class="fade-note">围棋第一步 · 为初学者做的小应用</p>' +
       '</div>';
@@ -4806,7 +4801,20 @@
         break;
       case 'me-clear-yes': clearAll(); break;
       case 'me-share': shareProgress(); break;
-      case 'me-update': checkUpdate(); break;
+      case 'me-more':
+        showDialog(
+          '<div class="sheet">' +
+          '<h2>更多</h2>' +
+          '<div class="sheet-actions">' +
+          '<button class="btn block" data-act="me-update">检查更新</button>' +
+          '<button class="btn block" data-act="me-desktop">放到桌面</button>' +
+          '<button class="btn danger block" data-act="me-clear">清除数据</button>' +
+          '<button class="btn ghost block" data-act="close-dialog">取消</button>' +
+          '</div>' +
+          '</div>'
+        );
+        break;
+      case 'me-update': closeDialog(); checkUpdate(); break;
       case 'me-changelog':
         showDialog(
           '<div class="sheet">' +

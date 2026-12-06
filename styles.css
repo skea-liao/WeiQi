@@ -727,8 +727,8 @@ h1, h2, h3, p { margin: 0; }
 }
 .me-row:last-child { border-bottom: none; }
 .me-row:active { background: var(--card-2); }
-.me-label { font-weight: 600; }
-.me-value { margin-left: auto; color: var(--ink-3); font-size: 13px; }
+.me-label { font-weight: 600; flex: none; white-space: nowrap; }
+.me-value { margin-left: auto; min-width: 0; color: var(--ink-3); font-size: 13px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .me-row::after { content: '›'; margin-left: 10px; color: var(--ink-3); font-size: 18px; line-height: 1; flex: none; }
 .me-row.danger .me-label { color: #c0392b; }
 .sheet-log { text-align: left; margin-top: 12px; font-size: 13px; color: var(--ink-2); line-height: 1.6; max-height: 56vh; overflow-y: auto; }
