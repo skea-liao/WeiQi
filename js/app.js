@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.16';
+  var APP_VERSION = '2.21.17';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -5046,15 +5046,21 @@
     if (appEl) {
       appEl.innerHTML = '<div class="screen"><div class="topbar"><div class="topbar-title">正在同步云端…</div></div></div>';
     }
-    var timer = null;
-    var timeout = new Promise(function (resolve) {
-      timer = setTimeout(resolve, 5000);
-    });
-    Promise.race([CloudSync.pull(), timeout]).then(function () {
+    /* 超时（5 秒）先进入首屏，不阻塞启动；晚到的拉取结果静默采纳，
+     * 不弹「已从云端恢复」，避免与随后弹出的版本更新弹窗叠加 */
+    var settled = false;
+    function finish() {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       bootSyncPending = false;
       bootAfterSync();
-    });
+    }
+    var timer = setTimeout(function () {
+      CloudSync.silencePullToast();
+      finish();
+    }, 5000);
+    CloudSync.pull().then(finish, finish);
   }
 
   function bootAfterSync() {

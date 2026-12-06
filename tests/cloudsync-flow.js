@@ -220,6 +220,26 @@ var SUITE = [
     assert.ok(calls[0].url.indexOf('_=') >= 0, 'GET 应带缓存破坏参数，防止读到旧响应');
   }],
 
+  ['启动超时后晚到的拉取结果静默采纳（不弹「已从云端恢复」）', async function () {
+    var cfg = useRecorderCfg(false);
+    lsSet(META_KEY, { localUpdatedAt: 1000, login: 'tester' });
+    lsSet(TOKEN_KEY, 'tok-silent');
+    var cloudResp = seedCloud(2000, '云端棋');
+    var payload = JSON.parse(Buffer.from(cloudResp.content, 'base64').toString('utf8'));
+    payload.game.records = [{ id: 'g9' }];
+    cloudResp.content = b64(JSON.stringify(payload));
+    mockFetch({
+      [CONTENTS]: function () { return jsonRes(cloudResp); }
+    });
+    /* 模拟 boot 5 秒超时先放行：晚到的 pull 结果只采纳数据，不弹提示 */
+    CloudSync.silencePullToast();
+    var r = await CloudSync.pull();
+    assert.strictEqual(r.adopted, true, '晚到的结果仍应采纳云端');
+    assert.strictEqual(r.reason, 'newer');
+    assert.strictEqual(cfg.applied.length, 1, '数据仍应覆盖本地');
+    assert.deepStrictEqual(cfg.toasts, [], '超时后晚到的拉取不应再弹「已从云端恢复」');
+  }],
+
   ['本地为空：直接采用云端（即使云端时间戳更旧）', async function () {
     var cfg = useRecorderCfg(true);
     lsSet(META_KEY, { gistId: null, localUpdatedAt: 5000, login: 'tester' });

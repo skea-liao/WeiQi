@@ -24,6 +24,7 @@
   var cfg = null; /* { getSave, isEmptyLocal, applyCloud, toast } */
   var pushTimer = null;
   var syncing = false;
+  var pullSilent = false; /* 启动超时后晚到的拉取结果静默采纳，不弹「已从云端恢复」 */
 
   /* ---------------- localStorage（容错，与 store.js 同风格） ---------------- */
 
@@ -180,7 +181,7 @@
         meta.localUpdatedAt = cloudData.updatedAt || Date.now();
         meta.lastSyncAt = Date.now();
         writeMeta(meta);
-        if (!empty && cfg.toast) cfg.toast('已从云端恢复');
+        if (!empty && cfg.toast && !pullSilent) cfg.toast('已从云端恢复');
         return { adopted: true, reason: empty ? 'empty' : 'newer' };
       }
       return { adopted: false };
@@ -289,6 +290,9 @@
     pull: pull,
     push: push,
     schedulePush: schedulePush,
-    syncNow: syncNow
+    syncNow: syncNow,
+    /* boot 超时后调用：晚到的拉取结果只采纳数据，不再弹「已从云端恢复」，
+     * 避免与随后弹出的版本更新弹窗叠加 */
+    silencePullToast: function () { pullSilent = true; }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
