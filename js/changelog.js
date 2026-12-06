@@ -5,6 +5,13 @@
 
   var CHANGELOG = [
     {
+      v: '2.20.5', date: '2026-12-06', title: '云同步绕开列表端点异常',
+      items: [
+        '修复：个别账号 GET /user/gists 恒定 404 导致同步链路整体失败——改为已有 gistId 时直连 GET/PATCH /gists/{id}，列表端点仅作首次发现兜底，列表异常时不再阻断、直接新建 Gist',
+        '404 报错文案修正为「云端存档不存在（可能已被删除，重新同步将重建）」，不再误报权限问题'
+      ]
+    },
+    {
       v: '2.20.4', date: '2026-12-06', title: '云同步权限提示修正',
       items: [
         '修正：列 Gist 返回 404 的提示，由「缺少 gist 权限」改为「需用 classic Token 并勾选 user 与 gist」（该端点需 user scope，仅勾 gist 会 404）',

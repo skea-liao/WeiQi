@@ -64,14 +64,23 @@
    * 不能提示成「找不到云端存档」，否则会误导成云端没有数据。 */
   function errText(err) {
     if (err && err.status === 401) return 'Token 无效或已过期';
-    if (err && err.status === 403) return 'Token 权限不足（需勾选 user 与 gist）';
-    if (err && err.status === 404) return 'Token 权限不足（需用 classic Token 并勾选 user 与 gist）';
+    if (err && err.status === 403) return 'Token 权限不足（请确认已勾选 user 与 gist）';
+    if (err && err.status === 404) return '云端存档不存在（可能已被删除，重新同步将重建）';
     if (err && err.status === 429) return '请求过于频繁，稍后重试';
     if (err && err.status) return 'HTTP ' + err.status;
     return (err && err.message) || '网络异常';
   }
 
-  /* 按 description 标识找到本应用的 Gist，没有返回 null */
+  /* 按 ID 直接读取 Gist。常规同步优先走此路径，绕开列表端点。
+   * 任意失败（不存在、无权限、网络错误）都返回 null，交由调用方兜底，不抛错。 */
+  function getGist(id, token) {
+    return api('GET', API + '/gists/' + id, null, token).then(function (gist) {
+      if (gist && gist.id === id && gist.files && gist.files[GIST_FILE]) return gist;
+      return null;
+    }, function () { return null; });
+  }
+
+  /* 按 description 标识找到本应用的 Gist，没有或列表端点异常都返回 null（首次发现兜底） */
   function findGist(token) {
     return api('GET', API + '/user/gists?per_page=100', null, token).then(function (list) {
       var arr = Array.isArray(list) ? list : [];
@@ -79,7 +88,7 @@
         if (String(arr[i].description || '').indexOf('weiqi-first-step') >= 0) return arr[i];
       }
       return null;
-    });
+    }, function () { return null; });
   }
 
   function gistContent(gist) {
@@ -100,7 +109,7 @@
       return { login: meta.login, gistId: meta.gistId || null };
     }, function (err) {
       if (err && err.status === 401) throw new Error('Token 无效或已过期，请重新生成');
-      if (err && err.status === 403) throw new Error('Token 权限不足，请确认已勾选 gist');
+      if (err && err.status === 403) throw new Error('Token 权限不足，请确认已勾选 user 与 gist');
       throw err;
     });
   }
@@ -131,13 +140,15 @@
   function pull() {
     var token = readToken();
     if (!token || !cfg) return Promise.resolve({ adopted: false });
-    return findGist(token).then(function (gist) {
+    var meta = readMeta() || {};
+    /* 已有 gistId 直接读该 Gist，否则退回列表发现；两者失败都静默放弃，下次重试。 */
+    var chain = meta.gistId ? getGist(meta.gistId, token) : findGist(token);
+    return chain.then(function (gist) {
       if (!gist) return { adopted: false };
       var cloud = gistContent(gist);
       if (!cloud || !cloud.study || typeof cloud.study !== 'object' || !cloud.game) {
         return { adopted: false };
       }
-      var meta = readMeta() || {};
       var localUpdatedAt = meta.localUpdatedAt || 0;
       var empty = cfg.isEmptyLocal();
       if (empty || (cloud.updatedAt || 0) > localUpdatedAt) {
@@ -149,7 +160,7 @@
         return { adopted: true, reason: empty ? 'empty' : 'newer' };
       }
       return { adopted: false };
-    }, function (err) { return { adopted: false, error: errText(err) }; });
+    });
   }
 
   /* 推送本地到云端（private Gist 单文档）。
@@ -166,14 +177,17 @@
       game: save.game
     };
     var text = JSON.stringify(content);
-    return findGist(token).then(function (gist) {
-      var meta = readMeta() || {};
-      var url = gist ? API + '/gists/' + gist.id : API + '/gists';
-      var body = gist
+    var meta = readMeta() || {};
+    /* 已有 gistId：直接更新该 Gist；否则先尝试发现。列表端点异常时不再阻断，直接新建。 */
+    var discover = meta.gistId ? getGist(meta.gistId, token) : findGist(token);
+    return discover.then(function (gist) {
+      var useExisting = !!(gist && gist.id);
+      var url = useExisting ? API + '/gists/' + gist.id : API + '/gists';
+      var body = useExisting
         ? { description: GIST_DESC, files: buildFiles(text) }
         : { description: GIST_DESC, public: false, files: buildFiles(text) };
-      return api(gist ? 'PATCH' : 'POST', url, body, token).then(function (res) {
-        meta.gistId = gist ? gist.id : res.id;
+      return api(useExisting ? 'PATCH' : 'POST', url, body, token).then(function (res) {
+        meta.gistId = useExisting ? gist.id : res.id;
         meta.localUpdatedAt = content.updatedAt;
         meta.lastSyncAt = Date.now();
         writeMeta(meta);
@@ -181,7 +195,7 @@
       }, function (err) {
         return { pushed: false, reason: errText(err) };
       });
-    }, function (err) { return { pushed: false, reason: errText(err) }; });
+    });
   }
 
   function buildFiles(text) {

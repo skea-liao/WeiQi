@@ -247,11 +247,8 @@ var SUITE = [
     lsSet(META_KEY, { gistId: 'gist-1', localUpdatedAt: 1000, login: 'tester' });
     lsSet(TOKEN_KEY, 'tok-7');
     var calls = mockFetch({
-      'https://api.github.com/user/gists': function () {
-        return jsonRes([seedGist(1000, '云端棋')]);
-      },
       'https://api.github.com/gists/gist-1': function () {
-        return jsonRes({ id: 'gist-1' });
+        return jsonRes(seedGist(1000, '云端棋'));
       }
     });
     var realSetTimeout = global.setTimeout;
@@ -265,6 +262,7 @@ var SUITE = [
     assert.strictEqual(captured[0].ms, 10000, '防抖间隔应为 10 秒');
     captured[0].fn(); // 手动触发推送
     await sleep(20);
+    assert.strictEqual(calls.filter(function (c) { return c.url.indexOf('/user/gists') >= 0; }).length, 0, '有 gistId 时不应调用列表端点');
     var patch = calls.filter(function (c) { return c.url === 'https://api.github.com/gists/gist-1' && c.method === 'PATCH'; })[0];
     assert.ok(patch, '未 PATCH 已有 Gist');
     var content = JSON.parse(JSON.parse(patch.body).files['weiqi-save.json'].content);
@@ -272,26 +270,28 @@ var SUITE = [
     assert.ok(content.updatedAt >= 1000);
   }],
 
-  ['推送失败静默放弃：返回 pushed:false 不抛错', async function () {
+  ['推送失败静默放弃：POST 建档失败返回 pushed:false 不抛错', async function () {
     useRecorderCfg(false);
     lsSet(TOKEN_KEY, 'tok-8');
     mockFetch({
-      'https://api.github.com/user/gists': function () { return errRes(500); }
+      'https://api.github.com/user/gists': function () { return jsonRes([]); },
+      'https://api.github.com/gists': function () { return errRes(403); }
     });
     var r = await CloudSync.push();
     assert.strictEqual(r.pushed, false);
+    assert.ok(r.reason.indexOf('Token 权限不足') >= 0, '应带权限不足原因');
   }],
 
-  ['列 Gist 403：syncNow 必须返回失败原因，不能算成功', async function () {
+  ['列表端点 403 不阻断：仍能新建 Gist 完成同步', async function () {
     useRecorderCfg(false);
     lsSet(TOKEN_KEY, 'tok-403');
     mockFetch({
-      'https://api.github.com/user/gists': function () { return errRes(403); }
+      'https://api.github.com/user/gists': function () { return errRes(403); },
+      'https://api.github.com/gists': function () { return jsonRes({ id: 'gist-403' }); }
     });
     var r = await CloudSync.syncNow();
-    assert.strictEqual(r.pushed, false, '403 时不能报同步成功');
-    assert.strictEqual(r.skipped, false);
-    assert.strictEqual(r.reason, 'Token 权限不足（需勾选 user 与 gist）');
+    assert.strictEqual(r.pushed, true, '列表 403 不应阻断新建');
+    assert.strictEqual(r.gistId, 'gist-403');
   }],
 
   ['「我的」页：粘贴 Token 登录后显示用户名与同步/退出', async function () {
@@ -328,7 +328,8 @@ var SUITE = [
 
   ['「我的」页：同步失败提示具体原因，不弹成功文案', async function () {
     mockFetch({
-      'https://api.github.com/user/gists': function () { return errRes(403); }
+      'https://api.github.com/user/gists': function () { return errRes(403); },
+      'https://api.github.com/gists': function () { return errRes(403); }
     });
     var st = bootApp({ name: '测试棋' });
     st.ls.setItem(TOKEN_KEY, 'tok-403b');
@@ -343,16 +344,16 @@ var SUITE = [
     assert.ok(toastEl.textContent.indexOf('已与云端同步') < 0, '不应误报成功');
   }],
 
-  ['列 Gist 404：提示 Token 权限不足，不说找不到云端存档', async function () {
+  ['列表端点 404 不阻断：仍能新建 Gist 完成同步', async function () {
     useRecorderCfg(false);
     lsSet(TOKEN_KEY, 'tok-404');
     mockFetch({
-      'https://api.github.com/user/gists': function () { return errRes(404); }
+      'https://api.github.com/user/gists': function () { return errRes(404); },
+      'https://api.github.com/gists': function () { return jsonRes({ id: 'gist-404' }); }
     });
     var r = await CloudSync.syncNow();
-    assert.strictEqual(r.pushed, false, '404 时不能报同步成功');
-    assert.ok(r.reason.indexOf('user 与 gist') >= 0, '404 应提示需勾选 user 与 gist');
-    assert.ok(r.reason.indexOf('找不到云端存档') < 0, '不应说找不到云端存档');
+    assert.strictEqual(r.pushed, true, '列表 404 不应阻断新建');
+    assert.strictEqual(r.gistId, 'gist-404');
   }],
 
   ['「我的」页显示 Token 尾号，更换 Token 后尾号随之更新', async function () {
