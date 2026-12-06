@@ -465,6 +465,7 @@ var SUITE = [
     st.ls.setItem(TOKEN_KEY, 'tok-403b');
     delete require.cache[require.resolve('../js/app.js')];
     require('../js/app.js');
+    await sleep(30); /* 等启动首拉结束（失败回退本地）再交互 */
     clickAct('tab-me');
     clickAct('cloud-sync');
     await sleep(30);
@@ -487,6 +488,7 @@ var SUITE = [
     st.ls.setItem(META_KEY, JSON.stringify({ login: 'github-user', localUpdatedAt: 0, lastSyncAt: 0 }));
     delete require.cache[require.resolve('../js/app.js')];
     require('../js/app.js');
+    await sleep(30); /* 等启动首拉结束（云端 404，回退本地）再交互 */
     clickAct('tab-me');
     var html = document.querySelector('#app').textContent;
     assert.ok(html.indexOf('…1234') >= 0, '应显示 Token 尾号 1234');
@@ -501,6 +503,29 @@ var SUITE = [
     var html2 = document.querySelector('#app').textContent;
     assert.ok(html2.indexOf('…9999') >= 0, '换 Token 后尾号应更新为 9999');
     assert.strictEqual(st.ls.getItem(TOKEN_KEY), 'ghp_bbbbbbbb9999', '新 Token 应覆盖旧 Token');
+  }],
+
+  ['启动保险：已登录时打开先拉云端，落地后再渲染', async function () {
+    var cloudResp = seedCloud(2000, '云端棋');
+    var pl = JSON.parse(Buffer.from(cloudResp.content, 'base64').toString('utf8'));
+    pl.game.records = [{ id: 'g9', gid: 'g9', result: 'win', size: 9, moves: 12, line: [[1, 2]], at: 1796536712000 }];
+    pl.game.notes = [{ id: 'n1', gameId: 'g9', kind: 'game', moveNo: 0, text: '云端笔记', at: 1796536712000 }];
+    cloudResp.content = b64(JSON.stringify(pl));
+    mockFetch({
+      [CONTENTS]: function () { return jsonRes(cloudResp); }
+    });
+    var st = bootApp({ name: '本地棋' });
+    st.ls.setItem(TOKEN_KEY, 'tok-boot');
+    st.ls.setItem(META_KEY, JSON.stringify({ login: 'tester', localUpdatedAt: 1000, lastSyncAt: 0 }));
+    delete require.cache[require.resolve('../js/app.js')];
+    require('../js/app.js');
+    await sleep(40); /* 等启动首拉完成 */
+    var g = JSON.parse(st.ls.getItem('weiqi-game:v1'));
+    assert.strictEqual(g.records.length, 1, '启动首拉应把云端对局记录落地');
+    assert.strictEqual(g.notes.length, 1, '启动首拉应把云端复盘笔记落地');
+    clickAct('tab-game');
+    var rows = document.querySelectorAll('.record-row');
+    assert.ok(rows.length >= 1, '启动首拉落地后应立即渲染对局记录');
   }]
 ];
 

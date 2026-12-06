@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.5';
+  var APP_VERSION = '2.21.6';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3731,6 +3731,8 @@
   /* ---------------- 数据：导出 / 导入 / 清除 / 分享 ---------------- */
 
   var pendingImport = null;
+  /* 启动首拉进行中：applyCloudSave 暂不渲染，由 boot 统一路由 */
+  var bootSyncPending = false;
   /* 待确认对话框确认后要执行的动作（重开 / 换局等会丢弃当前尝试的操作） */
   var pendingAction = null;
 
@@ -3825,6 +3827,8 @@
     saveGameStore();
     cancelAI();
     game = restoreGame(gameStore.current);
+    /* 启动首拉期间由 boot 统一路由，避免拉取落地时抢先渲染 */
+    if (bootSyncPending) return;
     if (route.screen === 'welcome' && state.name) go('home');
     else render();
   }
@@ -4841,10 +4845,29 @@
     renderTabbar();
     announceNewVersion();
     setupSWUpdate();
-    /* 云同步：启动时若已登录，静默拉取云端（本地为空则采用云端，云端更新则覆盖并提示） */
-    if (typeof CloudSync !== 'undefined' && CloudSync.status().loggedIn) {
-      CloudSync.pull();
+    /* 启动保险：已登录时打开即先拉云端最新存档，完成或超时（5 秒）后再进首屏；
+       失败 / 超时静默回退本地，不阻塞启动。 */
+    if (typeof CloudSync === 'undefined' || !CloudSync.status().loggedIn) {
+      bootAfterSync();
+      return;
     }
+    bootSyncPending = true;
+    var appEl = $('#app');
+    if (appEl) {
+      appEl.innerHTML = '<div class="screen"><div class="topbar"><div class="topbar-title">正在同步云端…</div></div></div>';
+    }
+    var timer = null;
+    var timeout = new Promise(function (resolve) {
+      timer = setTimeout(resolve, 5000);
+    });
+    Promise.race([CloudSync.pull(), timeout]).then(function () {
+      clearTimeout(timer);
+      bootSyncPending = false;
+      bootAfterSync();
+    });
+  }
+
+  function bootAfterSync() {
     if (!state.name) {
       go('welcome');
       return;
