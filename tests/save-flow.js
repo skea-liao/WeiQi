@@ -105,10 +105,13 @@ var SUITE = [
   }],
 
   ['「我的」页常用入口齐全，低频入口在底部组', function () {
-    boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [{ id: 'g1', result: 'win' }], settings: {}, current: null } });
+    boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: {
+      records: [{ id: 'g1', gid: 'g1', result: 'win', line: [[2, 2]] }], settings: {}, current: null
+    } });
     goMe();
-    assert.ok($('[data-act="me-records"]'), '缺少对局记录入口');
-    assert.ok($('[data-act="me-records"]').textContent.indexOf('对局记录') >= 0, '对局记录文案缺失');
+    assert.ok($('[data-act="me-records"]'), '缺少复盘记录入口');
+    assert.ok($('[data-act="me-records"]').textContent.indexOf('复盘记录') >= 0, '应改名为复盘记录');
+    assert.ok($('[data-act="me-records"]').textContent.indexOf('1 局对局 · 0 次经典') >= 0, '应显示两类数量');
     assert.ok($('[data-act="me-export"]'), '缺少导出按钮');
     assert.ok($('[data-act="me-import"]'), '缺少导入按钮');
     assert.ok($('[data-act="me-import"]').textContent.indexOf('导入存档') >= 0, '导入入口文案缺失');
@@ -153,7 +156,7 @@ var SUITE = [
     assert.strictEqual(readState().name, '导入棋');
     assert.strictEqual(readState().levels['p-capture-two'].stars, 2);
     assert.strictEqual(readState().stats.moves, 11);
-    assert.strictEqual(readGame().records.length, 1);
+    assert.strictEqual(readGame().records.length, 0, '无 line 的导入老记录应自动过滤');
     assert.strictEqual(readGame().settings.difficulty, 'hard');
     assert.ok(!$('.overlay'), '确认后应关闭弹窗');
   }],
@@ -214,7 +217,7 @@ var SUITE = [
     });
     var pushed = 0;
     global.CloudSync = { schedulePush: function () { pushed++; } };
-    clickAct('tab-game');
+    clickAct('tab-review');
     clickAct('record-open');
     await sleep(60);
     clickAct('review-note-move');
@@ -255,13 +258,59 @@ var SUITE = [
     assert.strictEqual(g.routes.length, 1, '带目标字段的路线应能落地');
     assert.strictEqual(g.notes.length, 1, '复盘笔记应能落地');
   }],
-  ['对局记录：点击直达对局页记录区', async function () {
-    boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [{ id: 'g1', gid: 'g1', size: 9, moves: 10, line: [1, 2], result: 'win' }], settings: {}, current: null } });
+  ['我的-复盘记录：进入复盘中心并显示两类记录', function () {
+    var route = {
+      gid: 'c1', classicId: 'classic-corner-01', size: 9,
+      setup: [[1, 3, 3], [2, 4, 3]], moves: [[3, 3]],
+      result: { outcome: 'win', reason: 'score', endKind: 'pass', moveCount: 1, score: null }, at: 2000
+    };
+    boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: {
+      records: [{ id: 'g1', gid: 'g1', size: 9, moves: 10, line: [[1, 2]], result: 'win', at: 3000 }],
+      routes: [route], settings: {}, current: null
+    } });
     goMe();
     clickAct('me-records');
-    await sleep(120);
-    assert.ok($('[data-act="game-start"]'), '应跳到对局大厅');
-    assert.ok($('.record-list'), '大厅应渲染出记录列表');
+    assert.ok($('[data-act="review-filter-open"]'), '应进入复盘中心');
+    assert.ok($('[data-act="record-open"]'), '应显示普通记录');
+    assert.ok($('[data-act="classic-route"]'), '应显示经典尝试');
+    assert.strictEqual($('[data-act="game-start"]'), null, '不应跳对局大厅');
+  }],
+  ['导入混合棋谱：只过滤无 line / 空 line，null 停手占位与其它数据保留', function () {
+    boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [], routes: [], notes: [], settings: {}, current: null } });
+    goMe();
+    var payload = {
+      app: 'weiqi-first-step', pkgVersion: 1,
+      study: baseSeed(),
+      game: {
+        records: [
+          { gid: 'missing-line', size: 9, result: 'win', moves: 2 },
+          { gid: 'wrong-line', size: 9, result: 'loss', moves: 2, line: 'not-array' },
+          { gid: 'empty-line', size: 9, result: 'draw', moves: 0, line: [] },
+          { gid: 'valid-line', size: 9, result: 'win', moves: 2, line: [[2, 2], null] }
+        ],
+        routes: [{
+          gid: 'route-keep', classicId: 'classic-corner-01', size: 9,
+          setup: [[1, 3, 3], [2, 4, 3]], moves: [null, [3, 3]],
+          result: { outcome: 'win', reason: 'score', endKind: 'pass', moveCount: 2, score: null }, at: 2000
+        }],
+        notes: [{ id: 'note-keep', gameId: 'missing-line', kind: 'game', moveNo: 0, text: '旧记录笔记保留', at: 2000 }],
+        settings: { size: 13, difficulty: 'hard' },
+        current: { size: 9, difficulty: 'easy', moves: [[2, 2]] }
+      }
+    };
+    pasteImport(JSON.stringify(payload));
+    clickAct('me-import-yes');
+    var g = readGame();
+    assert.deepStrictEqual(g.records.map(function (r) { return r.gid; }), ['valid-line'],
+      '只应保留非空 line 记录');
+    assert.deepStrictEqual(g.records[0].line, [[2, 2], null], 'null 停手占位必须保留');
+    assert.strictEqual(g.routes.length, 1, '经典路线不受普通记录过滤影响');
+    assert.strictEqual(g.notes.length, 1, '笔记不受过滤影响');
+    assert.strictEqual(g.notes[0].text, '旧记录笔记保留');
+    assert.strictEqual(g.settings.size, 13, '设置不受影响');
+    assert.ok(g.current && g.current.moves.length === 1, '当前对局不受影响');
+    var exported = JSON.parse(global.__weiqiExportText || 'null');
+    assert.strictEqual(exported, null, '导入流程本身不应额外导出');
   }]
 ];
 

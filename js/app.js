@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '2.21.17';
+  var APP_VERSION = '3.0.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -11,6 +11,7 @@
     book: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v15H5.5C4.7 19 4 18.3 4 17.5z"/><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H13v15h5.5c.8 0 1.5-.7 1.5-1.5z"/></svg>',
     board: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M9 3.8v16.4M15 3.8v16.4M3.8 9h16.4M3.8 15h16.4"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>',
     path: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M7.5 16.2c1.6-1.6 1.4-3.4 3.2-4.6 1.8-1.2 3.5-.3 4.6-2.1"/></svg>',
+    review: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19"/><path d="M8 7h7M8 10.5h5"/></svg>',
     user: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20c.8-3.4 3.8-5.4 7.2-5.4s6.4 2 7.2 5.4"/></svg>',
     lock: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2.4"/><path d="M8.2 10V7.6a3.8 3.8 0 0 1 7.6 0V10"/></svg>',
     check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -318,8 +319,26 @@
     try { return fn(); } catch (e) { return fallback; }
   }
 
-  /* obj 可缺省（读 localStorage）；导入存档时直接传入待清洗的对象 */
-  function loadGameStore(obj) {
+  /* v3.0：普通记录只有具备非空 line 才能逐手复盘。
+     line 中的 null 是停一手的合法占位，不能据此删除整条记录。 */
+  function hasReviewableLine(rec) {
+    return !!(rec && Array.isArray(rec.line) && rec.line.length > 0);
+  }
+
+  function countUnreviewableRecords(records) {
+    if (!Array.isArray(records)) return 0;
+    return records.filter(function (r) {
+      return r && typeof r === 'object' && !hasReviewableLine(r);
+    }).length;
+  }
+
+  /* 最近一次 loadGameStore 因 dropUnreviewable 实际移除的记录数（仅内存状态） */
+  var lastLoadDroppedUnreviewable = 0;
+
+  /* obj 可缺省（读 localStorage）；导入存档时直接传入待清洗的对象。
+     options.dropUnreviewable=true 用于导入/云端采纳，本地启动默认保留到首次进入复盘询问。 */
+  function loadGameStore(obj, options) {
+    lastLoadDroppedUnreviewable = 0;
     try {
       if (obj === undefined) obj = Store.read(GAME_KEY, null);
       if (!obj || typeof obj !== 'object') return defaultGameStore();
@@ -333,18 +352,22 @@
       out.settings.coachAutoReview = st.coachAutoReview === true;
       /* 分字段容错：任一字段清洗失败只丢该字段，绝不清空其它字段 */
       out.records = safeField(function () {
-        return Array.isArray(obj.records)
-          ? obj.records.filter(function (r) { return r && typeof r === 'object'; }).slice(0, 50)
-            .map(function (r, i) {
-              var copy = {};
-              for (var k in r) {
-                if (Object.prototype.hasOwnProperty.call(r, k)) copy[k] = r[k];
-              }
-              if (typeof copy.gid !== 'string' || !copy.gid) {
-                copy.gid = 'g' + (typeof copy.at === 'number' ? copy.at : ('idx' + i));
-              }
-              return copy;
-            }) : [];
+        var validObjects = Array.isArray(obj.records)
+          ? obj.records.filter(function (r) { return r && typeof r === 'object'; }) : [];
+        var candidates = options && options.dropUnreviewable
+          ? validObjects.filter(hasReviewableLine) : validObjects;
+        lastLoadDroppedUnreviewable = Math.max(0, validObjects.length - candidates.length);
+        return candidates.slice(0, 50)
+          .map(function (r, i) {
+            var copy = {};
+            for (var k in r) {
+              if (Object.prototype.hasOwnProperty.call(r, k)) copy[k] = r[k];
+            }
+            if (typeof copy.gid !== 'string' || !copy.gid) {
+              copy.gid = 'g' + (typeof copy.at === 'number' ? copy.at : ('idx' + i));
+            }
+            return copy;
+          });
       }, []);
       out.routes = safeField(function () { return sanitizeRoutes(obj.routes); }, []);
       out.notes = safeField(function () { return sanitizeNotes(obj.notes); }, []);
@@ -563,16 +586,39 @@
   var aiTimer = null;
   var aiToken = 0;
 
+  /* v3.0 有效棋盘数据：无 line 的普通记录不算，但路线和笔记始终受保护。
+     入参为 Store.buildExport 形状（{ game }），供 CloudSync 内容守卫复用。 */
+  function saveHasReviewData(save) {
+    var g = (save && save.game) || {};
+    return !!(
+      (Array.isArray(g.records) && g.records.some(hasReviewableLine)) ||
+      (Array.isArray(g.routes) && g.routes.length) ||
+      (Array.isArray(g.notes) && g.notes.length)
+    );
+  }
+
+  function localSaveIsEmpty() {
+    return !Object.keys(state.lessons).length && !Object.keys(state.levels).length &&
+      !(state.stats && state.stats.moves) && !state.mistakes.length &&
+      !gameStore.records.length && !gameStore.routes.length && !gameStore.notes.length &&
+      !gameStore.current;
+  }
+
+  /* 清理确实移除过记录、且整个本地存档为空时，给云同步一次推送例外。
+     必须在 saveState/saveGameStore 安排防抖推送之前调用。 */
+  function armEmptyPushAfterCleanup(removedCount) {
+    if (removedCount > 0 && localSaveIsEmpty() && typeof CloudSync !== 'undefined' &&
+        CloudSync.armEmptyPushOnce) {
+      CloudSync.armEmptyPushOnce();
+    }
+  }
+
   /* 云同步接线：数据访问与提示回调注入 CloudSync（模块缺失时不接入） */
   if (typeof CloudSync !== 'undefined') {
     CloudSync.init({
       getSave: function () { return Store.buildExport(state, gameStore); },
-      isEmptyLocal: function () {
-        return !Object.keys(state.lessons).length && !Object.keys(state.levels).length &&
-          !(state.stats && state.stats.moves) && !state.mistakes.length &&
-          !gameStore.records.length && !gameStore.routes.length && !gameStore.notes.length &&
-          !gameStore.current;
-      },
+      isEmptyLocal: localSaveIsEmpty,
+      hasGameData: saveHasReviewData,
       applyCloud: applyCloudSave,
       toast: function (msg) { toast(msg); }
     });
@@ -809,9 +855,22 @@
   /* 经典棋局：列表筛选 + 教练形势条模式 + 路线回放返回目标 */
   var classicFilter = { size: 'all', category: 'all' };
   var classicCoachMode = 'light';
-  var reviewReturnScreen = null;
+  /* v3.0 复盘来源：review（复盘中心）/ classic（经典结算）/ game（实战当前局） */
+  var reviewReturnSource = null;
+  var reviewReturnScroll = 0;
+  var reviewFilters = defaultReviewFilters();
+  var reviewFilterDraft = defaultReviewFilters();
+  var reviewFilterOpen = false;
+  var reviewPromptShown = false;
 
-  var TAB_SCREENS = { home: 1, classic: 1, game: 1, me: 1 };
+  function defaultReviewFilters() {
+    return {
+      type: 'all', classicId: 'all', size: 'all', result: 'all',
+      category: 'all', notes: 'all', time: 'all', sort: 'time-desc'
+    };
+  }
+
+  var TAB_SCREENS = { home: 1, classic: 1, review: 1, game: 1, me: 1 };
 
   function go(screen, extra) {
     route = Object.assign({ screen: screen }, extra || {});
@@ -844,6 +903,7 @@
   function closeDialog() {
     $('#dialog-root').innerHTML = '';
     pendingAction = null;
+    reviewFilterOpen = false;
   }
 
   /* 需要丢弃当前尝试的二次确认弹窗：confirmAct 为确认后执行的动作 */
@@ -2231,14 +2291,6 @@
     return GAME_LEVELS[0];
   }
 
-  function gameWins() {
-    return gameStore.records.filter(function (r) { return r.result === 'win'; }).length;
-  }
-
-  function gameLosses() {
-    return gameStore.records.filter(function (r) { return r.result === 'loss'; }).length;
-  }
-
   function komiFor(size) { return size >= 9 ? 6.5 : 0.5; }
 
   function startGame(size, difficulty) {
@@ -2558,14 +2610,13 @@
   var liveGameBeforeReview = null;   /* 复盘历史记录时，先保住正在进行的那盘 */
 
   /* 从对局记录还原出一盘已结束的对局，用于随时复盘。
-     老记录没有 line 时，若就是刚下完的那盘（内存里还留着棋谱）也允许复盘。 */
-  function recordGame(rec) {
+     v3.0 唯一可复盘标准是非空 line；不再用内存中刚结束的对局兜底，避免刷新后行为不一致。 */
+  function recordGame(rec, options) {
+    var allowEmptyClassic = !!(options && options.allowEmpty);
     if (!rec || GAME_SIZES.indexOf(rec.size) < 0) return null;
-    var line = Array.isArray(rec.line) ? rec.line : null;
-    if (!line && game && game.over && game.size === rec.size && game.moves.length === rec.moves) {
-      line = game.moves;
-    }
-    if (!line || !line.length) return null;
+    if (!allowEmptyClassic && !hasReviewableLine(rec)) return null;
+    if (allowEmptyClassic && !Array.isArray(rec.line)) return null;
+    var line = rec.line;
     var g = {
       size: rec.size,
       difficulty: rec.difficulty || 'easy',
@@ -2817,11 +2868,12 @@
     setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 2600);
   }
 
-  function startReview(rec) {
+  function startReview(rec, source, options) {
     var g = game;
     var fromRecord = null;
+    var reviewSource = source || (rec ? 'review' : 'game');
     if (rec) {
-      g = recordGame(rec);
+      g = recordGame(rec, options);
       if (!g) { toast('这盘没有保存棋谱，无法复盘'); return; }
       fromRecord = rec;
     }
@@ -2851,18 +2903,21 @@
       closeDialog();
       if (fromRecord) liveGameBeforeReview = game;   /* 还原前先保住正在进行的那盘 */
       game = g;
+      reviewReturnSource = reviewSource;
       reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: 0, summary: rev.summary, keyPoint: null, alt: null, record: fromRecord, gid: g.gid || '' };
-      route.screen = 'game';
+      route.screen = reviewSource === 'review' ? 'review' : (reviewSource === 'classic' ? 'classic' : 'game');
       route.lobby = false;
       render();
     });
   }
 
-  /* 退出复盘：恢复实战状态（对局未结束则把电脑的应手接回来） */
+  /* 退出复盘：按显式来源返回；实战当前局恢复后再接回电脑应手/结算弹窗 */
   function closeReview() {
     var rec = reviewState.record;
-    var backTo = reviewReturnScreen;
-    reviewReturnScreen = null;
+    var source = reviewReturnSource || (rec ? 'review' : 'game');
+    var savedScroll = reviewReturnScroll;
+    reviewReturnSource = null;
+    reviewReturnScroll = 0;
     reviewState.active = false;
     reviewState.keyPoint = null;
     reviewState.alt = null;
@@ -2870,16 +2925,332 @@
     if (rec) {
       game = liveGameBeforeReview;
       liveGameBeforeReview = null;
-      if (backTo === 'classic') { go('classic'); return; }
+      if (source === 'classic') { go('classic'); return; }
+      if (source === 'review') {
+        go('review');
+        if (savedScroll) setTimeout(function () { window.scrollTo(0, savedScroll); }, 0);
+        return;
+      }
       route.screen = 'game';
       route.lobby = true;
       render();
       return;
     }
-    if (backTo === 'classic') { go('classic'); return; }
     render();
     if (game && game.over) showGameResultDialog();
     else if (game && game.turn === WHITE) maybeAIMove();
+  }
+
+  /* ---------------- 复盘中心：两类记录统一视图模型 ---------------- */
+
+  function reviewTimeAt(value) {
+    return typeof value === 'number' && isFinite(value) && value > 0 ? value : 0;
+  }
+
+  function reviewOutcome(value) {
+    return value === 'win' || value === 'loss' ? value : 'draw';
+  }
+
+  function reviewMoveCount(rec, fallbackLine) {
+    if (rec && typeof rec.moves === 'number' && isFinite(rec.moves)) return Math.max(0, rec.moves);
+    if (rec && rec.result && typeof rec.result.moveCount === 'number') return Math.max(0, rec.result.moveCount);
+    return Array.isArray(fallbackLine) ? fallbackLine.length : 0;
+  }
+
+  function gameScoreSummary(rec, isClassic) {
+    var result = (rec && rec.result) || {};
+    var reason = isClassic ? (result.endKind || result.reason) : rec.reason;
+    var score = isClassic ? result.score : rec;
+    if (reason === 'resign') return '认输';
+    if (reason === 'manual') return '手动结束';
+    if (score && typeof score.black === 'number' && typeof score.white === 'number') {
+      return '黑 ' + score.black + ' · 白 ' + score.white;
+    }
+    if (reason === 'score' || reason === 'pass' || (isClassic && result.reason === 'score')) return '数子';
+    return isClassic ? '尝试结束' : '结束';
+  }
+
+  function classicNameForId(id) {
+    if (!id || typeof Classic === 'undefined' || !Classic.getById) return '';
+    var g = Classic.getById(id);
+    return g && g.name ? g.name : '';
+  }
+
+  function buildReviewItems() {
+    var items = [];
+    gameStore.records.forEach(function (rec, index) {
+      if (!rec || typeof rec !== 'object') return;
+      var at = reviewTimeAt(rec.at);
+      var moves = reviewMoveCount(rec, rec.line);
+      items.push({
+        kind: 'game', kindLabel: '对局', index: index, gid: rec.gid || '',
+        at: at, size: rec.size, outcome: reviewOutcome(rec.result),
+        moves: moves, noteCount: noteCountForGame(rec.gid || ''),
+        classicId: '', classicName: '', category: '',
+        title: (rec.size || '?') + ' 路 · ' + levelMeta(rec.difficulty).name,
+        timeText: at ? fmtDateTime(at) : '时间未知',
+        summary: gameScoreSummary(rec, false),
+        canReview: hasReviewableLine(rec),
+        rec: rec
+      });
+    });
+    gameStore.routes.forEach(function (routeRec, index) {
+      if (!routeRec || typeof routeRec !== 'object' || !routeRec.classicId) return;
+      var at = reviewTimeAt(routeRec.at);
+      var name = classicNameForId(routeRec.classicId) || '经典棋局（题目已不在题库）';
+      var category = '';
+      if (typeof Classic !== 'undefined' && Classic.getById) {
+        var classic = Classic.getById(routeRec.classicId);
+        category = classic && classic.category ? classic.category : '';
+      }
+      var result = routeRec.result || {};
+      items.push({
+        kind: 'classic', kindLabel: '经典', index: index, gid: routeRec.gid || '',
+        at: at, size: routeRec.size, outcome: reviewOutcome(result.outcome),
+        moves: reviewMoveCount(routeRec, routeRec.moves),
+        noteCount: noteCountForGame(routeRec.gid || ''),
+        classicId: routeRec.classicId, classicName: name, category: category,
+        title: name + ' · ' + (routeRec.size || '?') + ' 路',
+        timeText: at ? fmtDateTime(at) : '时间未知',
+        summary: gameScoreSummary(routeRec, true),
+        canReview: Array.isArray(routeRec.moves),
+        rec: routeRec
+      });
+    });
+    return items;
+  }
+
+  function reviewStableCompare(a, b) {
+    if (a.kind !== b.kind) return a.kind === 'game' ? -1 : 1;
+    return a.index - b.index;
+  }
+
+  function sortReviewItems(items, sort) {
+    var list = items.slice();
+    list.sort(function (a, b) {
+      var av = a.at || 0, bv = b.at || 0;
+      if (sort === 'time-asc') {
+        if (!av || !bv) return av ? -1 : (bv ? 1 : reviewStableCompare(a, b));
+        if (av !== bv) return av - bv;
+        return reviewStableCompare(a, b);
+      }
+      if (sort === 'notes-desc' && a.noteCount !== b.noteCount) return b.noteCount - a.noteCount;
+      if (sort === 'moves-desc' && a.moves !== b.moves) return b.moves - a.moves;
+      if (!av || !bv) {
+        if (av !== bv) return av ? -1 : 1;
+        return reviewStableCompare(a, b);
+      }
+      if (av !== bv) return bv - av;
+      return reviewStableCompare(a, b);
+    });
+    return list;
+  }
+
+  function filterReviewItems(items, f) {
+    var now = Date.now();
+    var dayMs = 7 * 24 * 60 * 60 * 1000;
+    if (f.time === '30d') dayMs = 30 * 24 * 60 * 60 * 1000;
+    return items.filter(function (it) {
+      if (f.type !== 'all' && it.kind !== f.type) return false;
+      if (f.classicId !== 'all' && it.classicId !== f.classicId) return false;
+      if (f.size !== 'all' && String(it.size) !== String(f.size)) return false;
+      if (f.result !== 'all' && it.outcome !== f.result) return false;
+      if (f.category !== 'all' && (!it.category || it.category !== f.category)) return false;
+      if (f.notes === 'has' && it.noteCount <= 0) return false;
+      if (f.notes === 'none' && it.noteCount !== 0) return false;
+      if (f.notes === '1-3' && (it.noteCount < 1 || it.noteCount > 3)) return false;
+      if (f.notes === '4plus' && it.noteCount < 4) return false;
+      if (f.time !== 'all' && (!it.at || it.at < now - dayMs)) return false;
+      return true;
+    });
+  }
+
+  function activeReviewFilterKeys(f) {
+    return ['type', 'classicId', 'size', 'result', 'category', 'notes', 'time']
+      .filter(function (k) { return f[k] !== 'all'; });
+  }
+
+  var REVIEW_FILTER_LABELS = {
+    type: { all: '全部类型', game: '对局', classic: '经典' },
+    result: { all: '全部胜负', win: '胜', loss: '负', draw: '和' },
+    notes: { all: '全部笔记', has: '有笔记', none: '无笔记', '1-3': '1–3 条', '4plus': '4 条及以上' },
+    time: { all: '全部时间', '7d': '最近 7 天', '30d': '最近 30 天' }
+  };
+
+  function reviewFilterTagLabel(key, value, items) {
+    if (key === 'classicId') {
+      var match = items.filter(function (it) { return it.classicId === value; })[0];
+      return '棋局：' + (match ? match.classicName : value);
+    }
+    if (key === 'size') return value + ' 路';
+    if (key === 'category') return '分类：' + value;
+    var group = REVIEW_FILTER_LABELS[key];
+    return group ? (key === 'type' ? '类型：' + group[value] : group[value]) : value;
+  }
+
+  function reviewRecordRowHtml(it) {
+    var act = it.kind === 'game' ? 'record-open' : 'classic-route';
+    var outcomeLabel = it.outcome === 'win' ? '胜' : (it.outcome === 'loss' ? '负' : '和');
+    var noteTag = it.noteCount ? '<span class="rec-notes">记录 ' + it.noteCount + '</span>' : '';
+    var go = it.canReview ? '<span class="rec-go">' + (it.kind === 'game' ? '复盘' : '回放') + '</span>' : '';
+    return '<button class="record-row review-record-row' + (it.canReview ? '' : ' disabled') + '"' +
+      ' data-act="' + act + '" data-kind="' + it.kind + '" data-index="' + it.index + '"' +
+      ' data-gid="' + esc(it.gid) + '" data-at="' + (it.at || 0) + '" data-moves="' + it.moves + '">' +
+      '<span class="rec-kind ' + it.kind + '">' + it.kindLabel + '</span>' +
+      '<span class="rec-badge ' + it.outcome + '">' + outcomeLabel + '</span>' +
+      '<span class="rec-info"><b>' + esc(it.title) + '</b>' +
+      '<small>' + esc(it.timeText) + ' · ' + it.moves + ' 手 · ' + esc(it.summary) + noteTag + '</small></span>' +
+      go + '</button>';
+  }
+
+  function reviewFilterOptionsHtml(key, options, value) {
+    return options.map(function (o) {
+      var ov = String(o.value);
+      return '<button class="chip review-filter-chip' + (String(value) === ov ? ' on' : '') + '"' +
+        ' data-act="review-filter-option" data-key="' + key + '" data-value="' + esc(ov) + '">' +
+        esc(o.label) + '</button>';
+    }).join('');
+  }
+
+  function reviewFilterGroupHtml(title, body) {
+    return '<div class="review-filter-group"><h3>' + title + '</h3><div class="chip-row review-filter-options">' +
+      body + '</div></div>';
+  }
+
+  function reviewFilterSheetHtml(items) {
+    var f = reviewFilterDraft;
+    var classicIds = [];
+    var classicOptions = [{ value: 'all', label: '全部棋局' }];
+    var sizes = [];
+    items.forEach(function (it) {
+      if (it.classicId && classicIds.indexOf(it.classicId) < 0) {
+        classicIds.push(it.classicId);
+        classicOptions.push({ value: it.classicId, label: it.classicName });
+      }
+      var sv = String(it.size);
+      if (it.size && sizes.indexOf(sv) < 0) sizes.push(sv);
+    });
+    sizes.sort(function (a, b) { return Number(a) - Number(b); });
+    var sizeOptions = [{ value: 'all', label: '全部路数' }].concat(sizes.map(function (s) {
+      return { value: s, label: s + ' 路' };
+    }));
+    var categories = (typeof Classic !== 'undefined' && Classic.CLASSIC_CATEGORIES)
+      ? Classic.CLASSIC_CATEGORIES : [];
+    var categoryOptions = [{ value: 'all', label: '全部分类' }].concat(categories.map(function (c) {
+      return { value: c, label: c };
+    }));
+    return '<div class="sheet review-filter-sheet">' +
+      '<h2>筛选与排序</h2>' +
+      reviewFilterGroupHtml('类型', reviewFilterOptionsHtml('type', [
+        { value: 'all', label: '全部' }, { value: 'game', label: '对局' }, { value: 'classic', label: '经典' }
+      ], f.type)) +
+      reviewFilterGroupHtml('经典棋局', reviewFilterOptionsHtml('classicId', classicOptions, f.classicId)) +
+      reviewFilterGroupHtml('路数', reviewFilterOptionsHtml('size', sizeOptions, f.size)) +
+      reviewFilterGroupHtml('胜负', reviewFilterOptionsHtml('result', [
+        { value: 'all', label: '全部' }, { value: 'win', label: '胜' },
+        { value: 'loss', label: '负' }, { value: 'draw', label: '和' }
+      ], f.result)) +
+      reviewFilterGroupHtml('经典分类', reviewFilterOptionsHtml('category', categoryOptions, f.category)) +
+      reviewFilterGroupHtml('笔记条数', reviewFilterOptionsHtml('notes', [
+        { value: 'all', label: '全部' }, { value: 'has', label: '有笔记' },
+        { value: 'none', label: '无笔记' }, { value: '1-3', label: '1–3 条' },
+        { value: '4plus', label: '4 条及以上' }
+      ], f.notes)) +
+      reviewFilterGroupHtml('结束时间', reviewFilterOptionsHtml('time', [
+        { value: 'all', label: '全部' }, { value: '7d', label: '最近 7 天' },
+        { value: '30d', label: '最近 30 天' }
+      ], f.time)) +
+      reviewFilterGroupHtml('排序', reviewFilterOptionsHtml('sort', [
+        { value: 'time-desc', label: '时间从新到旧' }, { value: 'time-asc', label: '时间从旧到新' },
+        { value: 'notes-desc', label: '笔记从多到少' }, { value: 'moves-desc', label: '手数从多到少' }
+      ], f.sort)) +
+      '<div class="sheet-actions review-filter-actions">' +
+      '<button class="btn primary block" data-act="review-filter-apply">应用筛选</button>' +
+      '<button class="btn ghost block" data-act="review-filter-reset">重置全部</button>' +
+      '<button class="btn ghost block" data-act="review-filter-cancel">取消</button>' +
+      '</div></div>';
+  }
+
+  function openReviewFilterSheet() {
+    reviewFilterDraft = Object.assign({}, reviewFilters);
+    reviewFilterOpen = true;
+    showDialog(reviewFilterSheetHtml(buildReviewItems()), 'overlay-clear');
+  }
+
+  function maybePromptReviewCleanup() {
+    if (reviewPromptShown || reviewState.active) return;
+    var count = countUnreviewableRecords(gameStore.records);
+    if (count <= 0) { reviewPromptShown = true; return; }
+    reviewPromptShown = true;
+    showDialog(
+      '<div class="sheet">' +
+      '<h2>清理无法复盘的老记录？</h2>' +
+      '<p>发现 ' + count + ' 条没有棋谱的老对局记录，无法逐手复盘。删除后不可恢复；这些记录上的复盘笔记会保留。</p>' +
+      '<div class="sheet-actions">' +
+      '<button class="btn danger block" data-act="review-purge-invalid-yes">删除这 ' + count + ' 条</button>' +
+      '<button class="btn ghost block" data-act="review-purge-invalid-no">暂不删除</button>' +
+      '</div></div>'
+    );
+  }
+
+  function purgeUnreviewableRecords() {
+    var before = gameStore.records.length;
+    gameStore.records = gameStore.records.filter(hasReviewableLine);
+    var removed = before - gameStore.records.length;
+    if (removed > 0) {
+      armEmptyPushAfterCleanup(removed);
+      saveGameStore();
+    }
+    closeDialog();
+    render();
+    if (removed > 0) toast('已删除 ' + removed + ' 条无棋谱记录');
+  }
+
+  function viewReviewHub() {
+    var allItems = buildReviewItems();
+    var filtered = sortReviewItems(filterReviewItems(allItems, reviewFilters), reviewFilters.sort);
+    var activeKeys = activeReviewFilterKeys(reviewFilters);
+    var activeCount = activeKeys.length;
+    var tags = activeKeys.map(function (key) {
+      return '<button class="review-filter-tag" data-act="review-filter-remove" data-key="' + key + '">' +
+        esc(reviewFilterTagLabel(key, reviewFilters[key], allItems)) + '<span aria-hidden="true">×</span></button>';
+    }).join('');
+    var typeCounts = { all: allItems.length, game: 0, classic: 0 };
+    allItems.forEach(function (it) { typeCounts[it.kind]++; });
+    var typeChips = ['all', 'game', 'classic'].map(function (type) {
+      var label = type === 'all' ? '全部' : (type === 'game' ? '对局' : '经典');
+      return '<button class="chip review-type-chip' + (reviewFilters.type === type ? ' on' : '') +
+        '" data-act="review-type" data-type="' + type + '">' + label + ' · ' + typeCounts[type] + '</button>';
+    }).join('');
+
+    var listHtml;
+    if (!allItems.length) {
+      listHtml = '<div class="note-card review-empty"><h3>还没有对局或经典尝试</h3>' +
+        '<p>去对局下一盘，或到经典棋局试一试，结束后就能在这里逐手复盘。</p>' +
+        '<div class="review-empty-actions"><button class="btn primary" data-act="tab-game">去对局</button>' +
+        '<button class="btn ghost" data-act="tab-classic">去经典</button></div></div>';
+    } else if (!filtered.length) {
+      listHtml = '<div class="note-card review-empty"><h3>没有符合条件的复盘记录</h3>' +
+        '<p>试试放宽类型、时间或笔记条数条件。</p>' +
+        '<button class="btn primary" data-act="review-filter-reset-empty">重置筛选</button></div>';
+    } else {
+      listHtml = '<div class="record-list review-record-list">' + filtered.map(reviewRecordRowHtml).join('') + '</div>';
+    }
+
+    return '' +
+      '<div class="screen has-tabbar review-hub-screen">' +
+      '<div class="topbar"><div class="topbar-title">复盘</div>' +
+      '<div class="topbar-sub">共 ' + filtered.length + ' 局' +
+      (filtered.length !== allItems.length ? ' · 全部 ' + allItems.length + ' 局' : '') + '</div></div>' +
+      '<div class="review-toolbar">' +
+      '<div class="chip-row review-type-row">' + typeChips + '</div>' +
+      '<button class="btn ghost review-filter-button" data-act="review-filter-open">' +
+      '筛选' + (activeCount ? '<span class="review-filter-count">' + activeCount + '</span>' : '') + '</button>' +
+      '</div>' +
+      (tags ? '<div class="review-active-filters">' + tags + '</div>' : '') +
+      listHtml +
+      '<p class="fade-note">复盘记录保存在本机；删除无棋谱老记录不会删除对应笔记。</p>' +
+      '</div>';
   }
 
   function reviewStoneHtml(entry) {
@@ -3095,35 +3466,10 @@
       ? '<button class="btn jade block game-resume" data-act="game-resume">继续上一局（' + gameStore.current.size + ' 路）</button>'
       : '';
 
-    var wins = gameWins(), losses = gameLosses();
-
-    var records = gameStore.records.slice(0, 8).map(function (r, i) {
-      var meta = levelMeta(r.difficulty);
-      var label = r.result === 'win' ? '胜' : (r.result === 'loss' ? '负' : '和');
-      var cls = r.result === 'win' ? 'win' : (r.result === 'loss' ? 'loss' : 'draw');
-      var md = fmtDateTime(r.at);
-      var score = (r.reason === 'score' && typeof r.black === 'number')
-        ? '黑 ' + r.black + ' · 白 ' + r.white : '认输';
-      var canReview = Array.isArray(r.line) ? r.line.length > 0 : !!(game && game.over && game.size === r.size && game.moves.length === r.moves);
-      var nc = noteCountForGame(r.gid);
-      var noteTag = nc ? '<span class="rec-notes">记录 ' + nc + '</span>' : '';
-      return '<button class="record-row' + (canReview ? '' : ' disabled') + '" data-act="record-open" data-index="' + i + '">' +
-        '<span class="rec-badge ' + cls + '">' + label + '</span>' +
-        '<span class="rec-info"><b>' + r.size + ' 路 · ' + esc(meta.name) + '</b>' +
-        '<small>' + md + ' · ' + r.moves + ' 手 · ' + esc(score) + noteTag + '</small></span>' +
-        (canReview ? '<span class="rec-go">复盘</span>' : '') +
-        '</button>';
-    }).join('');
-
-    var recordBlock = gameStore.records.length
-      ? '<div class="section-title"><h2>对局记录</h2><span>共 ' + gameStore.records.length + ' 局 · ' + wins + ' 胜 ' + losses + ' 负</span></div>' +
-        '<div class="record-list">' + records + '</div>'
-      : '<div class="note-card" style="margin-top:16px"><h3>还没有对局记录</h3>选好棋盘和难度，下完一盘就会记在这里。</div>';
-
     return '' +
       '<div class="screen has-tabbar">' +
       '<div class="topbar"><div class="topbar-title">对局</div>' +
-      '<div class="topbar-sub">' + (gameStore.records.length ? wins + ' 胜 ' + losses + ' 负' : '和电脑下一盘') + '</div></div>' +
+      '<div class="topbar-sub">和电脑下一盘 · 对局记录统一移到「复盘」</div></div>' +
       '<div class="game-hero">' +
       '<h2>和电脑下一盘</h2>' +
       '<p>你执黑先行。电脑会像初学者一样思考：先吃子、再自救，慢慢围空。</p>' +
@@ -3145,8 +3491,7 @@
       '<button class="chip' + (s.coachAutoReview ? ' on' : '') + '" data-act="coach-auto-review" data-v="' + (s.coachAutoReview ? 0 : 1) + '">' + (s.coachAutoReview ? '开' : '关') + '</button></div>' +
       '</div>' +
       '<button class="btn primary block" style="margin-top:20px" data-act="game-start">开始对局</button>' +
-      recordBlock +
-      '<p class="fade-note">对局记录和设置保存在本机，不影响学习进度</p>' +
+      '<p class="fade-note">对局记录和设置保存在本机，不影响学习进度；历史对局请在底部「复盘」查看。</p>' +
       '</div>';
   }
 
@@ -3521,28 +3866,6 @@
         '<p>换个棋盘看看。</p></div>';
     }
 
-    /* 我的尝试：路线记录列表，点任意一条回放 */
-    var routes = gameStore.routes.filter(function (r) { return r.classicId; });
-    var routeRows = routes.slice().reverse().map(function (r, i) {
-      var real = gameStore.routes.length - 1 - i;
-      var label = r.result.outcome === 'win' ? '胜' : (r.result.outcome === 'loss' ? '负' : '和');
-      var cls = r.result.outcome === 'win' ? 'win' : (r.result.outcome === 'loss' ? 'loss' : 'draw');
-      var md = fmtDateTime(r.at);
-      var rnc = noteCountForGame(r.gid);
-      var rNoteTag = rnc ? '<span class="rec-notes">记录 ' + rnc + '</span>' : '';
-      return '<button class="record-row" data-act="classic-route" data-index="' + real + '">' +
-        '<span class="rec-badge ' + cls + '">' + label + '</span>' +
-        '<span class="rec-info"><b>' + r.size + ' 路 · ' + r.result.moveCount + ' 手</b>' +
-        '<small>' + md + ' · ' + esc(r.result.reason) + rNoteTag + '</small></span>' +
-        '<span class="rec-go">回放</span>' +
-        '</button>';
-    }).join('');
-
-    var routeBlock = routes.length
-      ? '<div class="section-title"><h2>我的尝试</h2><span>共 ' + routes.length + ' 条 · 点一条回放</span></div>' +
-        '<div class="record-list">' + routeRows + '</div>'
-      : '';
-
     return '' +
       '<div class="screen has-tabbar classic-screen">' +
       '<div class="topbar"><div class="topbar-title">经典棋局</div>' +
@@ -3550,7 +3873,7 @@
       '<div class="chip-row classic-filter-row">' + sizes + '</div>' +
       '<div class="chip-row classic-filter-row">' + cats + '</div>' +
       '<div class="classic-list">' + cards + '</div>' +
-      routeBlock +
+      '<p class="fade-note">做过的尝试和路线回放统一移到底部「复盘」。</p>' +
       '</div>';
   }
 
@@ -3676,7 +3999,7 @@
   }
 
   /* 回放一条路线：复用复盘（recordGame 支持 setup 还原初始局面） */
-  function openClassicRoute(idx) {
+  function openClassicRoute(idx, source) {
     var r = gameStore.routes[idx];
     if (!r) { toast('这条尝试已经不在了'); return; }
     var rec = {
@@ -3687,8 +4010,9 @@
       reason: r.result.reason,
       result: r.result.outcome
     };
-    reviewReturnScreen = 'classic';
-    startReview(rec);
+    /* 经典路线允许 0 着手（例如立即认输），固定局面本身就是合法复盘内容。
+       给 recordGame 一个明确的 classic 来源，不改变普通记录非空 line 标准。 */
+    startReview(rec, source || 'review', { allowEmpty: true });
   }
 
   /* ---------------- 我的 ---------------- */
@@ -3950,7 +4274,8 @@
   function applyImport() {
     if (!pendingImport) return;
     state = loadState(pendingImport.study);
-    gameStore = loadGameStore(pendingImport.game);
+    gameStore = loadGameStore(pendingImport.game, { dropUnreviewable: true });
+    armEmptyPushAfterCleanup(lastLoadDroppedUnreviewable);
     saveState();
     saveGameStore();
     cancelAI();
@@ -3964,15 +4289,14 @@
   /* 云端恢复：与导入同口径——用云端载荷重归一化 state / gameStore 并回写本地。
    * 落地校验：云端带棋盘数据而清洗后为空（清洗异常）→ 放弃本次采纳，保留本地，绝不静默清空。 */
   function applyCloudSave(payload) {
-    var nextGame = loadGameStore(payload.game);
     var srcGame = (payload && payload.game) || {};
-    var cloudHasGame = !!(srcGame.records && srcGame.records.length) ||
-      !!(srcGame.routes && srcGame.routes.length) ||
-      !!(srcGame.notes && srcGame.notes.length);
-    var loadedHasGame = !!(nextGame.records.length || nextGame.routes.length || nextGame.notes.length);
+    var cloudHasGame = saveHasReviewData({ game: srcGame });
+    var nextGame = loadGameStore(payload.game, { dropUnreviewable: true });
+    var loadedHasGame = saveHasReviewData({ game: nextGame });
     if (cloudHasGame && !loadedHasGame) return;
     state = loadState(payload.study);
     gameStore = nextGame;
+    armEmptyPushAfterCleanup(lastLoadDroppedUnreviewable);
     saveState();
     saveGameStore();
     cancelAI();
@@ -4104,7 +4428,8 @@
       cloudRows() +
       '</div>' +
       '<div class="me-group">' +
-      row('me-records', '对局记录', gameStore.records.length + ' 局 · ' + gameWins() + ' 胜 ' + gameLosses() + ' 负') +
+      row('me-records', '复盘记录', gameStore.records.length + ' 局对局 · ' +
+        gameStore.routes.filter(function (r) { return r.classicId; }).length + ' 次经典') +
       row('me-records-trash', '回收站', reviewNoteIdsInTrash().length + ' 条') +
       row('me-export', '导出存档') +
       row('me-import', '导入存档') +
@@ -4129,6 +4454,7 @@
     var items = [
       { id: 'home', label: '首页', icon: ICONS.home },
       { id: 'classic', label: '经典', icon: ICONS.path },
+      { id: 'review', label: '复盘', icon: ICONS.review },
       { id: 'game', label: '对局', icon: ICONS.board },
       { id: 'me', label: '我的', icon: ICONS.user }
     ];
@@ -4154,7 +4480,8 @@
       case 'lesson': html = viewLesson(); break;
       case 'play': html = viewPlay(); break;
       case 'game': html = reviewState.active ? viewReview() : viewGame(); break;
-      case 'classic': html = viewClassic(); break;
+      case 'review': html = reviewState.active ? viewReview() : viewReviewHub(); break;
+      case 'classic': html = reviewState.active ? viewReview() : viewClassic(); break;
       case 'classic-game': html = viewClassicGame(); break;
       case 'me': html = viewMe(); break;
       default: html = viewHome();
@@ -4280,10 +4607,18 @@
         reviewState.record = null;
       }
       reviewState.active = false;
+      reviewReturnSource = null;
+      reviewReturnScroll = 0;
     }
 
     switch (act) {
       case 'tab-game': closeDialog(); go('game'); break;
+      case 'tab-review':
+        closeDialog();
+        if (route.screen === 'review' && !reviewState.active) maybePromptReviewCleanup();
+        go('review');
+        if (!reviewState.active) maybePromptReviewCleanup();
+        break;
       case 'game-pick-size': {
         gameStore.settings.size = Number(btn.dataset.size) || 5;
         saveGameStore();
@@ -4494,23 +4829,88 @@
           for (var gi = 0; gi < gameStore.routes.length; gi++) {
             if (gameStore.routes[gi].gid === game.gid) { gidx = gi; break; }
           }
-          if (gidx >= 0) { openClassicRoute(gidx); break; }
+          if (gidx >= 0) { openClassicRoute(gidx, 'classic'); break; }
         }
         go('classic');
         break;
       case 'classic-route': {
         var ridx = Number(btn.dataset.index) || 0;
-        openClassicRoute(ridx);
+        reviewReturnScroll = window.pageYOffset || window.scrollY || 0;
+        openClassicRoute(ridx, 'review');
         break;
       }
-      case 'game-review': startReview(); break;
+      case 'game-review': startReview(null, 'game'); break;
       case 'game-coach-log': openCoachLog(); break;
       case 'record-open': {
         var ridx = Number(btn.dataset.index) || 0;
         var rrec = gameStore.records[ridx];
-        if (rrec) startReview(rrec);
+        if (rrec) {
+          reviewReturnScroll = window.pageYOffset || window.scrollY || 0;
+          startReview(rrec, 'review');
+        }
         break;
       }
+      case 'review-type': {
+        var nextType = btn.dataset.type || 'all';
+        reviewFilters.type = nextType;
+        if (nextType === 'game') {
+          reviewFilters.classicId = 'all';
+          reviewFilters.category = 'all';
+        }
+        render();
+        break;
+      }
+      case 'review-filter-open':
+        openReviewFilterSheet();
+        break;
+      case 'review-filter-option': {
+        var fkey = btn.dataset.key;
+        var fvalue = btn.dataset.value;
+        if (!Object.prototype.hasOwnProperty.call(reviewFilterDraft, fkey)) break;
+        reviewFilterDraft[fkey] = fvalue;
+        if (fkey === 'classicId' && fvalue !== 'all') reviewFilterDraft.type = 'classic';
+        if (fkey === 'category' && fvalue !== 'all') reviewFilterDraft.type = 'classic';
+        if (fkey === 'type' && fvalue === 'game') {
+          reviewFilterDraft.classicId = 'all';
+          reviewFilterDraft.category = 'all';
+        }
+        showDialog(reviewFilterSheetHtml(buildReviewItems()), 'overlay-clear');
+        break;
+      }
+      case 'review-filter-apply':
+        reviewFilters = Object.assign({}, reviewFilterDraft);
+        if (reviewFilters.type === 'game') {
+          reviewFilters.classicId = 'all';
+          reviewFilters.category = 'all';
+        }
+        closeDialog();
+        render();
+        break;
+      case 'review-filter-cancel':
+        closeDialog();
+        break;
+      case 'review-filter-reset':
+        reviewFilterDraft = defaultReviewFilters();
+        showDialog(reviewFilterSheetHtml(buildReviewItems()), 'overlay-clear');
+        break;
+      case 'review-filter-reset-empty':
+        reviewFilters = defaultReviewFilters();
+        render();
+        break;
+      case 'review-filter-remove': {
+        var removeKey = btn.dataset.key;
+        if (Object.prototype.hasOwnProperty.call(reviewFilters, removeKey) && removeKey !== 'sort') {
+          reviewFilters[removeKey] = 'all';
+          render();
+        }
+        break;
+      }
+      case 'review-purge-invalid-yes':
+        purgeUnreviewableRecords();
+        break;
+      case 'review-purge-invalid-no':
+        closeDialog();
+        break;
       case 'review-close':
         closeReview();
         break;
@@ -4963,11 +5363,8 @@
       case 'me-share': shareProgress(); break;
       case 'me-records': {
         closeDialog();
-        go('game', { lobby: true });
-        setTimeout(function () {
-          var target = $('.record-list') || $('.note-card');
-          if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 80);
+        go('review');
+        maybePromptReviewCleanup();
         break;
       }
       case 'me-records-trash': {

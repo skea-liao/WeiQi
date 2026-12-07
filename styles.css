@@ -1119,6 +1119,64 @@ h1, h2, h3, p { margin: 0; }
   color: var(--jade-2, #256555); background: var(--jade-soft);
 }
 
+/* ---------- 复盘中心 v3.0 ---------- */
+.review-toolbar { display: flex; align-items: flex-start; gap: 10px; margin: 14px 0 10px; }
+.review-type-row { flex: 1; min-width: 0; flex-wrap: nowrap; }
+.review-type-chip { min-height: 38px; padding: 5px 10px; border-radius: 12px; white-space: nowrap; font-size: 12.5px; }
+.review-filter-button {
+  position: relative; flex: none; min-height: 38px; padding: 0 13px; border-radius: 12px;
+  font-size: 12.5px; white-space: nowrap;
+}
+.review-filter-count {
+  display: inline-grid; place-items: center; min-width: 17px; height: 17px; margin-left: 5px;
+  padding: 0 4px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10px;
+}
+.review-active-filters { display: flex; gap: 7px; flex-wrap: wrap; margin: 0 0 12px; }
+.review-filter-tag {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+  padding: 5px 9px; border: 1px solid rgba(196, 85, 58, 0.22); border-radius: 999px;
+  background: #fff7f1; color: var(--accent-2); font: inherit; font-size: 11.5px; font-weight: 700;
+}
+.review-filter-tag span { font-size: 15px; line-height: 1; }
+.review-record-list { margin-top: 12px; }
+.review-record-row { gap: 8px; }
+.rec-kind {
+  flex: none; min-width: 30px; padding: 3px 5px; border-radius: 8px;
+  text-align: center; font-size: 10px; font-weight: 800; color: var(--ink-3); background: var(--bg-2);
+}
+.rec-kind.classic { color: #256555; background: var(--jade-soft); }
+.review-record-row .rec-badge { width: 27px; height: 27px; border-radius: 8px; font-size: 12px; }
+.review-record-row .rec-info b { line-height: 1.4; overflow-wrap: anywhere; }
+.review-record-row .rec-info small { margin-top: 2px; line-height: 1.5; overflow-wrap: anywhere; }
+.review-record-row .rec-go { align-self: center; }
+.review-empty { text-align: center; padding: 24px 18px; }
+.review-empty-actions { display: flex; justify-content: center; gap: 10px; margin-top: 15px; }
+.review-empty .btn { min-height: 42px; }
+.review-filter-sheet {
+  max-width: 440px; max-height: min(82vh, 720px); overflow-y: auto;
+  text-align: left; padding: 22px 18px 18px;
+}
+.review-filter-sheet h2 { text-align: center; margin-bottom: 16px; }
+.review-filter-group { margin-top: 15px; }
+.review-filter-group h3 { margin-bottom: 8px; color: var(--ink-3); font-size: 12px; }
+.review-filter-options { gap: 7px; }
+.review-filter-chip { min-height: 36px; padding: 5px 11px; border-radius: 11px; font-size: 12.5px; }
+.review-filter-actions { position: sticky; bottom: -18px; padding: 12px 0 4px; background: var(--card); }
+
+/* 五项 tab：320px 左右仍保持单行、不横向滚动 */
+.tabbar { gap: 0; padding-left: 6px; padding-right: 6px; }
+.tabbar button { min-width: 0; padding-left: 0; padding-right: 0; font-size: 10px; }
+.tabbar button .ti svg { width: 20px; height: 20px; }
+@media (max-width: 360px) {
+  .tabbar button { font-size: 9.5px; }
+  .tabbar button .ti svg { width: 19px; height: 19px; }
+  .review-toolbar { gap: 7px; }
+  .review-type-chip { padding: 5px 8px; font-size: 11.5px; }
+  .review-filter-button { padding: 0 10px; }
+  .review-record-row { padding: 9px 10px; gap: 6px; }
+  .rec-kind { min-width: 27px; }
+}
+
 /* ---------- 复盘笔记 ---------- */
 .note-textarea {
   width: 100%; box-sizing: border-box;

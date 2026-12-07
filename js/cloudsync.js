@@ -25,6 +25,7 @@
   var pushTimer = null;
   var syncing = false;
   var pullSilent = false; /* 启动超时后晚到的拉取结果静默采纳，不弹「已从云端恢复」 */
+  var emptyPushArmed = false; /* 一次性例外：清理无效记录后允许空本地走云端内容守卫 */
 
   /* ---------------- localStorage（容错，与 store.js 同风格） ---------------- */
 
@@ -152,6 +153,9 @@
   /* 内容守卫：存档里是否存在棋盘数据（对局记录/路线/复盘笔记）。
    * 时间戳可被旧值欺骗（换设备/换账号残留），内容不能——时间戳之外必须再过这一关。 */
   function gameHasData(save) {
+    /* app.js 可注入 v3.0 口径：只有非空 line 的普通记录才算有效棋谱；
+       未注入的独立单元测试保留原始数组长度语义。 */
+    if (cfg && typeof cfg.hasGameData === 'function') return !!cfg.hasGameData(save);
     var g = (save && save.game) || {};
     return !!(g.records && g.records.length || g.routes && g.routes.length || g.notes && g.notes.length);
   }
@@ -229,6 +233,7 @@
         meta.localUpdatedAt = content.updatedAt;
         meta.lastSyncAt = Date.now();
         writeMeta(meta);
+        emptyPushArmed = false; /* 仅成功后解除；失败保留到下一次手动/自动重试 */
         return { pushed: true };
       }, function (err) {
         if (err && err.status === 409 && attempt < 1) {
@@ -245,7 +250,7 @@
     var token = readToken();
     if (!token || !cfg) return Promise.resolve({ pushed: false, reason: '未登录' });
     var meta = readMeta() || {};
-    if (cfg.isEmptyLocal()) return Promise.resolve({ pushed: false, reason: '本地为空' });
+    if (cfg.isEmptyLocal() && !emptyPushArmed) return Promise.resolve({ pushed: false, reason: '本地为空' });
     return pushWithGuard(token, meta, 0);
   }
 
@@ -283,13 +288,16 @@
   }
 
   global.CloudSync = {
-    init: function (config) { cfg = config; },
+    init: function (config) { cfg = config; emptyPushArmed = false; },
     loginWithToken: loginWithToken,
     logout: logout,
     status: status,
     pull: pull,
     push: push,
     schedulePush: schedulePush,
+    /* 仅由 app.js 在「确实过滤了无效记录且整体存档为空」时调用。
+       不改变 pushWithGuard 的云端有效数据内容守卫。 */
+    armEmptyPushOnce: function () { emptyPushArmed = true; },
     syncNow: syncNow,
     /* boot 超时后调用：晚到的拉取结果只采纳数据，不再弹「已从云端恢复」，
      * 避免与随后弹出的版本更新弹窗叠加 */

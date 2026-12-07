@@ -109,7 +109,10 @@ async function main() {
   await t('启动：有名字时直接进入首页，底部标签栏可见', function () {
     assert.ok($('.home-chapter-head'), '首页应渲染章节列表');
     assert.strictEqual($('#welcome-name'), null, '老用户不应再看到欢迎页');
-    assert.strictEqual(doc.querySelectorAll('#tabbar button').length, 4);
+    var tabLabels = Array.prototype.map.call(doc.querySelectorAll('#tabbar button'), function (b) {
+      return b.dataset.tab;
+    });
+    assert.deepStrictEqual(tabLabels, ['home', 'classic', 'review', 'game', 'me']);
     assert.strictEqual($('#tabbar').hidden, false);
   });
 
@@ -272,7 +275,7 @@ async function main() {
     });
   })();
 
-  /* ---------- 场景五：点对局记录进入复盘 ---------- */
+  /* ---------- 场景五：对局记录迁入复盘中心 ---------- */
   await (async function () {
     await bootWith(
       JSON.stringify({ v: 2, name: '记录棋', lessons: {}, levels: {}, stats: { moves: 0, captures: 0 }, last: { screen: 'home' } }),
@@ -285,10 +288,16 @@ async function main() {
       })
     );
 
-    await t('大厅记录行可点击并带复盘入口', function () {
+    await t('对局大厅删除记录区，记录行改在复盘中心并带复盘入口', function () {
       clickAct('tab-game');
+      assert.ok($('[data-act="game-start"]'), '大厅保留开始按钮');
+      assert.strictEqual($('[data-act="record-open"]'), null, '大厅不应再有记录行');
+      assert.ok($('#app').textContent.indexOf('胜') < 0 || !$('.record-list'), '不应显示旧胜负统计区');
+      clickAct('tab-review');
       var row = doc.querySelector('[data-act="record-open"]');
-      assert.ok(row, '应有可点击的记录行');
+      assert.ok(row, '复盘中心应有可点击的记录行');
+      assert.strictEqual(row.dataset.index, '0', '首条原数组下标应为 0');
+      assert.strictEqual(row.dataset.kind, 'game');
       assert.ok(row.querySelector('.rec-go'), '应有复盘标识');
     });
 
@@ -297,12 +306,14 @@ async function main() {
       await sleep(60);
       assert.ok($('.review-screen'), '应进入复盘页');
       assert.strictEqual(doc.querySelectorAll('.rv-pill').length, 3, '应有 3 手时间轴');
+      assert.ok($('.tabbar [data-tab="review"]').classList.contains('on'), '复盘 tab 应保持高亮');
     });
 
-    await t('退出记录复盘回到对局大厅', function () {
+    await t('退出记录复盘回到复盘中心并保留筛选', function () {
       clickAct('review-close');
-      assert.ok($('[data-act="game-start"]'), '应回到对局大厅');
-      assert.strictEqual($('.review-screen'), null, '不应还停在复盘页');
+      assert.ok($('[data-act="review-filter-open"]'), '应回到复盘中心');
+      assert.strictEqual($('.review-screen'), null, '不应还停在逐手复盘页');
+      assert.ok($('.tabbar [data-tab="review"]').classList.contains('on'));
     });
 
     await bootWith(
@@ -313,13 +324,20 @@ async function main() {
       })
     );
 
-    await t('老记录无棋谱：行仍可点但提示无法复盘', function () {
-      clickAct('tab-game');
+    await t('老记录首次进入复盘中心：询问清理，取消后可点行提示且本次不重复询问', function () {
+      clickAct('tab-review');
+      assert.ok($('[data-act="review-purge-invalid-no"]'), '应显示清理确认');
+      assert.ok($('.sheet p').textContent.indexOf('笔记会保留') >= 0);
+      clickAct('review-purge-invalid-no');
       var row = doc.querySelector('[data-act="record-open"]');
-      assert.ok(row, '老记录行仍应渲染');
+      assert.ok(row, '取消后老记录行仍应渲染');
       assert.strictEqual(row.querySelector('.rec-go'), null, '无棋谱不应有复盘标识');
       row.click();
       assert.ok($('#toast').textContent.indexOf('没有保存棋谱') >= 0, '应提示无法复盘');
+      clickAct('tab-home');
+      clickAct('tab-review');
+      assert.ok(!$('[data-act="review-purge-invalid-no"]'), '本次会话不应重复询问');
+      assert.strictEqual(readGameStore().records.length, 1, '取消不应删除');
     });
   })();
 

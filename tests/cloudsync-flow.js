@@ -398,6 +398,129 @@ var SUITE = [
     assert.strictEqual(calls.filter(function (c) { return c.method === 'PUT'; }).length, 0, '不应发 PUT');
   }],
 
+  ['armEmptyPushOnce：未 arm 跳过；arm 后成功推送；成功后再次为空仍跳过', async function () {
+    var cfg = useRecorderCfg(true);
+    lsSet(META_KEY, { localUpdatedAt: 5000, login: 'tester' });
+    lsSet(TOKEN_KEY, 'tok-arm-once');
+    var cloudResp = seedCloud(1000, '云端空档');
+    var cp = JSON.parse(Buffer.from(cloudResp.content, 'base64').toString('utf8'));
+    cp.game.records = [{ id: 'invalid-old' }];
+    cloudResp.content = b64(JSON.stringify(cp));
+    var calls = mockFetch({ [CONTENTS]: function () { return jsonRes(cloudResp); } });
+    var first = await CloudSync.push();
+    assert.strictEqual(first.pushed, false);
+    assert.strictEqual(first.reason, '本地为空');
+    assert.strictEqual(calls.filter(function (c) { return c.method === 'PUT'; }).length, 0);
+
+    CloudSync.armEmptyPushOnce();
+    var second = await CloudSync.push();
+    assert.strictEqual(second.pushed, true, 'armed 应允许一次空存档进入守卫并 PUT');
+    assert.strictEqual(calls.filter(function (c) { return c.method === 'PUT'; }).length, 1);
+
+    var third = await CloudSync.push();
+    assert.strictEqual(third.pushed, false);
+    assert.strictEqual(third.reason, '本地为空', '成功后必须解除 arm');
+    assert.strictEqual(calls.filter(function (c) { return c.method === 'PUT'; }).length, 1);
+  }],
+
+  ['arm 后 PUT 失败：保留 armed，下一次重试不需重新 arm', async function () {
+    useRecorderCfg(true);
+    lsSet(META_KEY, { localUpdatedAt: 5000, login: 'tester' });
+    lsSet(TOKEN_KEY, 'tok-arm-retry');
+    var puts = 0;
+    mockFetch({
+      [CONTENTS]: function (n, method) {
+        if (method === 'PUT') { puts++; return errRes(500); }
+        return jsonRes(seedCloud(1000, '云端空档'));
+      }
+    });
+    CloudSync.armEmptyPushOnce();
+    var first = await CloudSync.push();
+    assert.strictEqual(first.pushed, false);
+    assert.strictEqual(puts, 1);
+    global.fetch = function (url, opts) {
+      var method = (opts && opts.method) || 'GET';
+      if (method === 'PUT') { puts++; return Promise.resolve(jsonRes({ sha: 'sha-ok' })); }
+      return Promise.resolve(jsonRes(seedCloud(1000, '云端空档')));
+    };
+    var second = await CloudSync.push();
+    assert.strictEqual(second.pushed, true, '失败后 arm 不应解除');
+    assert.strictEqual(puts, 2);
+  }],
+
+  ['armed 不绕过内容守卫：云端有效棋谱/路线/笔记仍拒绝空覆盖', async function () {
+    var variants = [
+      { records: [{ gid: 'valid', line: [[2, 2]] }], routes: [], notes: [] },
+      { records: [], routes: [{ gid: 'route-1', moves: [[2, 2]] }], notes: [] },
+      { records: [], routes: [], notes: [{ id: 'note-1', text: '保护笔记' }] }
+    ];
+    for (var i = 0; i < variants.length; i++) {
+      var cloudGame = variants[i];
+      CloudSync.init({
+        getSave: function () {
+          return { study: { name: '空本地' }, game: { records: [], routes: [], notes: [], current: null } };
+        },
+        isEmptyLocal: function () { return true; },
+        hasGameData: function (save) {
+          var g = (save && save.game) || {};
+          return !!(
+            (Array.isArray(g.records) && g.records.some(function (r) {
+              return r && Array.isArray(r.line) && r.line.length;
+            })) ||
+            (Array.isArray(g.routes) && g.routes.length) ||
+            (Array.isArray(g.notes) && g.notes.length)
+          );
+        },
+        applyCloud: function () { throw new Error('旧云端不应在较旧时间戳分支被采纳'); },
+        toast: function () {}
+      });
+      lsSet(META_KEY, { localUpdatedAt: 5000, login: 'tester' });
+      lsSet(TOKEN_KEY, 'tok-arm-guard-' + i);
+      var resp = seedCloud(1000, '云端有效数据');
+      var payload = JSON.parse(Buffer.from(resp.content, 'base64').toString('utf8'));
+      payload.game = cloudGame;
+      resp.content = b64(JSON.stringify(payload));
+      var calls = mockFetch({ [CONTENTS]: function () { return jsonRes(resp); } });
+      CloudSync.armEmptyPushOnce();
+      var r = await CloudSync.push();
+      assert.strictEqual(r.pushed, false, '第 ' + i + ' 种有效云端应拒绝');
+      assert.ok(r.reason.indexOf('云端有对局记录') >= 0);
+      assert.strictEqual(calls.filter(function (c) { return c.method === 'PUT'; }).length, 0,
+        '第 ' + i + ' 种有效云端不得被空存档覆盖');
+    }
+  }],
+
+  ['注入 hasGameData：无 line 记录不算有效棋谱，路线和笔记仍有效', function () {
+    var seen = [];
+    CloudSync.init({
+      getSave: function () { return { game: { records: [] } }; },
+      isEmptyLocal: function () { return true; },
+      hasGameData: function (save) {
+        var g = (save && save.game) || {};
+        var value = !!(
+          (Array.isArray(g.records) && g.records.some(function (r) { return r.line && r.line.length; })) ||
+          (Array.isArray(g.routes) && g.routes.length) ||
+          (Array.isArray(g.notes) && g.notes.length)
+        );
+        seen.push(value);
+        return value;
+      },
+      applyCloud: function () {}, toast: function () {}
+    });
+    /* 通过 pull 的守卫间接验证回调被使用，避免暴露内部 gameHasData */
+    lsSet(TOKEN_KEY, 'tok-has-game');
+    lsSet(META_KEY, { localUpdatedAt: 5000 });
+    var resp = seedCloud(1000, '只有无效记录');
+    var payload = JSON.parse(Buffer.from(resp.content, 'base64').toString('utf8'));
+    payload.game.records = [{ gid: 'no-line' }];
+    resp.content = b64(JSON.stringify(payload));
+    mockFetch({ [CONTENTS]: function () { return jsonRes(resp); } });
+    return CloudSync.pull().then(function (r) {
+      assert.strictEqual(r.adopted, true, '本地为空时应允许采纳仅含无效记录的云端');
+      assert.ok(seen.length >= 2, '本地和云端都应走注入判断');
+    });
+  }],
+
   ['推送防抖：多次保存只排一个定时器，触发后 PUT 带 sha', async function () {
     useRecorderCfg(false);
     lsSet(META_KEY, { localUpdatedAt: 1000, login: 'tester' });
@@ -544,9 +667,9 @@ var SUITE = [
     var g = JSON.parse(st.ls.getItem('weiqi-game:v1'));
     assert.strictEqual(g.records.length, 1, '启动首拉应把云端对局记录落地');
     assert.strictEqual(g.notes.length, 1, '启动首拉应把云端复盘笔记落地');
-    clickAct('tab-game');
-    var rows = document.querySelectorAll('.record-row');
-    assert.ok(rows.length >= 1, '启动首拉落地后应立即渲染对局记录');
+    clickAct('tab-review');
+    var rows = document.querySelectorAll('[data-act="record-open"]');
+    assert.ok(rows.length >= 1, '启动首拉落地后复盘中心应立即显示对局记录');
   }]
 ];
 

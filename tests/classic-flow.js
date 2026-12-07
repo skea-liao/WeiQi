@@ -307,27 +307,30 @@ async function main() {
   restoreAI();
 
   /* ---------- 场景六：看路线按 gid 直达 ---------- */
-  await t('看路线：结果页直达本盘回放（按 gid 匹配）', async function () {
+  await t('看路线：结果页直达本盘回放（按 gid 匹配），关闭仍回经典列表', async function () {
     clickAct('classic-routes');
-    await sleep(60);
+    await sleep(200);
     assert.ok($('.review-screen'), '应进入该盘回放页');
     clickAct('review-close');
     assert.ok(!$('.review-screen'), '回放应可关闭');
+    assert.ok($('.topbar-title').textContent.indexOf('经典棋局') >= 0, '经典结算入口关闭后应回经典列表');
   });
 
   /* ---------- 场景七：换局回列表 + 路线列表与回放 ---------- */
   clickAct('classic-open');            /* 从列表再进一局（无进行中尝试，直接进入） */
   tap(classicBoardEl(), 4, 4, 9);     /* 留一手进行中尝试 */
   clickAct('classic-switch');
-  await t('换局：有进行中尝试时二次确认，回到列表列出 4 条路线', function () {
+  await t('换局：有进行中尝试时二次确认，经典列表不再显示我的尝试', function () {
     assert.ok($('[data-act="classic-confirm-yes"]'), '有进行中尝试应二次确认');
     clickAct('classic-confirm-yes');
     assert.ok($('.topbar-title').textContent.indexOf('经典棋局') >= 0, '回到列表');
-    assert.ok($('.section-title').textContent.indexOf('我的尝试') >= 0, '应有路线区');
-    assert.strictEqual(doc.querySelectorAll('[data-act="classic-route"]').length, 4, '应列 4 条尝试');
+    assert.ok(!$('.section-title') || $('.section-title').textContent.indexOf('我的尝试') < 0, '不应再有我的尝试区');
+    assert.strictEqual(doc.querySelectorAll('[data-act="classic-route"]').length, 0, '经典列表不应列路线');
+    clickAct('tab-review');
+    assert.strictEqual(doc.querySelectorAll('[data-act="classic-route"]').length, 4, '复盘中心应列 4 条尝试');
   });
 
-  await t('点路线进入回放：复盘时间轴与手数一致', async function () {
+  await t('点路线进入回放：使用真实 routes 下标，时间轴与手数一致', async function () {
     var gs = readGameStore();
     var withMove = -1;
     for (var i = 0; i < gs.routes.length; i++) {
@@ -335,6 +338,7 @@ async function main() {
     }
     assert.ok(withMove >= 0, '应存在带着手数的路线');
     var first = doc.querySelector('[data-act="classic-route"][data-index="' + withMove + '"]');
+    assert.ok(first, '排序后仍应能按原下标定位到目标路线');
     var idx = withMove;
     first.click();
     await sleep(60);
@@ -350,10 +354,13 @@ async function main() {
       '复盘棋盘白子 = 初始 1');
   });
 
-  await t('回放退出：回到经典列表', function () {
+  await t('回放退出：回到复盘中心且经典 tab 高亮', function () {
     clickAct('review-close');
-    assert.ok($('.topbar-title').textContent.indexOf('经典棋局') >= 0, '应回到列表');
-    assert.strictEqual($('.review-screen'), null, '不应停在复盘页');
+    assert.ok($('[data-act="review-filter-open"]'), '应回到复盘中心');
+    assert.ok($('.tabbar [data-tab="review"]').classList.contains('on'));
+    assert.strictEqual($('.review-screen'), null, '不应停在逐手复盘页');
+    clickAct('tab-classic');
+    assert.ok($('.topbar-title').textContent.indexOf('经典棋局') >= 0, '可再回经典列表');
   });
 
   /* ---------- 场景八：继续当前 / 重新开始 ---------- */

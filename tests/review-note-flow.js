@@ -81,7 +81,7 @@ function clickAct(act) {
 function readGameStore() { return JSON.parse(ls.getItem(GAME_KEY)); }
 
 function openReview() {
-  clickAct('tab-game');
+  clickAct('tab-review');
   doc.querySelector('[data-act="record-open"]').click();
 }
 
@@ -89,6 +89,18 @@ async function enterReview() {
   openReview();
   await sleep(60);
   assert.ok($('.review-screen'), '应进入复盘页');
+}
+
+function applyFilter(key, value) {
+  clickAct('review-filter-open');
+  var option = doc.querySelector('[data-act="review-filter-option"][data-key="' + key + '"][data-value="' + value + '"]');
+  assert.ok(option, '缺少筛选项 ' + key + '=' + value);
+  option.click();
+  clickAct('review-filter-apply');
+}
+
+function note(id, gid, text) {
+  return { id: id, gameId: gid, kind: 'game', moveNo: 0, text: text, at: Date.now() };
 }
 
 function saveNote(kind, text) {
@@ -103,7 +115,7 @@ async function main() {
   boot({ [STATE_KEY]: stateSeed(), [GAME_KEY]: gameSeed() });
 
   await t('记录行初始不显示条数标记', function () {
-    clickAct('tab-game');
+    clickAct('tab-review');
     var row = doc.querySelector('[data-act="record-open"]');
     assert.strictEqual(row.querySelector('.rec-notes'), null, '无记录不应显示条数');
   });
@@ -200,7 +212,7 @@ async function main() {
   });
 
   await t('编辑记录：预填原文、保存后正文更新', async function () {
-    clickAct('tab-game');
+    clickAct('tab-review');
     doc.querySelector('[data-act="record-open"]').click();
     await sleep(60);
     var editBtn = doc.querySelector('[data-act="review-note-edit"]');
@@ -237,7 +249,7 @@ async function main() {
   await t('刷新后记录保留，记录行显示条数', async function () {
     var saved = readGameStore();
     boot({ [STATE_KEY]: stateSeed(), [GAME_KEY]: saved });
-    clickAct('tab-game');
+    clickAct('tab-review');
     var row = doc.querySelector('[data-act="record-open"]');
     var tag = row.querySelector('.rec-notes');
     assert.ok(tag, '记录行应有条数标记');
@@ -263,6 +275,61 @@ async function main() {
     data = readGameStore();
     assert.strictEqual(data.notes.length, 1, '老局也应能新增记录');
     assert.strictEqual(data.notes[0].gameId, expectedGid, '应绑到兜底 gid');
+  });
+
+  await t('笔记计数筛选：有/无、1–3、4+ 与行条数一致', function () {
+    var records = [
+      { gid: 'n0', at: 1000, size: 5, result: 'win', moves: 1, line: [[2, 2]] },
+      { gid: 'n1', at: 2000, size: 5, result: 'loss', moves: 1, line: [[2, 2]] },
+      { gid: 'n3', at: 3000, size: 5, result: 'draw', moves: 1, line: [[2, 2]] },
+      { gid: 'n4', at: 4000, size: 5, result: 'win', moves: 1, line: [[2, 2]] }
+    ];
+    /* 明确构造 n1=1、n3=2、n4=4 */
+    var notes = [
+      note('a1', 'n1', '1'), note('a2', 'n3', '2a'), note('a3', 'n3', '2b'),
+      note('a4', 'n4', '4a'), note('a5', 'n4', '4b'), note('a6', 'n4', '4c'), note('a7', 'n4', '4d')
+    ];
+    boot({ [STATE_KEY]: stateSeed(), [GAME_KEY]: gameSeed({ records: records, notes: notes, routes: [] }) });
+    clickAct('tab-review');
+    function gids() {
+      return Array.prototype.map.call(doc.querySelectorAll('[data-act="record-open"]'), function (r) {
+        return r.dataset.gid;
+      }).join(',');
+    }
+    assert.strictEqual(gids(), 'n4,n3,n1,n0', '默认时间倒序且保留全部 4 条');
+    var n4row = doc.querySelector('[data-gid="n4"]');
+    assert.ok(n4row.querySelector('.rec-notes').textContent.indexOf('4') >= 0);
+    applyFilter('notes', 'has');
+    assert.strictEqual(gids(), 'n4,n3,n1', '有笔记应排除 n0');
+    applyFilter('notes', 'none');
+    assert.strictEqual(gids(), 'n0', '无笔记只保留 n0');
+    applyFilter('notes', '1-3');
+    assert.strictEqual(gids(), 'n3,n1', '1–3 条包含 1 和 2');
+    applyFilter('notes', '4plus');
+    assert.strictEqual(gids(), 'n4', '4+ 只保留 n4');
+    clickAct('review-filter-remove');
+    assert.strictEqual(doc.querySelectorAll('[data-act="record-open"]').length, 4, '移除条件恢复全部');
+  });
+
+  await t('确认清理无棋谱记录：删除记录但保留其笔记', function () {
+    var records = [
+      { gid: 'bad-old', at: 1000, size: 5, result: 'loss', moves: 9 },
+      { gid: 'good', at: 2000, size: 5, result: 'win', moves: 1, line: [[2, 2]] }
+    ];
+    boot({ [STATE_KEY]: stateSeed(), [GAME_KEY]: gameSeed({
+      records: records,
+      notes: [note('keep-note', 'bad-old', '无棋谱记录上的笔记')],
+      routes: []
+    }) });
+    clickAct('tab-review');
+    assert.ok($('[data-act="review-purge-invalid-yes"]'));
+    clickAct('review-purge-invalid-yes');
+    var saved = readGameStore();
+    assert.deepStrictEqual(saved.records.map(function (r) { return r.gid; }), ['good'], '只删除无 line 记录');
+    assert.strictEqual(saved.notes.length, 1, '对应笔记必须保留');
+    assert.strictEqual(saved.notes[0].text, '无棋谱记录上的笔记');
+    assert.ok(!$('[data-act="review-purge-invalid-yes"]'), '确认后关闭弹层');
+    assert.strictEqual(doc.querySelectorAll('[data-act="record-open"]').length, 1);
   });
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
