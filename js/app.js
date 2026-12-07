@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.0.3';
+  var APP_VERSION = '3.0.4';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -4159,7 +4159,7 @@
     );
   }
 
-  /* 立即应用等待中的新 SW；接管后 controllerchange 会刷新页面 */
+  /* 立即应用等待中的新 SW；接管后 controllerchange 会自动刷新页面 */
   function applyUpdate() {
     var w = pendingUpdate;
     if (!w) { checkUpdate(); return; }
@@ -4207,6 +4207,15 @@
 
   function setupSWUpdate() {
     if (!('serviceWorker' in navigator) || !navigator.serviceWorker) return;
+    /* 新 SW 接管（controllerchange）后自动刷新页面：无需手动点「立即更新」。
+     * 仅在原本就有 controller 时刷新，避免首次注册 SW 时多刷一次。 */
+    var swHadController = !!navigator.serviceWorker.controller;
+    var swReloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (swReloaded || !swHadController) return;
+      swReloaded = true;
+      window.location.reload();
+    });
     var reg = swReg();
     if (reg) {
       bindSWUpdate(reg);
