@@ -1190,16 +1190,16 @@ h1, h2, h3, p { margin: 0; }
 .rv-notes { margin-top: 18px; }
 .rv-notes-empty { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--ink-3); }
 .rv-note {
-  display: flex; align-items: flex-start; gap: 8px;
+  position: relative;
   margin-bottom: 8px; padding: 11px 13px;
   background: var(--card); border-radius: 14px;
   box-shadow: var(--shadow-sm);
 }
 .rv-note-main {
-  flex: 1; min-width: 0; padding: 0; border: none; background: none;
+  display: block; width: 100%; min-width: 0; padding: 0; border: none; background: none;
   font: inherit; text-align: left; color: inherit; cursor: pointer;
 }
-.rv-note-head { display: flex; align-items: center; gap: 8px; }
+.rv-note-head { display: flex; align-items: center; gap: 8px; padding-right: 92px; }
 .rv-note-tag {
   flex: none; padding: 1px 8px; border-radius: 999px;
   font-size: 10.5px; font-weight: 800;
@@ -1213,12 +1213,14 @@ h1, h2, h3, p { margin: 0; }
   white-space: pre-wrap; word-break: break-word;
 }
 .rv-note-del {
-  flex: none; padding: 4px 6px; border: none; background: none;
+  position: absolute; top: 8px; right: 10px;
+  padding: 4px 6px; border: none; background: none;
   font: inherit; font-size: 11px; color: var(--ink-3); cursor: pointer;
 }
 .rv-note-del:active { color: var(--accent-2); }
 .rv-note-edit {
-  flex: none; padding: 4px 6px; border: none; background: none;
+  position: absolute; top: 8px; right: 46px;
+  padding: 4px 6px; border: none; background: none;
   font: inherit; font-size: 11px; color: var(--accent); cursor: pointer;
 }
 .rv-note-edit:active { opacity: .6; }

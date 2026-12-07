@@ -2,7 +2,7 @@
  * 纯 fetch 实现，无 SDK 无依赖；token 与同步元数据存 localStorage。
  * 登录：用户在 GitHub 生成带 repo 权限的 classic Token，粘贴进 App 校验后保存。
  * 存储：固定仓库 skea-liao/weiqi-save 的 weiqi-save.json，登录后按固定路径直连 Contents API，
- *       无「发现」环节；推送前先读云端做时间戳守卫（云端新则先采纳再推），PUT 带 sha 乐观锁。
+ *       无「发现」环节；推送前先读云端做内容守卫（云端更新则先采纳再推合并数据，无棋谱记录不算有效数据，推送拒绝守卫兜底），PUT 带 sha 乐观锁。
  * 数据访问与提示回调由 app.js 经 CloudSync.init 注入，本模块不直接依赖 Store / DOM。 */
 (function (global) {
   'use strict';
