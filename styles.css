@@ -1188,6 +1188,14 @@ h1, h2, h3, p { margin: 0; }
 }
 .note-textarea:focus { outline: none; border-color: var(--accent); }
 .rv-notes { margin-top: 18px; }
+.rv-move-notes { margin-top: 12px; }
+.rv-move-notes .rv-note {
+  border-left: 3px solid var(--jade);
+  border-radius: 0 12px 12px 0;
+  box-shadow: none;
+  padding: 9px 12px; margin-bottom: 6px;
+}
+.rv-notes-all { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; }
 .rv-notes-empty { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--ink-3); }
 .rv-note {
   position: relative;

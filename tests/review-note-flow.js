@@ -160,11 +160,11 @@ async function main() {
     assert.strictEqual(doc.querySelectorAll('.rv-note').length, 3, '列表应有 3 条');
   });
 
-  await t('记录按整盘在前、单手按手数排列', function () {
+  await t('记录按本手在前、全盘在后排列', function () {
     var tags = Array.prototype.map.call(doc.querySelectorAll('.rv-note-tag'), function (el) {
       return el.textContent;
     });
-    assert.deepStrictEqual(tags, ['整盘', '第 1 手', '第 3 手'], '顺序应为整盘 + 手数升序');
+    assert.deepStrictEqual(tags, ['第 3 手', '整盘', '第 1 手'], '顺序应为本手 + 整盘 + 其余手数升序');
   });
 
   await t('点第 1 手记录跳回那一手', function () {
@@ -215,8 +215,16 @@ async function main() {
     clickAct('tab-review');
     doc.querySelector('[data-act="record-open"]').click();
     await sleep(60);
-    var editBtn = doc.querySelector('[data-act="review-note-edit"]');
-    assert.ok(editBtn, '每条记录应有编辑按钮');
+    var editBtn = null;
+    var noteRows = doc.querySelectorAll('.rv-note');
+    for (var ri = 0; ri < noteRows.length; ri++) {
+      var tagEl = noteRows[ri].querySelector('.rv-note-tag');
+      if (tagEl && tagEl.textContent === '整盘') {
+        editBtn = noteRows[ri].querySelector('[data-act="review-note-edit"]');
+        break;
+      }
+    }
+    assert.ok(editBtn, '整盘记录应有编辑按钮');
     editBtn.click();
     var ta = $('#review-note-edit-input');
     assert.ok(ta, '应弹出编辑输入框');
@@ -227,7 +235,9 @@ async function main() {
     assert.strictEqual(data.notes.length, 3, '编辑不新增条数');
     var updated = data.notes.filter(function (n) { return n.kind === 'game'; })[0];
     assert.strictEqual(updated.text, '整盘总结：开局太急，中盘稳住', '正文应更新');
-    assert.ok($('.rv-note-text').textContent.indexOf('整盘总结：开局太急，中盘稳住') >= 0, '列表应显示新正文');
+    assert.ok(Array.prototype.some.call(doc.querySelectorAll('.rv-note-text'), function (el) {
+      return el.textContent.indexOf('整盘总结：开局太急，中盘稳住') >= 0;
+    }), '列表应显示新正文');
   });
 
   await t('回收站彻底删除：记录从回收站移除且 notes 不变', function () {

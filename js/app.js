@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.0.1';
+  var APP_VERSION = '3.0.2';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3270,38 +3270,64 @@
     });
   }
 
-  /* 复盘笔记列表：整盘在前、单手按手数排列；点单手条可跳到那一手 */
-  function reviewNotesHtml(gid) {
-    var list = notesForGame(gid);
-    if (!list.length) {
-      return '<div class="rv-notes">' +
-        '<div class="section-title"><h2>我的记录</h2><span>还没有记录</span></div>' +
-        '<p class="rv-notes-empty">复盘时随时写下想法：可记整盘，也可记当前这一手，能反复追加。</p>' +
-        '</div>';
-    }
+  /* 单条记录行 HTML（本手区与全盘区共用） */
+  function reviewNoteRowHtml(n) {
+    var label = n.kind === 'move' ? ('第 ' + n.moveNo + ' 手') : '整盘';
+    var jump = n.kind === 'move' && n.moveNo > 0 && n.moveNo <= reviewState.timeline.length
+      ? ' data-act="review-note-jump" data-move="' + n.moveNo + '"'
+      : '';
+    return '<div class="rv-note">' +
+      '<button class="rv-note-main"' + (jump || ' data-act="review-note-none"') + '>' +
+      '<span class="rv-note-head"><span class="rv-note-tag' + (n.kind === 'move' ? ' move' : '') + '">' + label + '</span>' +
+      '<time>' + fmtDateTime(n.at) + '</time></span>' +
+      '<span class="rv-note-text">' + esc(n.text) + '</span>' +
+      '</button>' +
+      '<button class="rv-note-edit" data-act="review-note-edit" data-id="' + esc(n.id) + '" title="编辑这条记录" aria-label="编辑这条记录">编辑</button>' +
+      '<button class="rv-note-del" data-act="review-note-del" data-id="' + esc(n.id) + '" aria-label="删除这条记录">删除</button>' +
+      '</div>';
+  }
+
+  /* 当前手数的记录：导航按钮下方，无外框，左竖线标记 */
+  function reviewMoveNotesHtml() {
+    var rs = reviewState;
+    var moveNo = rs.index + 1;
+    var list = notesForGame(rs.gid).filter(function (n) {
+      return n.kind === 'move' && n.moveNo === moveNo;
+    });
+    if (!list.length) return '';
+    list.sort(function (a, b) { return a.at - b.at; });
+    var rows = list.map(reviewNoteRowHtml).join('');
+    return '<div class="rv-move-notes">' +
+      '<div class="section-title"><h2>第 ' + moveNo + ' 手 · 我的记录</h2><span>共 ' + list.length + ' 条</span></div>' +
+      rows +
+      '</div>';
+  }
+
+  /* 全盘记录：整盘 + 其他手数，分隔线隔开；点单手条跳到那一手 */
+  function reviewAllNotesHtml() {
+    var rs = reviewState;
+    var moveNo = rs.index + 1;
+    var list = notesForGame(rs.gid).filter(function (n) {
+      return !(n.kind === 'move' && n.moveNo === moveNo);
+    });
+    if (!list.length) return '';
     var sorted = list.slice().sort(function (a, b) {
       if (a.kind !== b.kind) return a.kind === 'game' ? -1 : 1;
       if (a.kind === 'move' && a.moveNo !== b.moveNo) return a.moveNo - b.moveNo;
       return a.at - b.at;
     });
-    var rows = sorted.map(function (n) {
-      var label = n.kind === 'move' ? ('第 ' + n.moveNo + ' 手') : '整盘';
-      var jump = n.kind === 'move' && n.moveNo > 0 && n.moveNo <= reviewState.timeline.length
-        ? ' data-act="review-note-jump" data-move="' + n.moveNo + '"'
-        : '';
-      return '<div class="rv-note">' +
-        '<button class="rv-note-main"' + (jump || ' data-act="review-note-none"') + '>' +
-        '<span class="rv-note-head"><span class="rv-note-tag' + (n.kind === 'move' ? ' move' : '') + '">' + label + '</span>' +
-        '<time>' + fmtDateTime(n.at) + '</time></span>' +
-        '<span class="rv-note-text">' + esc(n.text) + '</span>' +
-        '</button>' +
-        '<button class="rv-note-edit" data-act="review-note-edit" data-id="' + esc(n.id) + '" title="编辑这条记录" aria-label="编辑这条记录">编辑</button>' +
-        '<button class="rv-note-del" data-act="review-note-del" data-id="' + esc(n.id) + '" aria-label="删除这条记录">删除</button>' +
-        '</div>';
-    }).join('');
-    return '<div class="rv-notes">' +
-      '<div class="section-title"><h2>我的记录</h2><span>共 ' + list.length + ' 条</span></div>' +
+    var rows = sorted.map(reviewNoteRowHtml).join('');
+    return '<div class="rv-notes rv-notes-all">' +
+      '<div class="section-title"><h2>全盘记录</h2><span>点条目跳到那一手</span></div>' +
       rows +
+      '</div>';
+  }
+
+  /* 空态：本手区与全盘区都无记录时显示 */
+  function reviewNotesEmptyHtml() {
+    return '<div class="rv-notes">' +
+      '<div class="section-title"><h2>我的记录</h2><span>还没有记录</span></div>' +
+      '<p class="rv-notes-empty">复盘时随时写下想法：可记整盘，也可记当前这一手，能反复追加。</p>' +
       '</div>';
   }
 
@@ -3355,6 +3381,9 @@
         rsBlock('电脑的好棋', sum.aiGood, 'ai') +
         '</div>'
       : '';
+    var moveNotesHtml = reviewMoveNotesHtml();
+    var allNotesHtml = reviewAllNotesHtml();
+    var notesEmptyHtml = (!moveNotesHtml && !allNotesHtml) ? reviewNotesEmptyHtml() : '';
     return '' +
       '<div class="screen has-tabbar review-screen">' +
       '<div class="topbar">' +
@@ -3371,11 +3400,13 @@
       '<button class="btn ghost" data-act="review-next"' + (rs.index >= total - 1 ? ' disabled' : '') + '>下一手</button>' +
       (game && !game.over ? '<button class="btn ghost" data-act="review-close">返回实战</button>' : '') +
       '</div>' +
+      moveNotesHtml +
       noteHtml +
       (canAlt ? '<div class="review-actions"><button class="btn ghost block" data-act="review-alt">如果换一手（看别的下法）</button></div>' : '') +
       altHtml +
       sumHtml +
-      reviewNotesHtml(rs.gid) +
+      allNotesHtml +
+      notesEmptyHtml +
       '</div>';
   }
 
