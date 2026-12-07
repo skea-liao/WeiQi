@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.0.2';
+  var APP_VERSION = '3.0.3';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3347,7 +3347,7 @@
     } else if (entry && entry.note) {
       var n = entry.note;
       var cls = n.tone === 'bad' ? 'bad' : (n.tone === 'good' ? 'good' : '');
-      noteHtml = '<div class="coach-card ' + cls + '">' +
+      noteHtml = '<div class="coach-card rv-hint ' + cls + '">' +
         '<div class="coach-head">第 ' + (rs.index + 1) + ' 手 · ' + (entry.color === BLACK ? '黑' : '白') + ' · ' + (entry.actor === 'user' ? '你下的' : '电脑下的') + '</div>' +
         '<div class="coach-line">' + esc(n.headline) + '</div>' +
         '<div class="coach-detail">' + esc(n.detail) + '</div>' +
@@ -3360,10 +3360,10 @@
     var altHtml = '';
     if (rs.alt) {
       var an = rs.alt.note;
-      altHtml = '<div class="coach-card good">' +
+      altHtml = '<div class="coach-card good rv-hint alt">' +
         '<div class="coach-head">换一手 · 第 ' + (rs.index + 1) + ' 手改下</div>' +
         '<div class="coach-line">' + (an ? esc(an.headline) : '换一条下法试试') + '</div>' +
-        '<div class="coach-detail">' + (an ? esc(an.detail) : '这是电脑在同一个局面给出的另一手，看看结果有什么不同。') + '</div>' +
+        '<div class="coach-detail">' + (an ? esc(an.detail) : '电脑在同样局面给出的另一手，对比结果。') + '</div>' +
         '</div>';
     }
     var sum = rs.summary;
