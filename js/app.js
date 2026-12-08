@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.1.3';
+  var APP_VERSION = '3.1.4';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -4162,16 +4162,6 @@
     return 0;
   }
 
-  /* 比 seen 新的日志条目（CHANGELOG 按新到旧排列） */
-  function newChangelog(seen) {
-    var out = [];
-    if (typeof CHANGELOG === 'undefined') return out;
-    for (var i = 0; i < CHANGELOG.length; i++) {
-      if (cmpVersion(CHANGELOG[i].v, seen) > 0) out.push(CHANGELOG[i]);
-    }
-    return out;
-  }
-
   function swReg() {
     try {
       if (window.__weiqiSW) return window.__weiqiSW;
@@ -4208,18 +4198,14 @@
     if (el) el.classList.remove('show');
   }
 
-  /* 弹「已更新到 vX」说明，列出比上次看到的新条目 */
+  /* 有新版本时直接弹「版本与更新」清单（与「我的」页同口径），
+   * 不再单弹「已更新到 vX」说明，避免多个弹窗先后出现 */
   function showWhatsNew() {
-    var items = newChangelog(getSeenVersion());
-    if (!items.length) {
-      items = typeof CHANGELOG !== 'undefined' ? CHANGELOG.slice(0, 3) : [];
-    }
     setSeenVersion(APP_VERSION);
-    if (!items.length) return;
     showDialog(
       '<div class="sheet">' +
-      '<h2>已更新到 v' + esc(APP_VERSION) + '</h2>' +
-      '<div class="sheet-log">' + changelogItemsHtml(items) + '</div>' +
+      '<h2>版本与更新</h2>' +
+      '<div class="sheet-log">' + changelogHtml() + '</div>' +
       '<div class="sheet-actions"><button class="btn primary block" data-act="close-dialog">知道了</button></div>' +
       '</div>'
     );
@@ -4234,22 +4220,36 @@
     toast('正在更新，稍候…');
   }
 
-  /* 手动检查更新：强制浏览器比对 sw.js，新版本由事件监听自动提示 */
+  /* 手动检查更新：强制浏览器比对 sw.js，有新版本由事件监听自动提示 */
   function checkUpdate() {
     var reg = swReg();
     if (!reg || !navigator.onLine) { toast('当前无法检查更新，稍后再试'); return; }
     toast('正在检查更新…');
-    var timer = setTimeout(function () {
-      if (!pendingUpdate) toast('已是最新版本');
-    }, 2600);
+    var done = false;
+    function settle() {
+      if (done) return;
+      done = true;
+      /* update() 完成后新 SW 已进入 waiting（updatefound 事件同步触发），
+       * 有等待版本时交给底部提示条，不报「已是最新版本」 */
+      if (pendingUpdate || (reg && reg.waiting)) {
+        if (!pendingUpdate && reg.waiting) { pendingUpdate = reg.waiting; showUpdateBar(); }
+        return;
+      }
+      toast('已是最新版本');
+    }
+    var timer = setTimeout(settle, 3000);
     try {
-      reg.update().catch(function () {
+      reg.update().then(function () {
         clearTimeout(timer);
-        toast('检查更新失败，稍后再试');
+        /* 留一小段宽限，等 updatefound/statechange 事件落地再下结论 */
+        setTimeout(settle, 200);
+      }, function () {
+        clearTimeout(timer);
+        settle();
       });
     } catch (e) {
       clearTimeout(timer);
-      toast('检查更新失败，稍后再试');
+      settle();
     }
   }
 
