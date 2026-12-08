@@ -43,6 +43,36 @@
     } catch (e) { return false; }
   }
 
+  /* 对手（opp 方）在 after 局面下的最优应对点（轻量启发式，不调 AI）：
+   * - 己方被打吃 → 对方会来提，在气点上落子
+   * - 己方提子 → 对方会尝试回提或反打吃附近
+   * - 己方切断 → 对方会尝试粘回
+   * - 其余 → null（无明显应对） */
+  function predictOpponentResponse(f) {
+    if (!f || !f.ok) return null;
+    var opp = other(f.color);
+    if (f.atariOpp.length) {
+      var a = f.atariOpp[0];
+      /* 对方能逃就逃，不能逃就来提 */
+      return canEscapeAt(f.boardAfter, opp, a.lib) ? a.lib : a.lib;
+    }
+    if (f.captured > 0) {
+      /* 对方被提的位置，尝试回提或反打吃附近 */
+      var cap = f.captured;
+      /* 简单启发：返回被提子位置的邻居空点 */
+      for (var d = 0; d < DIRS.length; d++) {
+        var nx = f.x + DIRS[d][0], ny = f.y + DIRS[d][1];
+        if (Go.inBounds(f.boardAfter, nx, ny) && f.boardAfter[ny][nx] === 0) return [nx, ny];
+      }
+      return null;
+    }
+    if (f.cut) {
+      /* 对方被切断，尝试粘回 */
+      return [f.x, f.y];
+    }
+    return null;
+  }
+
   /* 相邻且去重后的棋块 [{anchor, group}] */
   function adjacentGroups(board, x, y, color) {
     var out = [], seen = {};
@@ -174,10 +204,24 @@
       if (libs === 1) atariOpp.push({ stones: ogAfter.stones.length, libs: 1, lib: ogAfter.liberties[0] });
     }
 
+    /* 攻防定性：attack=对对方构成直接威胁（提子/打吃/切断/点眼）；
+     * defense=巩固自己（逃活/做眼/连厚）；其余为 develop（布局发展）。 */
+    var capturedN = res.captured.length;
+    var cutFlag = oppBefore.length >= 2;
+    var savedFlag = selfLibsBefore === 1 && ownLibs >= 2;
+    var attack = capturedN > 0 || atariOpp.length > 0 || cutFlag || brokeEye > 0;
+    var defense = savedFlag || ownEyes >= 2 ||
+      (selfLibsBefore !== null && selfLibsBefore <= 2 && ownLibs > selfLibsBefore);
+    var phase;
+    if (selfLibsBefore === 1 && ownLibs >= 2) phase = 'escape';
+    else if (attack) phase = 'attack';
+    else if (defense) phase = 'defense';
+    else phase = 'develop';
+
     return {
       ok: true,
       x: x, y: y, color: color,
-      captured: res.captured.length,
+      captured: capturedN,
       ownLibs: ownLibs,
       ownStones: ownStones,
       ownEyes: ownEyes,
@@ -190,6 +234,9 @@
       oppLibsMin: oppLibsMin,
       oppStonesThreat: oppStonesThreat,
       brokeEye: brokeEye,
+      attack: attack,
+      defense: defense,
+      phase: phase,
       zone: zoneName(board.length, x, y),
       boardAfter: after
     };
@@ -224,6 +271,8 @@
 
   /**
    * 生成单手讲稿（CoachNote）。返回 null 表示「没什么可讲」，调用方应保持沉默。
+   * 按执黑/执白分视角：actor=ai（白棋）时从用户（黑棋）视角解读威胁与应对；
+   * actor=user（黑棋）时从用户视角解读这手的攻防定性、局面影响与对方可能应对。
    */
   function buildMoveNote(board, move, color, opts) {
     opts = opts || {};
@@ -234,10 +283,23 @@
     var note = mkNote('move', actor, opts.moveNo, board.length);
     note.at = [f.x, f.y];
     note.libs = f.ownLibs;
+    var oppResp = predictOpponentResponse(f);
+    var oppRespStr = oppResp
+      ? '对方可能在' + coordName(board.length, oppResp[0], oppResp[1]) + '应对。'
+      : '';
+    var phaseLabel = f.phase === 'attack' ? '进攻'
+      : f.phase === 'defense' ? '防守'
+      : f.phase === 'escape' ? '逃跑' : '布局';
 
     if (f.captured > 0) {
-      note.headline = who + '棋吃掉 ' + f.captured + ' 子';
-      note.detail = '在' + f.zone + '提掉 ' + f.captured + ' 颗' + foe + '棋，自己这块现在有 ' + f.ownLibs + ' 口气。';
+      if (actor === 'ai') {
+        note.headline = who + '棋吃掉 ' + f.captured + ' 子——这手是' + phaseLabel;
+        note.detail = '白棋在' + f.zone + '提掉你 ' + f.captured + ' 颗子。对你的形势有直接损失，' +
+          '对方这手让白棋厚了，接下来可能继续施压。' + oppRespStr;
+      } else {
+        note.headline = '你吃掉 ' + f.captured + ' 子——这手是' + phaseLabel;
+        note.detail = '你在' + f.zone + '提掉白棋 ' + f.captured + ' 颗子，对局面有利。' + oppRespStr;
+      }
       note.tone = 'good';
       note.markKind = 'dot';
       note.keyPoint = [f.x, f.y];
@@ -246,76 +308,136 @@
 
     if (f.atariOpp.length) {
       var a = f.atariOpp[0];
-      note.headline = '打吃！' + foe + '棋只剩 1 口气';
-      note.detail = f.zone + '这块' + foe + '棋有 ' + a.stones + ' 颗，只剩最后 1 口气，下 ● 就能提掉。' +
-        (canEscapeAt(f.boardAfter, other(color), a.lib)
-          ? '对方抢先在' + coordName(board.length, a.lib[0], a.lib[1]) + '落子即可连出逃活。'
-          : '这块棋很难直接逃出，可以考虑先打吃对方反先。');
+      var escapeStr = canEscapeAt(f.boardAfter, other(color), a.lib)
+        ? '对方抢先在' + coordName(board.length, a.lib[0], a.lib[1]) + '落子即可连出逃活。'
+        : '这块棋很难直接逃出，可以考虑先打吃对方反先。';
+      if (actor === 'ai') {
+        note.headline = '白棋打吃你的棋——这手是' + phaseLabel;
+        note.detail = f.zone + '这块你 ' + a.stones + ' 颗子只剩 1 口气。' + escapeStr +
+          '你要注意：对方这手是进攻，你得赶紧应对。';
+      } else {
+        note.headline = '你打吃白棋——这手是' + phaseLabel;
+        note.detail = f.zone + '这块白棋 ' + a.stones + ' 颗只剩 1 口气。' + escapeStr + oppRespStr;
+      }
       note.tone = 'good';
       note.keyPoint = a.lib;
       return speak(note);
     }
 
     if (f.ownLibs <= 1) {
-      note.headline = '小心，这手自己只剩 1 口气';
-      note.detail = '这块' + who + '棋（' + f.ownStones + ' 颗）落下去只剩 1 口气，对方随时能提，得赶紧找出路。';
+      if (actor === 'ai') {
+        note.headline = '白棋这手让自己只剩 1 口气——败笔';
+        note.detail = f.zone + '这块白棋（' + f.ownStones + ' 颗）落下去只剩 1 口气。' +
+          '你要注意：对方随时能提，这是白棋的漏洞，你可以趁机反打吃。';
+      } else {
+        note.headline = '这手让自己只剩 1 口气——败笔';
+        note.detail = f.zone + '这块你的棋（' + f.ownStones + ' 颗）落下去只剩 1 口气。' +
+          '对方随时能提，赶紧找出路。';
+      }
       note.tone = 'bad';
       note.status = 'dead';
       return speak(note);
     }
 
     if (f.saved) {
-      note.headline = '逃出来了，' + who + '棋缓过一口气';
-      note.detail = '这块' + who + '棋原来只剩 1 口气，这手接上后变成 ' + f.ownLibs + ' 口气，暂时安全。';
+      if (actor === 'ai') {
+        note.headline = '白棋这手在逃跑——原来只剩 1 口气，现在 ' + f.ownLibs + ' 口气';
+        note.detail = f.zone + '这块白棋缓过一口气。你要注意：对方暂时吃不掉，但白棋还没活稳，可以继续施压。';
+      } else {
+        note.headline = '你逃出来了——这手是' + phaseLabel;
+        note.detail = f.zone + '这块你的棋原来只剩 1 口气，这手接上后变 ' + f.ownLibs + ' 口气，暂时安全。' + oppRespStr;
+      }
       note.tone = 'good';
       return speak(note);
     }
 
     if (f.cut) {
-      note.headline = '这手把' + foe + '棋切成两块';
-      note.detail = f.zone + '这一手插在 ' + f.oppStonesThreat + ' 颗' + foe + '棋中间，把' + foe + '棋分成 2 块，互相照应不上。';
+      if (actor === 'ai') {
+        note.headline = '白棋这手切断你的棋——这手是' + phaseLabel;
+        note.detail = f.zone + '白棋插在你 ' + f.oppStonesThreat + ' 颗子中间，把你的棋分成 2 块。' +
+          '你要注意：你的棋被分开了，互相照应不上，得赶紧补一手。';
+      } else {
+        note.headline = '你切断白棋——这手是' + phaseLabel;
+        note.detail = f.zone + '你插在白棋 ' + f.oppStonesThreat + ' 颗子中间，把白棋分成 2 块。' + oppRespStr;
+      }
       note.tone = 'good';
       return speak(note);
     }
 
     if (f.brokeEye > 0) {
-      note.headline = '点掉' + foe + '棋 ' + f.brokeEye + ' 只眼';
-      note.detail = f.zone + '这块' + foe + '棋少了一只眼，被压到 ' + f.ownLibs + ' 口气，做活更难了。';
+      if (actor === 'ai') {
+        note.headline = '白棋点掉你 ' + f.brokeEye + ' 只眼——这手是' + phaseLabel;
+        note.detail = f.zone + '这块你的棋少了一只眼，被压到 ' + f.ownLibs + ' 口气。' +
+          '你要注意：做活更难了，得赶紧补一手或找外气。';
+      } else {
+        note.headline = '你点掉白棋 ' + f.brokeEye + ' 只眼——这手是' + phaseLabel;
+        note.detail = f.zone + '这块白棋少了一只眼，被压到 ' + f.ownLibs + ' 口气。' + oppRespStr;
+      }
       note.tone = 'good';
       note.keyPoint = [f.x, f.y];
       return speak(note);
     }
 
     if (f.ownEyes >= 2) {
-      note.headline = who + '棋做出两只眼';
-      note.detail = '这块' + who + '棋（' + f.ownStones + ' 颗）围出 2 只真眼，已经活干净，谁也吃不掉。';
+      if (actor === 'ai') {
+        note.headline = '白棋做出两只眼——这手是' + phaseLabel;
+        note.detail = f.zone + '这块白棋（' + f.ownStones + ' 颗）围出 2 只真眼，已经活干净。' +
+          '你要注意：这块棋谁也吃不掉，别浪费棋子，去别处抢实地。';
+      } else {
+        note.headline = '你做出两只眼——这手是' + phaseLabel;
+        note.detail = f.zone + '这块你的棋（' + f.ownStones + ' 颗）围出 2 只真眼，已经活干净。' + oppRespStr;
+      }
       note.tone = 'good';
       return speak(note);
     }
 
     if (f.ownEyes === 1 && f.ownStones >= 2) {
-      note.headline = who + '棋围出一只眼';
-      note.detail = '这块' + who + '棋有 ' + f.ownStones + ' 颗，围出 1 只真眼，再做出第二只就活了。';
+      if (actor === 'ai') {
+        note.headline = '白棋围出一只眼——这手是' + phaseLabel;
+        note.detail = f.zone + '这块白棋有 ' + f.ownStones + ' 颗，围出 1 只真眼。' +
+          '你要注意：再做出第二只就活了，得赶紧点眼或压外气。';
+      } else {
+        note.headline = '你围出一只眼——这手是' + phaseLabel;
+        note.detail = f.zone + '这块你的棋有 ' + f.ownStones + ' 颗，围出 1 只真眼，再做出第二只就活了。' + oppRespStr;
+      }
       note.tone = 'good';
       return speak(note);
     }
 
     if (f.joined >= 2) {
-      note.headline = '连成一片，气变多了';
-      note.detail = f.joined + ' 块' + who + '棋接到一起，现在共 ' + f.ownStones + ' 颗、' + f.ownLibs + ' 口气。';
+      if (actor === 'ai') {
+        note.headline = '白棋连成一片——这手是' + phaseLabel;
+        note.detail = f.zone + f.joined + ' 块白棋接到一起，共 ' + f.ownStones + ' 颗、' + f.ownLibs + ' 口气。' +
+          '你要注意：对方厚了，你不好打入，去别处抢位。';
+      } else {
+        note.headline = '你连成一片——这手是' + phaseLabel;
+        note.detail = f.zone + f.joined + ' 块你的棋接到一起，共 ' + f.ownStones + ' 颗、' + f.ownLibs + ' 口气。' + oppRespStr;
+      }
       note.tone = 'good';
       return speak(note);
     }
 
     if (f.joined === 1) {
-      note.headline = who + '棋往' + f.zone + '长了一手';
-      note.detail = '接上自己的棋后，这块' + who + '棋有 ' + f.ownStones + ' 颗、' + f.ownLibs + ' 口气。';
+      if (actor === 'ai') {
+        note.headline = '白棋往' + f.zone + '长了一手——这手是' + phaseLabel;
+        note.detail = f.zone + '白棋接上自己的棋后，这块有 ' + f.ownStones + ' 颗、' + f.ownLibs + ' 口气。' +
+          '你要注意：对方在扩张，你可以趁势挂角或打入薄处。';
+      } else {
+        note.headline = '你往' + f.zone + '长了一手——这手是' + phaseLabel;
+        note.detail = f.zone + '你接上自己的棋后，这块有 ' + f.ownStones + ' 颗、' + f.ownLibs + ' 口气。' + oppRespStr;
+      }
       return speak(note);
     }
 
     if (f.oppLibsMin !== null && f.oppLibsMin <= 2) {
-      note.headline = '贴住' + foe + '棋，把它压到 ' + f.oppLibsMin + ' 口气';
-      note.detail = f.zone + '这一手紧贴 ' + f.oppStonesThreat + ' 颗' + foe + '棋，对方只剩 ' + f.oppLibsMin + ' 口气。';
+      if (actor === 'ai') {
+        note.headline = '白棋贴住你的棋——这手是' + phaseLabel;
+        note.detail = f.zone + '白棋紧贴你 ' + f.oppStonesThreat + ' 颗子，你只剩 ' + f.oppLibsMin + ' 口气。' +
+          '你要注意：对方在压你的气，你得赶紧长气或做眼。';
+      } else {
+        note.headline = '你贴住白棋——这手是' + phaseLabel;
+        note.detail = f.zone + '你紧贴白棋 ' + f.oppStonesThreat + ' 颗子，对方只剩 ' + f.oppLibsMin + ' 口气。' + oppRespStr;
+      }
       note.tone = 'good';
       return speak(note);
     }
