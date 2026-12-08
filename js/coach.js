@@ -643,12 +643,6 @@
       var f = detectPattern(boardBefore, move, color);
       return f.length ? f[0] : null;
     }
-    function countBad(list) {
-      var n = 0;
-      for (var i = 0; i < list.length; i++) if (list[i].verdict === 'bad') n++;
-      return n;
-    }
-
     /* topLosses：按严重度排序的失分点 Top3，带实际坐标、推荐坐标与人话。 */
     var topLosses = [];
     for (var mi = 0; mi < mistake.length; mi++) {
@@ -685,19 +679,38 @@
       .sort(function (a, b) { return b.count - a.count; });
     themes = themes.slice(0, 5);
 
-    /* phaseTrending：仅对局进行过完整 15%（约 28 手）后才有趋势，标注「粗略」。 */
+    /* phaseTrending：每 10 手一段的领先变化，找 lead 变号的手为转折点；
+     * lead = 本段我方好手-坏手 减 对方好手-坏手；总手数不足 15 手不出趋势（粗略）。 */
     var phaseTrending = null;
     var total = timeline.length;
-    if (total >= Math.ceil(190 * 0.15)) {
-      var half = Math.ceil(total / 2);
-      var firstBad = countBad(timeline.slice(0, half));
-      var secondBad = countBad(timeline.slice(half));
-      phaseTrending = {
-        rough: true,
-        firstBad: firstBad,
-        secondBad: secondBad,
-        trend: secondBad <= firstBad ? '后段失误减少，趋势向好' : '后段失误不减，需重点回查后段处理'
-      };
+    if (total >= 15) {
+      var segs = [];
+      for (var s = 0; s < total; s += 10) {
+        var seg = timeline.slice(s, Math.min(total, s + 10));
+        var lead = 0;
+        for (var q = 0; q < seg.length; q++) {
+          var sen = seg[q];
+          if (sen.illegal || sen.pass || !sen.move) continue;
+          if (sen.verdict === 'good') lead += (sen.actor === 'user' ? 1 : -1);
+          else if (sen.verdict === 'bad') lead += (sen.actor === 'user' ? -1 : 1);
+        }
+        segs.push({ from: s, lead: lead, moveNo: seg[0] ? seg[0].moveNo : null });
+      }
+      var turningMoves = [];
+      for (var w = 1; w < segs.length; w++) {
+        var prevLead = segs[w - 1].lead, curLead = segs[w].lead;
+        if (prevLead !== 0 && curLead !== 0 && (prevLead < 0) !== (curLead < 0)) {
+          turningMoves.push(segs[w].moveNo);
+        }
+      }
+      var firstLead = segs[0].lead, lastLead = segs[segs.length - 1].lead;
+      var trend;
+      if (firstLead < 0 && lastLead >= 0) trend = '前段落后、后段追上，趋势向好';
+      else if (firstLead >= 0 && lastLead < 0) trend = '前段领先、后段被反超，需重点回查后段';
+      else if (lastLead > firstLead) trend = '后段失误减少，趋势向好';
+      else if (lastLead < firstLead) trend = '后段失误不减，需重点回查后段处理';
+      else trend = '前后段节奏稳定';
+      phaseTrending = { rough: true, segments: segs.length, turningMoves: turningMoves, trend: trend };
     }
 
     if (topLosses.length) {
@@ -710,6 +723,9 @@
     }
     if (phaseTrending) {
       overall += ' 趋势（粗略）：' + phaseTrending.trend + '。';
+      if (phaseTrending.turningMoves && phaseTrending.turningMoves.length) {
+        overall += '领先变化出现在第 ' + phaseTrending.turningMoves.join('、') + ' 手前后。';
+      }
     }
 
     return {
@@ -874,56 +890,77 @@
     return null;
   }
 
-  /* 时间线诊断：按需抢占当前查看手 ±2，之后每批 2 手（切换手号重算新窗口），
-   * 计算走 Coach.later 分帧，未算完由调用方显示「分析中…」。
-   * @param {Object} rev 复盘结果（含 timeline）
-   * @param {Object} opts { index, onBatch }
-   * @returns {Object} { analyzing, items } */
+  /* 时间线诊断：覆盖全部手数——优先当前查看手 ±2，之后每批 2 手；
+   * 切换手号重算新窗口（已算过的手保留结果）；计算走 Coach.later 分帧，
+   * 未算完由调用方显示「分析中…」。同一复盘 rev 复用会话，避免翻手重复全算。 */
+  var diagSessions = new Map();
+
   function diagnoseTimeline(rev, opts) {
     opts = opts || {};
     var timeline = rev && rev.timeline ? rev.timeline : [];
     var index = typeof opts.index === 'number' ? opts.index : 0;
-    var items = [];
-    var lo = Math.max(0, index - 2);
-    var hi = Math.min(timeline.length - 1, index + 2);
-    for (var i = lo; i <= hi; i++) {
-      items.push({
-        moveNo: timeline[i].moveNo,
-        color: timeline[i].color,
-        result: null,
-        item: timeline[i]
-      });
+    var session = diagSessions.get(rev);
+    if (!session || session.timeline !== timeline) {
+      session = { timeline: timeline, items: [] };
+      for (var i = 0; i < timeline.length; i++) {
+        session.items.push({
+          moveNo: timeline[i].moveNo,
+          color: timeline[i].color,
+          result: null,
+          item: timeline[i]
+        });
+      }
+      diagSessions.set(rev, session);
     }
-    var analyzing = true;
+    var items = session.items;
 
     function finishState(state) {
       if (typeof opts.onBatch === 'function') opts.onBatch(state);
     }
 
-    function run() {
-      var doneCount = 0;
-      var batches = [];
-      for (var j = 0; j < items.length; j += 2) batches.push(items.slice(j, j + 2));
-      function nextBatch(bi) {
-        if (bi >= batches.length) {
-          analyzing = false;
-          finishState({ done: true, items: items });
-          return;
-        }
-        var b = batches[bi];
-        later(function () {
-          for (var k = 0; k < b.length; k++) {
-            var e = b[k].item;
-            b[k].result = diagnoseMove(e.boardBefore, e.move, e.color, { moveNo: e.moveNo });
-            doneCount++;
-          }
-          finishState({ done: doneCount === items.length, items: items });
-          nextBatch(bi + 1);
-        });
-      }
-      nextBatch(0);
+    function undiagnosed() {
+      var out = [];
+      for (var j = 0; j < items.length; j++) if (!items[j].result) out.push(j);
+      return out;
     }
-    run();
+
+    function compute(indices) {
+      later(function () {
+        for (var k = 0; k < indices.length; k++) {
+          var e = items[indices[k]].item;
+          items[indices[k]].result = diagnoseMove(e.boardBefore, e.move, e.color, { moveNo: e.moveNo });
+        }
+        finishState({ done: undiagnosed().length === 0, items: items });
+      });
+    }
+
+    /* 优先窗口 ±2（一批算完），其余未算手每批 2 手 */
+    var pending = undiagnosed();
+    if (!pending.length) {
+      finishState({ done: true, items: items });
+      return { analyzing: false, items: items };
+    }
+    var lo = Math.max(0, index - 2), hi = Math.min(items.length - 1, index + 2);
+    var queue = [];
+    var windowIdx = [];
+    for (var w = lo; w <= hi; w++) {
+      if (pending.indexOf(w) >= 0) windowIdx.push(w);
+    }
+    if (windowIdx.length) queue.push(windowIdx);
+    var restIdx = pending.filter(function (p) { return p < lo || p > hi; });
+    for (var r3 = 0; r3 < restIdx.length; r3 += 2) queue.push(restIdx.slice(r3, r3 + 2));
+    var analyzing = true;
+    var qi = 0;
+    (function nextBatch() {
+      if (qi >= queue.length) {
+        analyzing = false;
+        finishState({ done: true, items: items });
+        return;
+      }
+      compute(queue[qi]);
+      qi++;
+      later(nextBatch);
+    })();
     return { analyzing: analyzing, items: items };
   }
 

@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.1.0';
+  var APP_VERSION = '3.1.1';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -2606,7 +2606,7 @@
   /* viewNo=当前显示手数；latestNo=最新手数；stuck=停在历史（新提示不强制切换）；
      collapsed=用户主动收起（明棋下不再自动弹出，点「有新提示」才展开） */
   var coachState = { viewNo: 0, latestNo: 0, open: false, ask: false, stuck: false, collapsed: false, wantOpen: false };
-  var reviewState = { active: false, size: 5, timeline: [], index: 0, summary: null, keyPoint: null, alt: null, record: null, gid: '', diagnose: null };
+  var reviewState = { active: false, size: 5, timeline: [], index: 0, summary: null, keyPoint: null, alt: null, record: null, gid: '', rev: null, diagnose: null };
   var liveGameBeforeReview = null;   /* 复盘历史记录时，先保住正在进行的那盘 */
 
   /* 从对局记录还原出一盘已结束的对局，用于随时复盘。
@@ -2868,6 +2868,19 @@
     setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 2600);
   }
 
+  /* 复盘诊断：按当前查看手抢占窗口（±2 优先，其余每批 2 手），翻手时重算新窗口 */
+  function diagnoseAroundCurrent() {
+    if (!reviewState.rev) return;
+    Coach.diagnoseTimeline(reviewState.rev, {
+      index: reviewState.index,
+      onBatch: function (state) {
+        var done = !!(state && state.done);
+        reviewState.diagnose = { analyzing: !done, items: state ? state.items : [] };
+        render();
+      }
+    });
+  }
+
   function startReview(rec, source, options) {
     var g = game;
     var fromRecord = null;
@@ -2904,16 +2917,9 @@
       if (fromRecord) liveGameBeforeReview = game;   /* 还原前先保住正在进行的那盘 */
       game = g;
       reviewReturnSource = reviewSource;
-      reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: 0, summary: rev.summary, keyPoint: null, alt: null, record: fromRecord, gid: g.gid || '', diagnose: { analyzing: true } };
-      /* 复盘诊断：优先当前手 ±2，之后每批 2 手；未算完显示「分析中…」 */
-      Coach.diagnoseTimeline(rev, {
-        index: 0,
-        onBatch: function (state) {
-          var done = !!(state && state.done);
-          reviewState.diagnose = { analyzing: !done, items: state ? state.items : [] };
-          render();
-        }
-      });
+      reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: 0, summary: rev.summary, keyPoint: null, alt: null, record: fromRecord, gid: g.gid || '', rev: rev, diagnose: { analyzing: true } };
+      /* 复盘诊断：全量覆盖，优先当前手 ±2，之后每批 2 手；未算完显示「分析中…」 */
+      diagnoseAroundCurrent();
       route.screen = reviewSource === 'review' ? 'review' : (reviewSource === 'classic' ? 'classic' : 'game');
       route.lobby = false;
       render();
@@ -3375,6 +3381,28 @@
         '<div class="coach-detail">' + (an ? esc(an.detail) : '电脑在同样局面给出的另一手，对比结果。') + '</div>' +
         '</div>';
     }
+    /* 按手诊断结果：当前手有诊断结果则展示，未算完显示「分析中…」占位 */
+    var diagHtml = '';
+    if (entry && !entry.illegal && entry.move && reviewState.diagnose) {
+      var ditems = reviewState.diagnose.items || [];
+      var diag = null;
+      for (var di = 0; di < ditems.length; di++) {
+        if (ditems[di].moveNo === rs.index + 1) { diag = ditems[di].result; break; }
+      }
+      if (diag) {
+        var dcls = (diag.verdict === 'mistake' || diag.verdict === 'slow') ? 'bad' : (diag.verdict === 'good' ? 'good' : '');
+        diagHtml = '<div class="coach-card rv-hint ' + dcls + ' diag-card">' +
+          '<div class="coach-head">诊断 · 第 ' + (rs.index + 1) + ' 手</div>' +
+          '<div class="coach-line">' + esc(diag.reason) + '</div>' +
+          (diag.fix ? '<div class="coach-detail">建议改在' + Coach.coordName(rs.size, Array.isArray(diag.fix) ? diag.fix[0] : diag.fix.x, Array.isArray(diag.fix) ? diag.fix[1] : diag.fix.y) + '。</div>' : '') +
+          '</div>';
+      } else if (reviewState.diagnose.analyzing) {
+        diagHtml = '<div class="coach-card rv-hint diag-card analyzing">' +
+          '<div class="coach-head">诊断 · 第 ' + (rs.index + 1) + ' 手</div>' +
+          '<div class="coach-line rs-analyzing">正在分析这一手与周围的走法，稍后给出评价。</div>' +
+          '</div>';
+      }
+    }
     var sum = rs.summary;
     function rsBlock(label, items, cls) {
       if (!items || !items.length) return '';
@@ -3441,6 +3469,7 @@
       noteHtml +
       (canAlt ? '<div class="review-actions"><button class="btn ghost block" data-act="review-alt">如果换一手（看别的下法）</button></div>' : '') +
       altHtml +
+      diagHtml +
       sumHtml +
       allNotesHtml +
       notesEmptyHtml +
@@ -4996,6 +5025,7 @@
           reviewState.index--;
           reviewState.keyPoint = null;
           reviewState.alt = null;
+          diagnoseAroundCurrent();
           render();
         }
         break;
@@ -5004,6 +5034,7 @@
           reviewState.index++;
           reviewState.keyPoint = null;
           reviewState.alt = null;
+          diagnoseAroundCurrent();
           render();
         }
         break;
@@ -5011,6 +5042,7 @@
         reviewState.index = Math.max(0, Math.min(Number(btn.dataset.i) || 0, reviewState.timeline.length - 1));
         reviewState.keyPoint = null;
         reviewState.alt = null;
+        diagnoseAroundCurrent();
         render();
         break;
       case 'review-note-game':

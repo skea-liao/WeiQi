@@ -137,7 +137,7 @@ async function main() {
     }
   });
 
-  await t('diagnoseTimeline：按需抢占当前手 ±2，分帧算完', async function () {
+  await t('diagnoseTimeline：全量覆盖，优先窗口 ±2，之后每批 2 手', async function () {
     var size = 9;
     var b = emptyBoard(size);
     var moves = [], cur = b;
@@ -150,18 +150,51 @@ async function main() {
     }
     var rev = Coach.reviewGame(size, moves, { strict: true });
     var batches = [];
-    var state = Coach.diagnoseTimeline(rev, { index: 0, onBatch: function (s) { batches.push(s); } });
+    var firstBatchMoveNos = null;
+    var state = Coach.diagnoseTimeline(rev, {
+      index: 0,
+      onBatch: function (s) {
+        batches.push(s.done);
+        if (firstBatchMoveNos === null) {
+          firstBatchMoveNos = s.items.filter(function (it) { return it.result; })
+            .map(function (it) { return it.moveNo; }).sort();
+        }
+      }
+    });
     assert.strictEqual(state.analyzing, true);
-    assert.strictEqual(state.items.length, 3, '首手窗口被棋盘边裁为 0..2');
+    assert.strictEqual(state.items.length, 6, '全量覆盖所有手数');
     var ok = await waitFor(function () {
-      return batches.length > 0 && batches[batches.length - 1].done === true;
+      return batches.length > 0 && batches[batches.length - 1] === true;
     });
     assert.ok(ok, '诊断应在超时前完成');
-    assert.ok(batches[batches.length - 1].done, '最终批次 done');
+    assert.strictEqual(batches[batches.length - 1], true, '最终批次 done');
     var filled = state.items.filter(function (it) { return it.result; }).length;
     assert.strictEqual(filled, state.items.length, '每手都应有诊断结果');
     var bad = state.items.filter(function (it) { return it.result && it.result.verdict !== 'good'; });
     assert.ok(bad.length >= 1, '第 5 手 (8,8) 应被判为问题手');
+    assert.deepStrictEqual(firstBatchMoveNos, [1, 2, 3], '首批优先当前手 ±2 窗口');
+  });
+
+  await t('diagnoseTimeline：切换手号重算新窗口，已算结果保留', async function () {
+    var size = 9;
+    var moves = [], cur = emptyBoard(size);
+    var seq = [[0, 0], [1, 0], [0, 1], [0, 2], [8, 8], [1, 1], [2, 2], [3, 3]];
+    var colors = [2, 1, 2, 1, 2, 1, 2, 1];
+    for (var i = 0; i < seq.length; i++) {
+      var r = Go.play(cur, seq[i][0], seq[i][1], colors[i]);
+      cur = r.board;
+      moves.push({ x: seq[i][0], y: seq[i][1], color: colors[i] });
+    }
+    var rev = Coach.reviewGame(size, moves, {});
+    var items = null;
+    Coach.diagnoseTimeline(rev, { index: 0, onBatch: function (s) { items = s.items; } });
+    /* 首批尚未算完前翻到第 7 手：重算窗口 4..6，不清空已有结果 */
+    Coach.diagnoseTimeline(rev, { index: 6, onBatch: function (s) { items = s.items; } });
+    var ok = await waitFor(function () {
+      return items && items.length === 8 && items.every(function (it) { return it.result; });
+    });
+    assert.ok(ok, '两个窗口的诊断都应算完');
+    assert.ok(items[6].result && items[6].result.verdict, '翻到的第 7 手有诊断结果');
   });
 
   await t('reviewGame summary：新字段 topLosses/themes，旧字段保留', function () {
@@ -198,6 +231,23 @@ async function main() {
     assert.ok(sum.phaseTrending, '40 手应出趋势');
     assert.strictEqual(sum.phaseTrending.rough, true);
     assert.ok(sum.phaseTrending.trend);
+    assert.ok(Array.isArray(sum.phaseTrending.turningMoves), '转折点数组');
+  });
+
+  await t('phaseTrending：每 10 手一段领先变化，lead 变号记为转折点', function () {
+    var size = 9;
+    /* 前段：第 9 手黑脱先、第 10 手白 (0,2) 提掉黑角 3 子（第 9 手判 bad，lead 为负）；
+     * 后段：第 15 手黑 (8,7) 提掉白 (8,8)（判 good，lead 转正）→ 转折点在第 11 手 */
+    var moves = [
+      [0, 0], [2, 2], [1, 0], [3, 3], [0, 1], [1, 1], [4, 4], [2, 0], [6, 6], [0, 2],
+      [6, 8], [8, 8], [7, 8], [5, 5], [8, 7], [0, 6]
+    ];
+    var rev = Coach.reviewGame(size, moves, {});
+    var sum = rev.summary;
+    assert.ok(sum.phaseTrending, '16 手应出趋势');
+    assert.strictEqual(sum.phaseTrending.segments, 2, '每 10 手一段');
+    assert.deepStrictEqual(sum.phaseTrending.turningMoves, [11], 'lead 变号的手为转折点');
+    assert.strictEqual(sum.phaseTrending.trend, '前段落后、后段追上，趋势向好');
   });
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
