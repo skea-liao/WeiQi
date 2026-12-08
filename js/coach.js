@@ -23,11 +23,24 @@
     return h + v + '角';
   }
 
-  /* 棋子坐标名：列 A..H、J..T（跳过 I），行号自上而下 1 基。x,y 为 0 基棋盘坐标。 */
+  /* 棋子坐标名：列 A..H、J..T（跳过 I），行号自下而上 1 基（与棋盘坐标标签一致，
+   * 棋盘最顶行标 size、最底行标 1）。x,y 为 0 基棋盘坐标（y 自上而下）。 */
   function coordName(size, x, y) {
     var letters = 'ABCDEFGHJKLMNOPQRST';
     var col = x < letters.length ? x : letters.length - 1;
-    return letters.charAt(col) + (y + 1);
+    return letters.charAt(col) + (size - y);
+  }
+
+  /* 要点落子能否连出逃活：在 after 棋盘上模拟 color 于 lib 落子，
+   * 与原块连成一体后整块 ≥2 口气才算逃出（否则仍是送吃/自杀）。 */
+  function canEscapeAt(after, color, lib) {
+    try {
+      /* play 内部会克隆棋盘，新盘在 res.board 上，不能查旧盘 */
+      var res = Go.play(Go.clone(after), lib[0], lib[1], color, {});
+      if (!res.ok) return false;
+      var g = Go.groupAt(res.board, lib[0], lib[1]);
+      return !!(g && g.liberties.length >= 2);
+    } catch (e) { return false; }
   }
 
   /* 相邻且去重后的棋块 [{anchor, group}] */
@@ -234,7 +247,10 @@
     if (f.atariOpp.length) {
       var a = f.atariOpp[0];
       note.headline = '打吃！' + foe + '棋只剩 1 口气';
-      note.detail = f.zone + '这块' + foe + '棋有 ' + a.stones + ' 颗，只剩最后 1 口气，下 ● 就能提掉。';
+      note.detail = f.zone + '这块' + foe + '棋有 ' + a.stones + ' 颗，只剩最后 1 口气，下 ● 就能提掉。' +
+        (canEscapeAt(f.boardAfter, other(color), a.lib)
+          ? '对方抢先在' + coordName(board.length, a.lib[0], a.lib[1]) + '落子即可连出逃活。'
+          : '这块棋很难直接逃出，可以考虑先打吃对方反先。');
       note.tone = 'good';
       note.keyPoint = a.lib;
       return speak(note);
@@ -799,7 +815,11 @@
       }
       if (lowFix) {
         out.push(mkPattern('missed-capture', 'mistake',
-          '盘上这处' + oppName + '棋只剩 ' + lowLibs + ' 口气，你却没去收气提掉：在' + coordName(board.length, lowFix[0], lowFix[1]) + '落子即可。', f, lowFix, [lowFix]));
+          '盘上这处' + oppName + '棋只剩 ' + lowLibs + ' 口气，你却没去收气提掉：' +
+            (lowLibs === 1
+              ? '在' + coordName(board.length, lowFix[0], lowFix[1]) + '落子即可提掉。'
+              : '先在' + coordName(board.length, lowFix[0], lowFix[1]) + '收一口气，下一手再收掉。'),
+          f, lowFix, [lowFix]));
       }
     }
 
@@ -827,7 +847,10 @@
       var own = Go.groupAt(f.boardAfter, f.x, f.y);
       var fix = own && own.liberties.length ? own.liberties[0] : [f.x, f.y];
       out.push(mkPattern('sacrifice', 'mistake',
-        '这手把' + oppName + '的提子机会送了出去：自己只剩 ' + ownLibs + ' 口气。先别送，在' + coordName(board.length, fix[0], fix[1]) + '连出或找活路。', f, fix, [fix]));
+        canEscapeAt(board, color, fix)
+          ? '这手把' + oppName + '的提子机会送了出去：自己只剩 ' + ownLibs + ' 口气。先别送，在' + coordName(board.length, fix[0], fix[1]) + '连出或找活路。'
+          : '这手把' + oppName + '的提子机会送了出去：自己只剩 ' + ownLibs + ' 口气，很难直接逃出，先考虑打吃对方反先。',
+        f, fix, [fix]));
     }
 
     return out;

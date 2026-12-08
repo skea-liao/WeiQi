@@ -42,11 +42,11 @@ function emptyBoard(size) {
 function place(board, x, y, color) { board[y][x] = color; }
 
 async function main() {
-  await t('coordName：列 A..H、J..T 跳 I，行号自上而下', function () {
-    assert.strictEqual(Coach.coordName(9, 2, 3), 'C4');
-    assert.strictEqual(Coach.coordName(9, 8, 0), 'J1');
-    assert.strictEqual(Coach.coordName(19, 18, 18), 'T19');
-    assert.strictEqual(Coach.coordName(5, 7, 4), 'H5');
+  await t('coordName：列 A..H、J..T 跳 I，行号自下而上（与棋盘标签一致）', function () {
+    assert.strictEqual(Coach.coordName(9, 2, 3), 'C6');
+    assert.strictEqual(Coach.coordName(9, 8, 0), 'J9');
+    assert.strictEqual(Coach.coordName(19, 18, 18), 'T1');
+    assert.strictEqual(Coach.coordName(5, 7, 4), 'H1');
   });
 
   await t('detectPattern：送吃（自己只剩 1 口气且未提子）', function () {
@@ -56,7 +56,7 @@ async function main() {
     assert.strictEqual(out.length, 1);
     assert.strictEqual(out[0].pattern, 'sacrifice');
     assert.deepStrictEqual(out[0].fix, [4, 3]);
-    assert.ok(out[0].text.indexOf('E4') >= 0, '讲稿带坐标');
+    assert.ok(out[0].text.indexOf('E6') >= 0, '讲稿带坐标');
   });
 
   await t('detectPattern：漏打吃（对方块处 1 气未提）', function () {

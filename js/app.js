@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.1.1';
+  var APP_VERSION = '3.1.2';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {

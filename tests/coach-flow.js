@@ -187,6 +187,28 @@ async function main() {
     assert.deepStrictEqual(Coach.askTarget(st), st.keyPoint, '局面讲稿应可考校');
   });
 
+  await t('打吃讲稿：给出被吃方的逃活提示（可逃/难逃）', function () {
+    /* 黑 (0,1)(0,2) 两口气 (1,1)(1,2)，白下 (1,1) 打吃；黑抢先 (1,2) 可连出 */
+    var esc = Go.createBoard(9);
+    esc[1][0] = 1; esc[2][0] = 1; esc[0][0] = 2; esc[3][0] = 2;
+    var escBefore = Go.clone(esc);
+    Go.play(esc, 1, 1, 2, {});
+    var escNote = Coach.buildMoveNote(escBefore, [1, 1], 2, { actor: 'ai', moveNo: 4 });
+    assert.ok(escNote, '打吃应生成讲稿');
+    assert.ok(escNote.detail.indexOf('连出逃活') >= 0, '可逃时应提示抢先落子连出');
+    assert.ok(escNote.detail.indexOf('B7') >= 0, '逃活点坐标应与棋盘标签一致（B7）');
+
+    /* 同形但 (2,1) 四周被白封死：黑无处可逃 */
+    var dead = Go.createBoard(9);
+    dead[1][0] = 1; dead[2][0] = 1;
+    dead[0][0] = 2; dead[3][0] = 2; dead[0][1] = 2; dead[3][1] = 2; dead[1][2] = 2; dead[2][2] = 2;
+    var deadBefore = Go.clone(dead);
+    Go.play(dead, 1, 1, 2, {});
+    var deadNote = Coach.buildMoveNote(deadBefore, [1, 1], 2, { actor: 'ai', moveNo: 4 });
+    assert.ok(deadNote, '打吃应生成讲稿');
+    assert.ok(deadNote.detail.indexOf('很难直接逃出') >= 0, '无处可逃时应如实告知');
+  });
+
   await t('复盘：区分你的好棋 / 你的败着 / 电脑的好棋', function () {
     /* 黑第 5 手脱离战场，白第 6 手提掉黑两子：败着应归你，提子应归电脑 */
     var rev = Coach.reviewGame(9, [[0, 0], [1, 0], [0, 1], [0, 2], [8, 8], [1, 1]], { outcome: 'loss', margin: -6 });
