@@ -309,6 +309,21 @@ async function main() {
       assert.ok($('.tabbar [data-tab="review"]').classList.contains('on'), '复盘 tab 应保持高亮');
     });
 
+    await t('换一手推演使用 normal 档（非 easy）', async function () {
+      var orig = global.GoAI.chooseMove;
+      var captured = null;
+      global.GoAI.chooseMove = function (b, c, o) { captured = o && o.difficulty; return orig.call(this, b, c, o); };
+      try {
+        var altBtn = $('[data-act="review-alt"]');
+        assert.ok(altBtn, '复盘页应出现「如果换一手」按钮');
+        altBtn.click();
+        await sleep(80);
+        assert.strictEqual(captured, 'normal', '换一手应使用 normal 档，实际 ' + captured);
+      } finally {
+        global.GoAI.chooseMove = orig;
+      }
+    });
+
     await t('退出记录复盘回到复盘中心并保留筛选', function () {
       clickAct('review-close');
       assert.ok($('[data-act="review-filter-open"]'), '应回到复盘中心');

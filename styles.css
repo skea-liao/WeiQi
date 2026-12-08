@@ -1411,6 +1411,12 @@ h1, h2, h3, p { margin: 0; }
 .rs-block.good .rs-tag { background: rgba(46, 125, 110, .14); color: #225f52; }
 .rs-block.bad .rs-tag { background: rgba(196, 69, 54, .12); color: #b44336; }
 .rs-block.ai .rs-tag { background: rgba(74, 96, 168, .12); color: #3a4a8c; }
+.rs-block.pattern { flex-wrap: wrap; }
+.rs-block.pattern .rs-tag { margin: 2px 6px 2px 0; }
+.rs-block.trender { flex-wrap: wrap; }
+.rs-block.trender .rs-tag { margin: 2px 6px 2px 0; }
+.rs-block.trender .rs-tag.rec { background: rgba(47, 125, 107, .14); color: #2f7d6b; }
+.rs-analyzing { color: var(--ink-3); font-size: 12px; }
 .ai-note { color: var(--ink-3); font-size: 12px; }
 
 /* 导入存档：视觉隐藏但保持可点击（移动端 PWA 下 display:none 会令 input.click() 无法弹出文件选择器） */

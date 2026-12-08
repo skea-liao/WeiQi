@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.0.4';
+  var APP_VERSION = '3.1.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -2606,7 +2606,7 @@
   /* viewNo=当前显示手数；latestNo=最新手数；stuck=停在历史（新提示不强制切换）；
      collapsed=用户主动收起（明棋下不再自动弹出，点「有新提示」才展开） */
   var coachState = { viewNo: 0, latestNo: 0, open: false, ask: false, stuck: false, collapsed: false, wantOpen: false };
-  var reviewState = { active: false, size: 5, timeline: [], index: 0, summary: null, keyPoint: null, alt: null, record: null, gid: '' };
+  var reviewState = { active: false, size: 5, timeline: [], index: 0, summary: null, keyPoint: null, alt: null, record: null, gid: '', diagnose: null };
   var liveGameBeforeReview = null;   /* 复盘历史记录时，先保住正在进行的那盘 */
 
   /* 从对局记录还原出一盘已结束的对局，用于随时复盘。
@@ -2904,7 +2904,16 @@
       if (fromRecord) liveGameBeforeReview = game;   /* 还原前先保住正在进行的那盘 */
       game = g;
       reviewReturnSource = reviewSource;
-      reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: 0, summary: rev.summary, keyPoint: null, alt: null, record: fromRecord, gid: g.gid || '' };
+      reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: 0, summary: rev.summary, keyPoint: null, alt: null, record: fromRecord, gid: g.gid || '', diagnose: { analyzing: true } };
+      /* 复盘诊断：优先当前手 ±2，之后每批 2 手；未算完显示「分析中…」 */
+      Coach.diagnoseTimeline(rev, {
+        index: 0,
+        onBatch: function (state) {
+          var done = !!(state && state.done);
+          reviewState.diagnose = { analyzing: !done, items: state ? state.items : [] };
+          render();
+        }
+      });
       route.screen = reviewSource === 'review' ? 'review' : (reviewSource === 'classic' ? 'classic' : 'game');
       route.lobby = false;
       render();
@@ -3372,6 +3381,31 @@
       var txt = items.map(function (p) { return '第 ' + p.moveNo + ' 手 ' + (p.text || ''); }).join('；');
       return '<div class="rs-block ' + cls + '"><span class="rs-tag">' + label + '</span>' + esc(txt) + '</div>';
     }
+    var analyzing = !reviewState.diagnose || reviewState.diagnose.analyzing;
+    /* 模式归类块：按规则模式聚类的失分主题 */
+    var patternHtml = '';
+    if (sum && sum.themes && sum.themes.length) {
+      var th = sum.themes.map(function (p) {
+        return '<span class="rs-tag">' + esc(p.label) + '</span>' + esc(p.count);
+      }).join(' ');
+      patternHtml = '<div class="rs-block pattern"><span class="rs-tag">模式归类</span>' + esc(th) + '</div>';
+    }
+    /* 诊断定位块：主要失分点，带实际坐标与推荐坐标 */
+    var trenderHtml = '';
+    if (sum && sum.topLosses && sum.topLosses.length) {
+      var tl = sum.topLosses.map(function (p) {
+        var rec = '';
+        if (p.recommended && typeof Coach === 'object' && Coach.coordName) {
+          rec = '建议改在' + Coach.coordName(reviewState.size, p.recommended.x, p.recommended.y);
+        }
+        return '<div class="rs-tag">第 ' + p.moveNo + ' 手' + (p.pattern ? ' · ' + p.pattern : '') + '</div>' +
+          esc(p.text) + (rec ? ' <span class="rs-tag rec">' + rec + '</span>' : '');
+      }).join('');
+      trenderHtml = '<div class="rs-block trender">' + tl + '</div>';
+    }
+    var analyzingHtml = analyzing
+      ? '<div class="rs-block analyzing"><span class="rs-tag">诊断中…</span><span class="rs-analyzing">正在分析本手与周围走法，稍后给出评价。</span></div>'
+      : '';
     var sumHtml = sum
       ? '<div class="review-summary">' +
         '<div class="rs-line">' + esc(sum.overall) + '</div>' +
@@ -3379,6 +3413,9 @@
         rsBlock('你的亮点', sum.highlights, 'good') +
         rsBlock('你的问题', sum.mistakes, 'bad') +
         rsBlock('电脑的好棋', sum.aiGood, 'ai') +
+        patternHtml +
+        trenderHtml +
+        analyzingHtml +
         '</div>'
       : '';
     var moveNotesHtml = reviewMoveNotesHtml();
@@ -5059,7 +5096,7 @@
         if (!ae || !ae.boardBefore || !ae.move || ae.illegal) { toast('这一手没有别的走法可看'); break; }
         if (typeof GoAI === 'undefined' || !GoAI.chooseMove) { toast('暂时无法推演'); break; }
         var altMove = null;
-        try { altMove = GoAI.chooseMove(ae.boardBefore, ae.color, { difficulty: 'easy' }); } catch (e1) { altMove = null; }
+        try { altMove = GoAI.chooseMove(ae.boardBefore, ae.color, { difficulty: 'normal' }); } catch (e1) { altMove = null; }
         if (!altMove) { toast('电脑没有找到更好的下法'); break; }
         if (altMove.x === ae.move[0] && altMove.y === ae.move[1]) { toast('电脑也觉得这手不错'); break; }
         toast('正在推演…');

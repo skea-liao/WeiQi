@@ -23,6 +23,13 @@
     return h + v + '角';
   }
 
+  /* 棋子坐标名：列 A..H、J..T（跳过 I），行号自上而下 1 基。x,y 为 0 基棋盘坐标。 */
+  function coordName(size, x, y) {
+    var letters = 'ABCDEFGHJKLMNOPQRST';
+    var col = x < letters.length ? x : letters.length - 1;
+    return letters.charAt(col) + (y + 1);
+  }
+
   /* 相邻且去重后的棋块 [{anchor, group}] */
   function adjacentGroups(board, x, y, color) {
     var out = [], seen = {};
@@ -175,9 +182,9 @@
     };
   }
 
-  function mkNote(type, actor, moveNo) {
+  function mkNote(type, actor, moveNo, size) {
     return {
-      type: type, moveNo: moveNo || 0, actor: actor || 'user',
+      type: type, moveNo: moveNo || 0, actor: actor || 'user', size: size || 0,
       headline: '', detail: '', libs: null, status: 'unsettled',
       keyPoint: null, proof: [], markKind: 'ring', tone: 'neutral', at: null
     };
@@ -195,6 +202,10 @@
   function speak(note) {
     if (!note || !note.headline || !note.detail) return null;
     if (!hasDigit(note.headline + note.detail)) return null;
+    /* 关键点位带坐标名，讲稿里可直接指位（如「要点 C4」） */
+    if (note.keyPoint && note.size) {
+      note.detail += '（要点 ' + coordName(note.size, note.keyPoint[0], note.keyPoint[1]) + '）';
+    }
     return note;
   }
 
@@ -207,7 +218,7 @@
     if (!f) return null;
     var actor = opts.actor || (color === BLACK ? 'user' : 'ai');
     var who = cname(color), foe = cname(other(color));
-    var note = mkNote('move', actor, opts.moveNo);
+    var note = mkNote('move', actor, opts.moveNo, board.length);
     note.at = [f.x, f.y];
     note.libs = f.ownLibs;
 
@@ -324,7 +335,7 @@
       if (libs === 1) atari.push(g);
       else if (libs >= 2 && libs <= 4 && countTrueEyes(board, g).length < 2) unsettled.push(g);
     }
-    var note = mkNote('situation', 'user', opts.moveNo);
+    var note = mkNote('situation', 'user', opts.moveNo, board.length);
 
     /* 一口气的棋：能提就提（对方），不能提就救（自己） */
     if (atari.length) {
@@ -396,7 +407,7 @@
     var anchors = f.anchors || [];
     var state = f.state || 'pending';
     var ax, ay, g;
-    var note = mkNote('situation', 'user', 0);
+    var note = mkNote('situation', 'user', 0, board.length);
 
     if (state === 'achieved') {
       note.headline = '目标达成';
@@ -623,6 +634,84 @@
       advice += ' 这是本场最大失分点，下一步建议专练「先数气，再落子」。';
     }
 
+    /* 按新字段生成补充评价（旧字段整体保留，仅追加，不覆盖）。 */
+    function entryAt(moveNo) {
+      for (var i = 0; i < timeline.length; i++) if (timeline[i].moveNo === moveNo) return timeline[i];
+      return null;
+    }
+    function patternOf(boardBefore, move, color) {
+      var f = detectPattern(boardBefore, move, color);
+      return f.length ? f[0] : null;
+    }
+    function countBad(list) {
+      var n = 0;
+      for (var i = 0; i < list.length; i++) if (list[i].verdict === 'bad') n++;
+      return n;
+    }
+
+    /* topLosses：按严重度排序的失分点 Top3，带实际坐标、推荐坐标与人话。 */
+    var topLosses = [];
+    for (var mi = 0; mi < mistake.length; mi++) {
+      var e = entryAt(mistake[mi].moveNo);
+      if (!e) continue;
+      var pat = patternOf(e.boardBefore, e.move, e.color);
+      topLosses.push({
+        moveNo: mistake[mi].moveNo,
+        text: mistake[mi].text,
+        severity: (pat && pat.severity === 'slow') ? 'slow' : 'mistake',
+        coords: [e.move[0], e.move[1]],
+        recommended: pat ? { x: pat.fix[0], y: pat.fix[1] } : null,
+        pattern: pat ? pat.pattern : null
+      });
+    }
+    topLosses.sort(function (a, b) {
+      var wa = a.severity === 'mistake' ? 0 : 1, wb = b.severity === 'mistake' ? 0 : 1;
+      if (wa !== wb) return wa - wb;
+      return a.moveNo - b.moveNo;
+    });
+    topLosses = topLosses.slice(0, 3);
+
+    /* themes：失分点按规则模式聚类。 */
+    var themeMap = {
+      'sacrifice': '送吃送子', 'missed-atari': '漏打吃', 'suicide': '撞气自杀',
+      'missed-capture': '漏提子', 'edge-split': '拆边一线'
+    };
+    var themes = {};
+    for (var ti = 0; ti < topLosses.length; ti++) {
+      var lab = themeMap[topLosses[ti].pattern] || '其他失误';
+      themes[lab] = (themes[lab] || 0) + 1;
+    }
+    themes = Object.keys(themes).map(function (k) { return { label: k, count: themes[k] }; })
+      .sort(function (a, b) { return b.count - a.count; });
+    themes = themes.slice(0, 5);
+
+    /* phaseTrending：仅对局进行过完整 15%（约 28 手）后才有趋势，标注「粗略」。 */
+    var phaseTrending = null;
+    var total = timeline.length;
+    if (total >= Math.ceil(190 * 0.15)) {
+      var half = Math.ceil(total / 2);
+      var firstBad = countBad(timeline.slice(0, half));
+      var secondBad = countBad(timeline.slice(half));
+      phaseTrending = {
+        rough: true,
+        firstBad: firstBad,
+        secondBad: secondBad,
+        trend: secondBad <= firstBad ? '后段失误减少，趋势向好' : '后段失误不减，需重点回查后段处理'
+      };
+    }
+
+    if (topLosses.length) {
+      advice += ' 诊断还定位到 ' + topLosses.length + ' 处主要失分点（' + topLosses.map(function (p) {
+        return '第 ' + p.moveNo + ' 手' + (p.pattern ? '（' + p.pattern + '）' : '');
+      }).join('、') + '）：' + topLosses.map(function (p) {
+        return p.moveNo + ' 实际在' + coordName(size, p.coords[0], p.coords[1]) +
+          (p.recommended ? '、建议改在' + coordName(size, p.recommended.x, p.recommended.y) : '') + '（' + p.text + '）';
+      }).join('；') + '。';
+    }
+    if (phaseTrending) {
+      overall += ' 趋势（粗略）：' + phaseTrending.trend + '。';
+    }
+
     return {
       size: size,
       timeline: timeline,
@@ -632,9 +721,210 @@
         total: moves.length,
         highlights: highlight.slice(0, 4),
         mistakes: mistake.slice(0, 4),
-        aiGood: aiGood.slice(0, 4)
+        aiGood: aiGood.slice(0, 4),
+        phaseTrending: phaseTrending,
+        topLosses: topLosses,
+        themes: themes
       }
     };
+  }
+
+  /* 五类初学者错误规则库（高可信，输出带坐标的模式结果）。
+   * 规则只判事实（气数、提子、是否被切、是否在一线），不判死活结论；
+   * 每条带 fix（正确落点）与 fixPV（修复动作序列）。 */
+  function mkPattern(pattern, severity, text, f, fix, fixPV) {
+    return {
+      pattern: pattern, severity: severity,
+      fix: fix, fixPV: fixPV, text: text, at: [f.x, f.y]
+    };
+  }
+
+  function detectPattern(board, move, color) {
+    var out = [];
+    var f = classifyMove(board, move, color, {});
+    if (!f) {
+      /* 落子非法（自杀着）时 classifyMove 返回 null，直接按自杀着报出 */
+      var pr = Go.play(board, move[0], move[1], color, {});
+      if (pr && pr.ok === false && pr.reason === 'suicide') {
+        out.push(mkPattern('suicide', 'mistake',
+          '这手撞在自己方的气里直接被提：自己 0 口气。先别下这手，换个有气的点。',
+          { x: move[0], y: move[1] }, [move[0], move[1]], [[move[0], move[1]]]));
+      }
+      return out;
+    }
+    var at = [f.x, f.y];
+    var oppName = cname(other(color));
+    var captured = f.captured, ownLibs = f.ownLibs;
+
+    /* 撞气自杀：落子后自己 0 口气（自杀着，引擎判非法） */
+    if (captured === 0 && ownLibs === 0) {
+      out.push(mkPattern('suicide', 'mistake',
+        '这手撞在自己方的气里直接被提：自己 0 口气。先别下这手，换个有气的点。', f, [f.x, f.y], [[f.x, f.y]]));
+    }
+
+    /* 漏打吃：对方已有 1 气块却没立刻提掉 */
+    if (captured === 0 && f.atariOpp.length) {
+      var a1 = f.atariOpp[0];
+      out.push(mkPattern('missed-atari', 'mistake',
+        '对方这 ' + a1.stones + ' 颗棋只剩 1 口气，现在就去提：在' + coordName(board.length, a1.lib[0], a1.lib[1]) + '落子即可提掉。', f, a1.lib, [a1.lib]));
+    }
+
+    /* 漏提：盘上对方有低气（≤2 气）的块却没去收（与漏打吃区分：未处于 1 气） */
+    if (captured === 0 && f.atariOpp.length === 0 && typeof Go.collectGroups === 'function') {
+      var allGroups = Go.collectGroups(board);
+      var lowFix = null, lowLibs = Infinity;
+      for (var gi = 0; gi < allGroups.length; gi++) {
+        var gg = allGroups[gi];
+        if (gg.color !== other(color) || gg.liberties.length > 2) continue;
+        if (gg.liberties.length < lowLibs) {
+          lowLibs = gg.liberties.length;
+          lowFix = gg.liberties.length ? [gg.liberties[0][0], gg.liberties[0][1]] : [gg.stones[0][0], gg.stones[0][1]];
+        }
+      }
+      if (lowFix) {
+        out.push(mkPattern('missed-capture', 'mistake',
+          '盘上这处' + oppName + '棋只剩 ' + lowLibs + ' 口气，你却没去收气提掉：在' + coordName(board.length, lowFix[0], lowFix[1]) + '落子即可。', f, lowFix, [lowFix]));
+      }
+    }
+
+    var edgeSplit = false;
+
+    /* 拆边一线：插在对方棋形中间分成两块，且落子点在一线（第一行或第一列） */
+    if (f.cut && (f.x === 0 || f.y === 0)) {
+      edgeSplit = true;
+      var oppAdj = adjacentGroups(board, f.x, f.y, other(color));
+      var cFix = null;
+      if (oppAdj.length >= 2) {
+        var g2 = oppAdj[1].group;
+        for (var li = 0; li < g2.liberties.length; li++) {
+          var lp = g2.liberties[li];
+          if (lp[0] === 0 || lp[1] === 0) { cFix = [lp[0], lp[1]]; break; }
+        }
+        if (!cFix) cFix = g2.liberties.length ? [g2.liberties[0][0], g2.liberties[0][1]] : [g2.stones[0][0], g2.stones[0][1]];
+      }
+      out.push(mkPattern('edge-split', 'slow',
+        '拆边落在了一线：这手把' + oppName + '棋割成 ' + oppAdj.length + ' 块，应走' + coordName(board.length, cFix[0], cFix[1]) + '把两块接回来。', f, cFix, [cFix]));
+    }
+
+    /* 送吃：自己落子后只剩 1 口气，却没提掉对方任何子（白白送出去）；拆边一线已报则不再叠加 */
+    if (!edgeSplit && captured === 0 && ownLibs === 1 && f.atariOpp.length === 0) {
+      var own = Go.groupAt(f.boardAfter, f.x, f.y);
+      var fix = own && own.liberties.length ? own.liberties[0] : [f.x, f.y];
+      out.push(mkPattern('sacrifice', 'mistake',
+        '这手把' + oppName + '的提子机会送了出去：自己只剩 ' + ownLibs + ' 口气。先别送，在' + coordName(board.length, fix[0], fix[1]) + '连出或找活路。', f, fix, [fix]));
+    }
+
+    return out;
+  }
+
+  /* 双轨诊断：规则库优先（高可信），规则库未命中时用现有 AI 的 easy 档做参照兜底。
+   * 失败返回 null，由调用方走旧事实描述兜底；推荐一律称「电脑推荐」，不含「正手」字样。
+   * @param {Array<Array<number>>} board 落子前棋盘
+   * @param {Array} move [x,y]
+   * @param {number} color 落子方
+   * @param {Object} [opts] { moveNo }
+   * @returns {Object|null} 诊断结果；规则未命中且引擎参照不可用或未给出时返回 null */
+  function diagnoseMove(board, move, color, opts) {
+    opts = opts || {};
+    var x = move[0], y = move[1];
+
+    var rules = detectPattern(board, move, color);
+    if (rules.length) {
+      var r = rules[0];
+      return {
+        verdict: r.severity === 'slow' ? 'slow' : 'mistake',
+        pattern: r.pattern,
+        fix: { x: r.fix[0], y: r.fix[1] },
+        fixPV: [r.fix],
+        reason: r.text,
+        ref: null,
+        killed: 0,
+        source: 'rules'
+      };
+    }
+
+    var GoAI = global.GoAI;
+    if (GoAI && typeof GoAI.chooseMove === 'function') {
+      var ref = GoAI.chooseMove(board, color, { difficulty: 'easy' });
+      if (ref) {
+        var dx = Math.abs(ref.x - x), dy = Math.abs(ref.y - y);
+        var dist = Math.max(dx, dy);
+        var killF = classifyMove(board, move, color, {});
+        var killed = killF && killF.ownLibs <= 1 && killF.captured === 0 ? 3 : 0;
+        var verdict;
+        if (ref.x === x && ref.y === y) verdict = 'good';
+        else if (dist <= 2) verdict = 'solid';
+        else if (dist <= 6) verdict = 'slow';
+        else verdict = killed >= 3 ? 'blunder' : 'mistake';
+        var coord = coordName(board.length, ref.x, ref.y);
+        return {
+          verdict: verdict,
+          pattern: null,
+          fix: { x: ref.x, y: ref.y },
+          fixPV: [ref],
+          reason: '电脑推荐落子 ' + coord +
+            (ref.x === x && ref.y === y ? '，与你的手一致，这手很稳。'
+              : '（与你差 ' + dist + ' 档），这手偏保守，参考电脑建议。'),
+          ref: { x: ref.x, y: ref.y },
+          killed: killed,
+          source: 'ai'
+        };
+      }
+    }
+    return null;
+  }
+
+  /* 时间线诊断：按需抢占当前查看手 ±2，之后每批 2 手（切换手号重算新窗口），
+   * 计算走 Coach.later 分帧，未算完由调用方显示「分析中…」。
+   * @param {Object} rev 复盘结果（含 timeline）
+   * @param {Object} opts { index, onBatch }
+   * @returns {Object} { analyzing, items } */
+  function diagnoseTimeline(rev, opts) {
+    opts = opts || {};
+    var timeline = rev && rev.timeline ? rev.timeline : [];
+    var index = typeof opts.index === 'number' ? opts.index : 0;
+    var items = [];
+    var lo = Math.max(0, index - 2);
+    var hi = Math.min(timeline.length - 1, index + 2);
+    for (var i = lo; i <= hi; i++) {
+      items.push({
+        moveNo: timeline[i].moveNo,
+        color: timeline[i].color,
+        result: null,
+        item: timeline[i]
+      });
+    }
+    var analyzing = true;
+
+    function finishState(state) {
+      if (typeof opts.onBatch === 'function') opts.onBatch(state);
+    }
+
+    function run() {
+      var doneCount = 0;
+      var batches = [];
+      for (var j = 0; j < items.length; j += 2) batches.push(items.slice(j, j + 2));
+      function nextBatch(bi) {
+        if (bi >= batches.length) {
+          analyzing = false;
+          finishState({ done: true, items: items });
+          return;
+        }
+        var b = batches[bi];
+        later(function () {
+          for (var k = 0; k < b.length; k++) {
+            var e = b[k].item;
+            b[k].result = diagnoseMove(e.boardBefore, e.move, e.color, { moveNo: e.moveNo });
+            doneCount++;
+          }
+          finishState({ done: doneCount === items.length, items: items });
+          nextBatch(bi + 1);
+        });
+      }
+      nextBatch(0);
+    }
+    run();
+    return { analyzing: analyzing, items: items };
   }
 
   /* 异步封装：教练计算放到下一帧，避免卡住落子动画 */
@@ -664,6 +954,10 @@
     reviewGame: reviewGame,
     later: later,
     askTarget: askTarget,
-    zoneName: zoneName
+    zoneName: zoneName,
+    coordName: coordName,
+    detectPattern: detectPattern,
+    diagnoseMove: diagnoseMove,
+    diagnoseTimeline: diagnoseTimeline
   };
 })(typeof window !== 'undefined' ? window : globalThis);
