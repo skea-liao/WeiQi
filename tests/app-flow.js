@@ -356,6 +356,58 @@ async function main() {
     });
   })();
 
+  /* ---------- 场景六：复盘讲评渲染回归（F4/F6/F7 渲染层） ---------- */
+  await (async function () {
+    /* 黑第 7 手 (1,1)：白第 2/4/6 手占 (0,1)(2,1)(1,0) 三面包围，落子后只剩 1 口气
+       → 送吃（sacrifice），进 mistakes/topLosses，诊断卡判 mistake 标红。 */
+    await bootWith(
+      JSON.stringify({ v: 2, name: '讲评棋', lessons: {}, levels: {}, stats: { moves: 0, captures: 0 }, last: { screen: 'home' } }),
+      JSON.stringify({
+        v: 1, settings: { size: 5, difficulty: 'easy' }, current: null,
+        records: [{
+          at: Date.now(), size: 5, difficulty: 'easy', result: 'loss', reason: 'score',
+          moves: 7, line: [[3, 3], [0, 1], [4, 4], [2, 1], [0, 4], [1, 0], [1, 1]],
+          black: 8, white: 7, komi: 0
+        }]
+      })
+    );
+
+    await t('渲染无双重转义：诊断定位块中文映射、无字面 span/英文标识', async function () {
+      clickAct('tab-review');
+      doc.querySelector('[data-act="record-open"]').click();
+      await sleep(400);
+      var sum = $('.review-summary');
+      assert.ok(sum, '应渲染综合评价区');
+      var txt = sum.textContent;
+      assert.ok(txt.indexOf('<span') < 0, '不应出现转义后的字面 span 标签：' + txt);
+      assert.ok(txt.indexOf('sacrifice') < 0 && txt.indexOf('missed-capture') < 0, '不应露出英文 pattern 标识：' + txt);
+      assert.ok(txt.indexOf('送吃送子') >= 0, 'pattern 应映射为中文：' + txt);
+    });
+
+    await t('blunder 标红：问题手诊断卡带 bad 类（blunder 与 mistake/slow 同分支）', async function () {
+      /* 翻到第 7 手（送吃），诊断卡按当前手渲染 */
+      var pill7 = doc.querySelector('[data-act="review-goto"][data-i="6"]');
+      assert.ok(pill7, '应有第 7 手时间轴');
+      pill7.click();
+      var card = null;
+      var deadline = Date.now() + 1500;
+      for (;;) {
+        card = $('.diag-card');
+        if (card && !card.classList.contains('analyzing')) break;
+        if (Date.now() > deadline) break;
+        await sleep(30);
+      }
+      assert.ok(card, '诊断卡应渲染完成');
+      assert.ok(card.classList.contains('bad'), '问题手诊断卡应标红，实际 class=' + card.className);
+    });
+
+    await t('mistakes 带坐标：你的问题块渲染「第 N 手（坐标）」', function () {
+      var block = $('.rs-block.bad');
+      assert.ok(block, '应渲染你的问题块');
+      assert.ok(block.textContent.indexOf('第 7 手（B4）') >= 0, '问题条目应带坐标：' + block.textContent);
+    });
+  })();
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }
