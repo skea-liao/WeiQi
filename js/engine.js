@@ -563,6 +563,118 @@
     return dead;
   }
 
+  /* ---------- 局面静态评估（教学向，9/13/19 统一口径） ---------- */
+  /* diff = black - white（含贴目）。轻量：清死子 → 数子数空 → 中立区按影响力分配 → 厚薄微调。
+   * opts.light 跳过第 4 步厚薄微调。按 Go.encode 缓存，目标 ≤3ms/次。 */
+  var _evalCache = {};
+  var _evalCacheKeys = [];
+  function evaluatePosition(board, komi, opts) {
+    opts = opts || {};
+    var n = board.length;
+    var key = Go.encode(board) + '|' + (komi || 0) + '|' + (opts.light ? 1 : 0);
+    if (Object.prototype.hasOwnProperty.call(_evalCache, key)) return _evalCache[key];
+
+    var b = board.map(function (r) { return r.slice(); });
+    /* 1. 清死子（轻量静态版：仅移除 0 气块，不做 findDeadStones 搜索） */
+    var dead = 0, removed = true;
+    while (removed) {
+      removed = false;
+      for (var y = 0; y < n && !removed; y++) {
+        for (var x = 0; x < n && !removed; x++) {
+          var c = b[y][x];
+          if (c === EMPTY) continue;
+          if (Go.libertyCount(b, x, y) === 0) {
+            var g0 = Go.groupAt(b, x, y);
+            g0.stones.forEach(function (s) { b[s[1]][s[0]] = EMPTY; });
+            dead += g0.stones.length;
+            removed = true;
+          }
+        }
+      }
+    }
+
+    /* 2. 影响力图：己方棋子向四周贡献 1/(1+r)，半径 K=5 截断（切比雪夫距离） */
+    var K = 5;
+    var infl = [];
+    for (var yy = 0; yy < n; yy++) infl.push(new Array(n).fill(0));
+    var blacks = [], whites = [];
+    for (var y2 = 0; y2 < n; y2++) {
+      for (var x2 = 0; x2 < n; x2++) {
+        if (b[y2][x2] === BLACK) blacks.push([x2, y2]);
+        else if (b[y2][x2] === WHITE) whites.push([x2, y2]);
+      }
+    }
+    function addInfl(stones, sign) {
+      stones.forEach(function (s) {
+        for (var dy = -K; dy <= K; dy++) {
+          for (var dx = -K; dx <= K; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            var r = Math.max(Math.abs(dx), Math.abs(dy));
+            if (r > K) continue;
+            var nx = s[0] + dx, ny = s[1] + dy;
+            if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
+            infl[ny][nx] += sign / (1 + r);
+          }
+        }
+      });
+    }
+    addInfl(blacks, 1);
+    addInfl(whites, -1);
+
+    /* 3. 数子数空 + 中立区按影响力归属 */
+    var blackStones = 0, whiteStones = 0, blackTerritory = 0, whiteTerritory = 0, neutral = 0;
+    for (var y3 = 0; y3 < n; y3++) {
+      for (var x3 = 0; x3 < n; x3++) {
+        var c3 = b[y3][x3];
+        if (c3 === BLACK) blackStones++;
+        else if (c3 === WHITE) whiteStones++;
+        else {
+          var v = infl[y3][x3];
+          if (v > 0.5) blackTerritory++;
+          else if (v < -0.5) whiteTerritory++;
+          else neutral++;
+        }
+      }
+    }
+
+    /* 4. 厚薄微调（气/连接小权重），light 跳过 */
+    var blackThick = 0, whiteThick = 0;
+    if (!opts.light) {
+      function thickness(color) {
+        var total = 0, seen = {};
+        for (var y4 = 0; y4 < n; y4++) {
+          for (var x4 = 0; x4 < n; x4++) {
+            if (b[y4][x4] !== color) continue;
+            var g = Go.groupAt(b, x4, y4);
+            var key2 = g.stones[0].join(',');
+            if (seen[key2]) continue;
+            seen[key2] = true;
+            var libs = Go.libertyCount(b, g.stones[0][0], g.stones[0][1]);
+            var conn = g.stones.length - 1;
+            total += libs * 0.4 + conn * 0.3;
+          }
+        }
+        return total;
+      }
+      blackThick = thickness(BLACK) * 0.25;
+      whiteThick = thickness(WHITE) * 0.25;
+    }
+
+    var black = blackStones + blackTerritory + blackThick;
+    var white = whiteStones + whiteTerritory + (komi || 0) + whiteThick;
+    var result = {
+      black: black, white: white, diff: black - white, dead: dead, neutral: neutral,
+      blackTerritory: blackTerritory, whiteTerritory: whiteTerritory,
+      blackStones: blackStones, whiteStones: whiteStones
+    };
+    if (_evalCacheKeys.length > 400) {
+      delete _evalCache[_evalCacheKeys.shift()];
+    }
+    _evalCache[key] = result;
+    _evalCacheKeys.push(key);
+    return result;
+  }
+
   /**
    * 终局数子。先移除死子，再数子与空。
    * @param {Object} [deadSet] 由 findDeadStones 得到的死子映射；不传则退回内置启发式。
@@ -708,6 +820,7 @@
     analyzeLife: analyzeLife,
     findDeadStones: findDeadStones,
     estimateScore: estimateScore,
+    evaluatePosition: evaluatePosition,
     legalMoves: legalMoves,
     encode: encode,
     decode: decode

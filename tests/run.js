@@ -239,5 +239,33 @@ t('estimateScore：传入 deadSet 优先移除死子', function () {
   assert.ok(after.black < before.black, '死子不应计入黑方活子与地');
 });
 
+console.log('engine · 局面静态评估 evaluatePosition');
+t('evaluatePosition：已知简单局面 diff 方向与死子数', function () {
+  var b = board(9, [[0, 0], [1, 0], [2, 0], [0, 1], [0, 2], [1, 2]], [[8, 8], [7, 8]]);
+  var ep = Go.evaluatePosition(b, 0, { light: false });
+  assert.ok(ep.diff > 0, '黑多子应领先');
+  assert.strictEqual(ep.dead, 0, '无死子');
+  assert.ok(ep.blackStones === 6 && ep.whiteStones === 2, '子数正确');
+});
+t('evaluatePosition：轻量模式跳过厚薄微调', function () {
+  var b = board(9, [[0, 0], [1, 0], [2, 0], [0, 1], [0, 2], [1, 2]], [[8, 8], [7, 8]]);
+  var full = Go.evaluatePosition(b, 0, { light: false });
+  var light = Go.evaluatePosition(b, 0, { light: true });
+  assert.ok(full.black >= light.black && full.white >= light.white, '厚薄微调只增不减');
+  assert.strictEqual(full.dead, light.dead, '死子口径一致');
+});
+t('evaluatePosition：单方包围空计入己方地，双方接触空为中立', function () {
+  /* 黑围住左上一块独立空（无白子接触） */
+  var black = [[0, 0], [1, 0], [0, 1], [0, 2], [0, 3], [0, 4], [1, 4], [2, 4], [3, 4], [4, 4], [4, 3], [4, 2], [4, 1], [4, 0], [3, 0], [2, 0]];
+  var b = board(9, black, []);
+  var ep = Go.evaluatePosition(b, 0, { light: true });
+  assert.ok(ep.blackTerritory > 0, '单方包围的空应计入黑地');
+  assert.strictEqual(ep.whiteTerritory, 0, '白无子无地');
+  /* 双方接触的空（黑左上、白右下，中间大片中立） */
+  var b2 = board(9, [[0, 0], [1, 0], [0, 1]], [[8, 8], [7, 8], [8, 7]]);
+  var ep2 = Go.evaluatePosition(b2, 0, { light: true });
+  assert.ok(ep2.neutral > 0, '双方接触的大片空应为中立');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

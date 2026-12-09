@@ -10,9 +10,9 @@
 
   /* 三档难度：入门会漏招，进阶稳定，挑战会算一步 */
   var CONFIG = {
-    easy:   { noise: 28, topK: 9, greedy: 0.32, missCapture: 0.50, missSave: 0.60, missLife: 0.65, lookahead: false, lifeW: 0 },
-    normal: { noise: 10, topK: 4, greedy: 0.72, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1 },
-    hard:   { noise: 3,  topK: 2, greedy: 0.95, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1 }
+    easy:   { noise: 28, topK: 9, greedy: 0.32, missCapture: 0.50, missSave: 0.60, missLife: 0.65, lookahead: false, lifeW: 0, search: false, searchNodes: 0 },
+    normal: { noise: 10, topK: 4, greedy: 0.72, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, search: false, searchNodes: 0 },
+    hard:   { noise: 3,  topK: 2, greedy: 0.95, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, search: true,  searchNodes: 300 }
   };
 
   function inBounds(board, x, y) {
@@ -346,6 +346,73 @@
     return { score: score, x: x, y: y };
   }
 
+  /* 2 层对抗搜：对我方前 8 候选 → 对方最佳应（启发式 top3）→ 我方再下（top1），
+   * 叶子 = evaluatePosition（整盘 diff）+ 启发式。节点 ≤ budget，超时/超节点自动跳过不阻塞落子。 */
+  function adversarialSearch(board, color, cfg, evalOpts, ranked, budget, komi) {
+    var top = ranked.slice(0, 8);
+    if (!top.length) return null;
+    var nodes = 0;
+    var start = Date.now();
+    function timeUp() { return nodes > budget || (Date.now() - start) > 450; }
+    /* 启发式排序某色的候选（轻量） */
+    function rankFor(bd, col) {
+      var st = stoneList(bd);
+      var cs = candidates(bd, st, col, null);
+      var lo = {};
+      for (var k in evalOpts) lo[k] = evalOpts[k];
+      lo.light = true;
+      var arr = [];
+      for (var i = 0; i < cs.length; i++) {
+        var e = evaluate(bd, cs[i], col, lo);
+        if (e) arr.push(e);
+      }
+      arr.sort(function (a, b) { return b.score - a.score; });
+      return arr;
+    }
+    /* 叶子整盘评估（我方视角 diff） */
+    function leaf(bd) {
+      nodes++;
+      var ep = Go.evaluatePosition(bd, komi || 0, { light: true });
+      return ep.diff;
+    }
+    var opp = color === BLACK ? WHITE : BLACK;
+    var best = null, bestVal = -Infinity;
+    for (var m = 0; m < top.length; m++) {
+      if (timeUp()) break;
+      var mv = top[m];
+      /* 战术启发式（完整评估，含死活/威胁）作为主信号 */
+      var heur = evaluate(board, mv, color, evalOpts);
+      var heurScore = heur ? heur.score : 0;
+      var r1 = Go.play(board, mv.x, mv.y, color);
+      if (!r1.ok) continue;
+      var oppCands = rankFor(r1.board, opp).slice(0, 3);
+      var myVal = -Infinity;
+      for (var o = 0; o < oppCands.length; o++) {
+        if (timeUp()) { myVal = myVal === -Infinity ? 0 : myVal; break; }
+        var ov = oppCands[o];
+        var r2 = Go.play(r1.board, ov.x, ov.y, opp);
+        if (!r2.ok) continue;
+        var myCands = rankFor(r2.board, color).slice(0, 1);
+        var leafVal = leaf(r2.board);
+        var bestMy = -Infinity;
+        for (var mm = 0; mm < myCands.length; mm++) {
+          var r3 = Go.play(r2.board, myCands[mm].x, myCands[mm].y, color);
+          if (!r3.ok) continue;
+          var v = leaf(r3.board) + myCands[mm].score * 0.1;
+          if (v > bestMy) bestMy = v;
+        }
+        if (bestMy === -Infinity) bestMy = leafVal;
+        /* 对方最小化我方收益 */
+        if (bestMy < myVal || myVal === -Infinity) myVal = bestMy;
+      }
+      if (myVal === -Infinity) myVal = leaf(r1.board);
+      /* 战术启发式为主、整盘评估为辅：避免对抗搜覆盖掉吃子/救棋等强战术手 */
+      var final = heurScore + 5 * myVal;
+      if (final > bestVal) { bestVal = final; best = mv; }
+    }
+    return best ? { x: best.x, y: best.y, score: bestVal } : null;
+  }
+
   /**
    * 选择一手。
    * @returns {{x:number,y:number}|null} null 表示停一手
@@ -391,6 +458,12 @@
     if (!ranked.length) return null;
     ranked.sort(function (a, b) { return b.score - a.score; });
 
+    /* 高级/挑战开启 2 层对抗搜：用整盘评估在启发式前 8 候选里修正选点 */
+    if (cfg.search) {
+      var searchPick = adversarialSearch(board, color, cfg, evalOpts, ranked, cfg.searchNodes, opts.komi);
+      if (searchPick) return { x: searchPick.x, y: searchPick.y };
+    }
+
     var deepCount = Math.min(ranked.length, Math.max(cfg.topK, DEEP_MIN));
     var scored = [];
     for (var j = 0; j < deepCount; j++) {
@@ -422,6 +495,7 @@
     estimate: function (board, komi, deadSet) { return Go.estimateScore(board, komi, deadSet); },
     legalMoves: function (board, color, koPoint) { return Go.legalMoves(board, color, koPoint); },
     groupStatus: function (board, x, y) { return Go.groupStatus(board, x, y); },
-    hoshi: hoshi
+    hoshi: hoshi,
+    _evaluate: evaluate
   };
 })(typeof window !== 'undefined' ? window : globalThis);
