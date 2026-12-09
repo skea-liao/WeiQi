@@ -1309,6 +1309,7 @@
     patternLabel: patternLabel,
     detectPattern: detectPattern,
     diagnoseMove: diagnoseMove,
-    diagnoseTimeline: diagnoseTimeline
+    diagnoseTimeline: diagnoseTimeline,
+    clearDiagSessions: function () { diagSessions.clear(); }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.1.5';
+  var APP_VERSION = '3.1.6';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -2868,15 +2868,27 @@
     setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 2600);
   }
 
-  /* 复盘诊断：按当前查看手抢占窗口（±2 优先，其余每批 2 手），翻手时重算新窗口 */
+  /* 复盘诊断：按当前查看手抢占窗口（±2 优先，其余每批 2 手），翻手时重算新窗口。
+   * 只在「当前查看手的诊断从无到有」或「全部算完」时 render，其余批次静默后台算，
+   * 避免每批全页重绘导致闪烁/滚动丢失/评价突然蹦出。 */
   function diagnoseAroundCurrent() {
     if (!reviewState.rev) return;
+    var prevItems = (reviewState.diagnose && reviewState.diagnose.items) || [];
+    var prevCurResult = null;
+    for (var pi = 0; pi < prevItems.length; pi++) {
+      if (prevItems[pi].moveNo === reviewState.index + 1) { prevCurResult = prevItems[pi].result; break; }
+    }
     Coach.diagnoseTimeline(reviewState.rev, {
       index: reviewState.index,
       onBatch: function (state) {
         var done = !!(state && state.done);
-        reviewState.diagnose = { analyzing: !done, items: state ? state.items : [] };
-        render();
+        var items = state ? state.items : [];
+        var curResult = null;
+        for (var ci = 0; ci < items.length; ci++) {
+          if (items[ci].moveNo === reviewState.index + 1) { curResult = items[ci].result; break; }
+        }
+        reviewState.diagnose = { analyzing: !done, items: items };
+        if (curResult !== prevCurResult || done) render();
       }
     });
   }
@@ -2937,6 +2949,8 @@
     reviewState.keyPoint = null;
     reviewState.alt = null;
     reviewState.record = null;
+    reviewState.rev = null;
+    if (typeof Coach !== 'undefined' && Coach.clearDiagSessions) Coach.clearDiagSessions();
     if (rec) {
       game = liveGameBeforeReview;
       liveGameBeforeReview = null;
@@ -3356,8 +3370,18 @@
         (rs.timeline[i].illegal ? ' bad' : '') + '" data-act="review-goto" data-i="' + i + '">' + (i + 1) + '</button>';
     }
     if (!pills) pills = '<span class="rv-empty">还没有落子</span>';
+    /* 先算当前手诊断结果：诊断就绪时只显示诊断卡，不重复显示单手笔记 */
+    var diagResult = null;
+    if (entry && !entry.illegal && entry.move && reviewState.diagnose) {
+      var ditems0 = reviewState.diagnose.items || [];
+      for (var di0 = 0; di0 < ditems0.length; di0++) {
+        if (ditems0[di0].moveNo === rs.index + 1) { diagResult = ditems0[di0].result; break; }
+      }
+    }
     var noteHtml;
-    if (entry && entry.illegal) {
+    if (diagResult) {
+      noteHtml = '';
+    } else if (entry && entry.illegal) {
       noteHtml = '<div class="note-card">这一手当时没能落子。</div>';
     } else if (entry && entry.note) {
       var n = entry.note;
@@ -3383,25 +3407,18 @@
     }
     /* 按手诊断结果：当前手有诊断结果则展示，未算完显示「分析中…」占位 */
     var diagHtml = '';
-    if (entry && !entry.illegal && entry.move && reviewState.diagnose) {
-      var ditems = reviewState.diagnose.items || [];
-      var diag = null;
-      for (var di = 0; di < ditems.length; di++) {
-        if (ditems[di].moveNo === rs.index + 1) { diag = ditems[di].result; break; }
-      }
-      if (diag) {
-        var dcls = (diag.verdict === 'mistake' || diag.verdict === 'slow' || diag.verdict === 'blunder') ? 'bad' : (diag.verdict === 'good' ? 'good' : '');
-        diagHtml = '<div class="coach-card rv-hint ' + dcls + ' diag-card">' +
-          '<div class="coach-head">诊断 · 第 ' + (rs.index + 1) + ' 手</div>' +
-          '<div class="coach-line">' + esc(diag.reason) + '</div>' +
-          (diag.fix ? '<div class="coach-detail">建议改在' + Coach.coordName(rs.size, Array.isArray(diag.fix) ? diag.fix[0] : diag.fix.x, Array.isArray(diag.fix) ? diag.fix[1] : diag.fix.y) + '。</div>' : '') +
-          '</div>';
-      } else if (reviewState.diagnose.analyzing) {
-        diagHtml = '<div class="coach-card rv-hint diag-card analyzing">' +
-          '<div class="coach-head">诊断 · 第 ' + (rs.index + 1) + ' 手</div>' +
-          '<div class="coach-line rs-analyzing">正在分析这一手与周围的走法，稍后给出评价。</div>' +
-          '</div>';
-      }
+    if (diagResult) {
+      var dcls = (diagResult.verdict === 'mistake' || diagResult.verdict === 'slow' || diagResult.verdict === 'blunder') ? 'bad' : (diagResult.verdict === 'good' ? 'good' : '');
+      diagHtml = '<div class="coach-card rv-hint ' + dcls + ' diag-card">' +
+        '<div class="coach-head">诊断 · 第 ' + (rs.index + 1) + ' 手</div>' +
+        '<div class="coach-line">' + esc(diagResult.reason) + '</div>' +
+        (diagResult.fix ? '<div class="coach-detail">建议改在' + Coach.coordName(rs.size, Array.isArray(diagResult.fix) ? diagResult.fix[0] : diagResult.fix.x, Array.isArray(diagResult.fix) ? diagResult.fix[1] : diagResult.fix.y) + '。</div>' : '') +
+        '</div>';
+    } else if (reviewState.diagnose && reviewState.diagnose.analyzing && entry && !entry.illegal && entry.move) {
+      diagHtml = '<div class="coach-card rv-hint diag-card analyzing">' +
+        '<div class="coach-head">诊断 · 第 ' + (rs.index + 1) + ' 手</div>' +
+        '<div class="coach-line rs-analyzing">正在分析这一手与周围的走法，稍后给出评价。</div>' +
+        '</div>';
     }
     var sum = rs.summary;
     function rsBlock(label, items, cls) {
