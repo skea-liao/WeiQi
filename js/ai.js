@@ -57,6 +57,69 @@
    * 候选点：由 Go.legalMoves 给出全部合法点（排除自杀与打劫），再优先保留已有棋子附近的点。
    * 附近点不足时回退到稍远范围，仍不足则用全部合法点，保证吃子点一定在候选内。
    */
+  /* 全局大场点：空区中心、星位、拆边点（己方棋子 2 格外向外拆点）。
+   * 只在「棋子附近 2–3 格」之外追加，不改战术启发式，用于修掉「不会占大场」。 */
+  function bigPoints(board, color) {
+    var n = board.length;
+    var out = [];
+    var seen = {};
+    function add(x, y) {
+      if (x < 0 || y < 0 || x >= n || y >= n) return;
+      if (board[y][x] !== EMPTY) return;
+      var key = x + ',' + y;
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push({ x: x, y: y });
+    }
+    /* 星位（未占） */
+    hoshi(n).forEach(function (h) { add(h[0], h[1]); });
+    /* 拆边点：己方棋子沿直线 2 格外（跳过 1 格）的向外拆点 */
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        if (board[y][x] !== color) continue;
+        for (var d = 0; d < 4; d++) {
+          var mx = x + DIRS[d][0], my = y + DIRS[d][1];
+          var ex = x + DIRS[d][0] * 2, ey = y + DIRS[d][1] * 2;
+          if (mx >= 0 && my >= 0 && mx < n && my < n && board[my][mx] === EMPTY) add(ex, ey);
+        }
+      }
+    }
+    /* 空区中心：每个不少于 4 目的空区取几何中心最近的空点 */
+    var regionSeen = {};
+    for (var ry = 0; ry < n; ry++) {
+      for (var rx = 0; rx < n; rx++) {
+        if (board[ry][rx] !== EMPTY || regionSeen[rx + ',' + ry]) continue;
+        var stack = [[rx, ry]], pts = [];
+        regionSeen[rx + ',' + ry] = true;
+        while (stack.length) {
+          var cur = stack.pop();
+          pts.push(cur);
+          for (var k = 0; k < 4; k++) {
+            var nx = cur[0] + DIRS[k][0], ny = cur[1] + DIRS[k][1];
+            if (!inBounds(board, nx, ny)) continue;
+            if (board[ny][nx] === EMPTY && !regionSeen[nx + ',' + ny]) {
+              regionSeen[nx + ',' + ny] = true;
+              stack.push([nx, ny]);
+            }
+          }
+        }
+        if (pts.length >= 4) {
+          var cx = 0, cy = 0;
+          for (var i = 0; i < pts.length; i++) { cx += pts[i][0]; cy += pts[i][1]; }
+          cx = Math.round(cx / pts.length);
+          cy = Math.round(cy / pts.length);
+          var best = null, bestD = Infinity;
+          for (var j = 0; j < pts.length; j++) {
+            var dd = (pts[j][0] - cx) * (pts[j][0] - cx) + (pts[j][1] - cy) * (pts[j][1] - cy);
+            if (dd < bestD) { bestD = dd; best = pts[j]; }
+          }
+          if (best) add(best[0], best[1]);
+        }
+      }
+    }
+    return out;
+  }
+
   function candidates(board, stones, color, koPoint) {
     var n = board.length;
     if (!stones.length) {
@@ -69,14 +132,24 @@
     });
     function within(p, rad) {
       for (var i = 0; i < stones.length; i++) {
-        if (Math.max(Math.abs(p.x - stones[i][0]), Math.abs(p.y - stones[i][1])) <= rad) return true;
+        var s = stones[i];
+        if (Math.max(Math.abs(p.x - s.x), Math.abs(p.y - s.y)) <= rad) return true;
       }
       return false;
     }
     var near = legal.filter(function (p) { return within(p, 2); });
     if (near.length < 6) near = legal.filter(function (p) { return within(p, 3); });
     if (!near.length) near = legal;
-    return near;
+    /* 追加全局大场点（去重），战术强点仍由 evaluate 排序优先 */
+    var bigSet = {};
+    bigPoints(board, color).forEach(function (b) { bigSet[b.x + ',' + b.y] = true; });
+    var all = near.slice();
+    near.forEach(function (p) { delete bigSet[p.x + ',' + p.y]; });
+    Object.keys(bigSet).forEach(function (key) {
+      var parts = key.split(',');
+      all.push({ x: +parts[0], y: +parts[1] });
+    });
+    return all;
   }
 
   /* 相邻且去重后的棋块锚点 */
@@ -303,10 +376,17 @@
     for (var k in evalOpts) lightOpts[k] = evalOpts[k];
     lightOpts.light = true;
 
+    /* 大场点（空区中心/星位/拆边）轻奖励，使中盘「占大场」能与弱战术手竞争 */
+    var bigSet = {};
+    bigPoints(board, color).forEach(function (b) { bigSet[b.x + ',' + b.y] = true; });
+
     var ranked = [];
     for (var i = 0; i < cands.length; i++) {
       var rl = evaluate(board, cands[i], color, lightOpts);
-      if (rl) ranked.push(rl);
+      if (rl) {
+        if (bigSet[cands[i].x + ',' + cands[i].y]) rl.score += 18;
+        ranked.push(rl);
+      }
     }
     if (!ranked.length) return null;
     ranked.sort(function (a, b) { return b.score - a.score; });
