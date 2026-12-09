@@ -214,7 +214,7 @@ async function main() {
     var rec = gs.records[0];
     assert.strictEqual(rec.reason, 'resign');
     assert.strictEqual(rec.result, 'loss');
-    assert.strictEqual(rec.difficulty, 'easy');
+    assert.strictEqual(rec.difficulty, 'beginner');
   });
 
   clickAct('game-again');
@@ -222,7 +222,7 @@ async function main() {
     var gs = readGameStore();
     assert.deepStrictEqual(gs.current.moves, []);
     assert.strictEqual(gs.current.size, 5);
-    assert.strictEqual(gs.current.difficulty, 'easy');
+    assert.strictEqual(gs.current.difficulty, 'beginner');
   });
 
   /* ---------- 场景四：损坏存档的归一化 ---------- */
@@ -406,6 +406,36 @@ async function main() {
       assert.ok(block, '应渲染你的问题块');
       assert.ok(block.textContent.indexOf('第 7 手（B4）') >= 0, '问题条目应带坐标：' + block.textContent);
     });
+  })();
+
+  /* ---------- 场景七：五档难度 UI 与旧档读取映射 ---------- */
+  await (async function () {
+    await boot({
+      [STATE_KEY]: {
+        v: 2, name: '五档棋', createdAt: Date.now(),
+        lessons: {}, levels: {}, stats: { moves: 0, captures: 0 },
+        last: { screen: 'home' }
+      },
+      [GAME_KEY]: { v: 1, settings: { size: 5, difficulty: 'hard', coachMode: 'auto' }, records: [], current: null }
+    });
+    clickAct('tab-game');
+    await sleep(120);
+    var levels = Array.prototype.map.call(doc.querySelectorAll('[data-act="game-pick-level"]'), function (b) {
+      return b.dataset.level;
+    });
+    assert.deepStrictEqual(levels, ['beginner', 'novice', 'intermediate', 'advanced', 'master']);
+    assert.strictEqual($('[data-act="game-pick-level"][data-level="advanced"]').classList.contains('on'), true,
+      '旧档 hard 读取应归一为高级（advanced 高亮）');
+    var chipAdv = doc.querySelector('[data-act="game-pick-level"][data-level="advanced"]');
+    chipAdv.click();
+    await sleep(120);
+    var gs2 = readGameStore();
+    assert.strictEqual(gs2.settings.difficulty, 'advanced', '切换高级档应写入高级档位');
+    await sleep(120);
+    var gs3 = readGameStore();
+    assert.strictEqual(gs3.settings.difficulty, 'advanced', '切换后档位保持高级');
+    clickAct('tab-review');
+    clickAct('tab-game');
   })();
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

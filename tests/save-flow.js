@@ -157,7 +157,7 @@ var SUITE = [
     assert.strictEqual(readState().levels['p-capture-two'].stars, 2);
     assert.strictEqual(readState().stats.moves, 11);
     assert.strictEqual(readGame().records.length, 0, '无 line 的导入老记录应自动过滤');
-    assert.strictEqual(readGame().settings.difficulty, 'hard');
+    assert.strictEqual(readGame().settings.difficulty, 'advanced');
     assert.ok(!$('.overlay'), '确认后应关闭弹窗');
   }],
 

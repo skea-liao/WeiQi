@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.1.8';
+  var APP_VERSION = '3.2.0';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -160,16 +160,24 @@
   var TRASH_KEY = 'weiqi-review-trash';
   var GAME_SIZES = [5, 7, 9, 13, 19];
   var GAME_LEVELS = [
-    { id: 'easy', name: '入门', desc: '刚学棋，偶尔漏招' },
-    { id: 'normal', name: '进阶', desc: '会吃子，会自救' },
-    { id: 'hard', name: '挑战', desc: '少犯错，会算一步' }
+    { id: 'beginner', name: '入门', desc: '刚学棋，偶尔漏招' },
+    { id: 'novice', name: '初级', desc: '会吃子，会自救' },
+    { id: 'intermediate', name: '中级', desc: '战术清楚，少漏招' },
+    { id: 'advanced', name: '高级', desc: '会算一步，少犯错' },
+    { id: 'master', name: '挑战', desc: '对抗搜全开，大场全开' }
   ];
+  /* 旧档 → 新档（读取时归一，不迁移不回写存档） */
+  var LEGACY_LEVEL = { easy: 'beginner', normal: 'novice', hard: 'advanced' };
+  function normalizeLevel(diff) {
+    if (GAME_LEVELS.some(function (l) { return l.id === diff; })) return diff;
+    return LEGACY_LEVEL[diff] || 'intermediate';
+  }
 
   function defaultGameStore() {
     return {
       v: 1,
       settings: {
-        size: 5, difficulty: 'easy', coachMode: 'auto',
+        size: 5, difficulty: 'beginner', coachMode: 'auto',
         coachStrict: false, coachAutoReview: false
       },
       records: [], routes: [], notes: [], current: null
@@ -282,9 +290,8 @@
             title: typeof goalType.title === 'string' ? goalType.title : ''
           } : { type: 'unknown', state: 'unknown', title: '' },
           goalAt: typeof res.goalAt === 'number' ? res.goalAt : null,
-          difficulty: GAME_LEVELS.some(function (l) { return l.id === res.difficulty; })
-            ? res.difficulty : (typeof r.difficulty === 'string' && GAME_LEVELS.some(function (l) { return l.id === r.difficulty; })
-              ? r.difficulty : 'normal'),
+          difficulty: normalizeLevel(typeof res.difficulty === 'string' ? res.difficulty
+            : (typeof r.difficulty === 'string' ? r.difficulty : 'intermediate')),
           /* typeof null === 'object'：score 为 null（未数子的经典路线）时必须先判空，
              否则读取 null.black 抛异常，曾被 loadGameStore 整包吞掉、清空全部对局记录 */
           score: res && res.score && typeof res.score === 'object' ? {
@@ -306,7 +313,7 @@
     for (var i = 0; i < cur.moves.length; i++) moves.push(sanitizeMove(cur.moves[i]));
     return {
       size: cur.size,
-      difficulty: GAME_LEVELS.some(function (l) { return l.id === cur.difficulty; }) ? cur.difficulty : 'easy',
+      difficulty: normalizeLevel(typeof cur.difficulty === 'string' ? cur.difficulty : 'intermediate'),
       moves: moves,
       setup: sanitizeSetupObj(cur.setup),
       classic: sanitizeClassic(cur.classic),
@@ -345,8 +352,7 @@
       var out = defaultGameStore();
       var st = obj.settings && typeof obj.settings === 'object' ? obj.settings : {};
       out.settings.size = GAME_SIZES.indexOf(st.size) >= 0 ? st.size : 5;
-      out.settings.difficulty = GAME_LEVELS.some(function (l) { return l.id === st.difficulty; })
-        ? st.difficulty : 'easy';
+      out.settings.difficulty = normalizeLevel(typeof st.difficulty === 'string' ? st.difficulty : 'intermediate');
       out.settings.coachMode = st.coachMode === 'manual' ? 'manual' : 'auto';
       out.settings.coachStrict = st.coachStrict === true;
       out.settings.coachAutoReview = st.coachAutoReview === true;
@@ -717,7 +723,7 @@
     if (cur.over) return null;
     var g = {
       size: cur.size,
-      difficulty: cur.difficulty || 'easy',
+      difficulty: cur.difficulty || 'beginner',
       setup: cur.setup || null,
       classic: cur.classic || null,
       gid: cur.gid || newGid(),
@@ -2619,7 +2625,7 @@
     var line = rec.line;
     var g = {
       size: rec.size,
-      difficulty: rec.difficulty || 'easy',
+      difficulty: rec.difficulty || 'beginner',
       gid: rec.gid || ('g' + rec.at),
       setup: rec.setup || null,
       moves: line.map(sanitizeMove),
@@ -3742,7 +3748,7 @@
     var setupStones = g.setup.slice();
     game = {
       size: g.size,
-      difficulty: gameStore.settings.difficulty || 'easy',
+      difficulty: gameStore.settings.difficulty || 'beginner',
       gid: newGid(),
       setup: { stones: setupStones },
       classic: { id: g.id, setup: setupStones },
@@ -3787,7 +3793,7 @@
         moveCount: game.moves.length,
         goal: goal.goal,
         goalAt: goal.goalAt,
-        difficulty: game.difficulty || 'normal',
+        difficulty: game.difficulty || 'intermediate',
         score: game.result && typeof game.result.black === 'number'
           ? { black: game.result.black, white: game.result.white }
           : null
@@ -4758,7 +4764,7 @@
         break;
       }
       case 'game-pick-level': {
-        gameStore.settings.difficulty = btn.dataset.level || 'easy';
+        gameStore.settings.difficulty = btn.dataset.level || 'beginner';
         saveGameStore();
         render();
         break;
@@ -4859,7 +4865,7 @@
         break;
       case 'classic-diff': {
         if (!game || game.over) break;
-        game.difficulty = btn.dataset.level || 'easy';
+        game.difficulty = btn.dataset.level || 'beginner';
         persistGame();
         render();
         break;

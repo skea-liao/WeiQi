@@ -9,11 +9,20 @@
   var DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
   /* 三档难度：入门会漏招，进阶稳定，挑战会算一步 */
+  /* 五档难度：入门/初级/中级/高级/挑战。旧档 easy/normal/hard 在 chooseMove 入口归一到新档。 */
   var CONFIG = {
-    easy:   { noise: 28, topK: 9, greedy: 0.32, missCapture: 0.50, missSave: 0.60, missLife: 0.65, lookahead: false, lifeW: 0, search: false, searchNodes: 0 },
-    normal: { noise: 10, topK: 4, greedy: 0.72, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, search: false, searchNodes: 0 },
-    hard:   { noise: 3,  topK: 2, greedy: 0.95, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, search: true,  searchNodes: 300 }
+    beginner:     { noise: 28, topK: 9, greedy: 0.32, missCapture: 0.50, missSave: 0.60, missLife: 0.65, lookahead: false, lifeW: 0, search: false, searchNodes: 0 },
+    novice:       { noise: 18, topK: 7, greedy: 0.55, missCapture: 0.20, missSave: 0.25, missLife: 0.35, lookahead: false, lifeW: 0.5, search: false, searchNodes: 0 },
+    intermediate: { noise: 10, topK: 4, greedy: 0.72, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, search: false, searchNodes: 0 },
+    advanced:     { noise: 4,  topK: 2, greedy: 0.95, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, search: true,  searchNodes: 300 },
+    master:       { noise: 2,  topK: 2, greedy: 0.98, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, search: true,  searchNodes: 400 }
   };
+  /* 旧档 → 新档（读取时归一，不迁移不回写存档） */
+  var LEGACY_LEVEL = { easy: 'beginner', normal: 'novice', hard: 'advanced' };
+  function normalizeLevel(diff) {
+    if (CONFIG[diff]) return diff;
+    return LEGACY_LEVEL[diff] || 'intermediate';
+  }
 
   function inBounds(board, x, y) {
     return y >= 0 && y < board.length && x >= 0 && x < board.length;
@@ -419,7 +428,8 @@
    */
   function chooseMove(board, color, opts) {
     opts = opts || {};
-    var cfg = CONFIG[opts.difficulty] || CONFIG.easy;
+    var level = normalizeLevel(opts.difficulty);
+    var cfg = CONFIG[level] || CONFIG.intermediate;
     var stones = stoneList(board);
     resetLifeCache();
     var cands = candidates(board, stones, color, opts.koPoint);
