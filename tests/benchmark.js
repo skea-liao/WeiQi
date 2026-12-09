@@ -48,7 +48,7 @@ var CASES = [
     setup: [[2, 3, 1], [3, 2, 1], [3, 4, 1], [4, 3, 1]], move: [3, 3], color: 2,
     expectedVerdict: 'mistake', expectedPattern: 'suicide' },
   { label: '9路·漏提', size: 9,
-    setup: [[0, 0, 1]], move: [5, 5], color: 2,
+    setup: [[0, 0, 1]], move: [2, 2], color: 2,
     expectedVerdict: 'mistake', expectedPattern: 'missed-capture' },
 
   /* ---- 13 路 ---- */
@@ -67,7 +67,7 @@ var CASES = [
     setup: [[5, 6, 1], [6, 5, 1], [6, 7, 1], [7, 6, 1]], move: [6, 6], color: 2,
     expectedVerdict: 'mistake', expectedPattern: 'suicide' },
   { label: '13路·漏提', size: 13,
-    setup: [[0, 0, 1]], move: [6, 6], color: 2,
+    setup: [[0, 0, 1]], move: [2, 2], color: 2,
     expectedVerdict: 'mistake', expectedPattern: 'missed-capture' }
 ];
 

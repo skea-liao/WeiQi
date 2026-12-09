@@ -228,6 +228,17 @@ async function main() {
     assert.ok(rev2.summary.overall.indexOf('赢') >= 0, '赢棋的综合评价应提赢');
   });
 
+  await t('F3：headline 去掉「——这手是」后缀，phase 保留在结构化字段', function () {
+    var b = Go.createBoard(9);
+    b[3][2] = 1; b[3][4] = 1; b[2][3] = 1;
+    var before = Go.clone(b);
+    Go.play(b, 3, 3, 2, {});
+    var note = Coach.buildMoveNote(before, [3, 3], 2, { actor: 'user', moveNo: 1 });
+    assert.ok(note, '送吃应生成讲稿');
+    assert.ok(note.headline.indexOf('——这手是') < 0, 'headline 不应带「——这手是」后缀，实际=' + note.headline);
+    assert.strictEqual(typeof note.phase, 'string', 'phase 应保留在结构化字段不上屏');
+  });
+
   var triggered = false, asked = false, revealed = false;
   for (var j = 0; j < 10 && !revealed; j++) {
     var b2 = doc.querySelector('#game-board-wrap .board[data-play]');

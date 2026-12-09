@@ -77,13 +77,49 @@ async function main() {
     assert.deepStrictEqual(out[0].fix, [3, 3]);
   });
 
-  await t('detectPattern：漏提（盘上低气块未收）', function () {
+  await t('detectPattern：漏提（近处孤子，收气点安全）', function () {
     var b = emptyBoard(9);
-    place(b, 0, 0, 1);   /* 白 (0,0) 角落只剩 2 口气 */
-    var out = Coach.detectPattern(b, [5, 5], 2);
+    place(b, 0, 0, 1);   /* 白 (0,0) 角落只剩 2 口气，与本手 (2,2) 距离 2 ≤ size/3 */
+    var out = Coach.detectPattern(b, [2, 2], 2);
     assert.strictEqual(out.length, 1);
     assert.strictEqual(out[0].pattern, 'missed-capture');
+    assert.ok(out[0].text.indexOf('直觉来源') >= 0, 'T1：讲稿应带直觉来源');
     assert.ok([[0, 1], [1, 0]].some(function (l) { return l[0] === out[0].fix[0] && l[1] === out[0].fix[1]; }), 'fix 应是白 (0,0) 的气');
+    assert.strictEqual(b[out[0].fix[1]][out[0].fix[0]], 0, 'fix 必须是空点');
+  });
+
+  await t('detectPattern：漏提相关性过滤——远处孤子不报', function () {
+    var b = emptyBoard(9);
+    place(b, 0, 0, 1);   /* 与本手 (5,5) 距离 5 > size/3=3 */
+    var out = Coach.detectPattern(b, [5, 5], 2);
+    assert.deepStrictEqual(out, [], '远处的低气块不该报');
+  });
+
+  await t('detectPattern：漏提安全验证——收气点后己方无气不报', function () {
+    /* 白 (0,0) 只剩 (0,1)(1,0) 两气，两点四周被白封死（黑落子即自杀） */
+    var b = emptyBoard(9);
+    place(b, 0, 0, 1); place(b, 0, 2, 1); place(b, 2, 0, 1); place(b, 1, 1, 1);
+    var out = Coach.detectPattern(b, [2, 2], 2);
+    assert.deepStrictEqual(out, [], '不安全收气点不应报漏提');
+  });
+
+  await t('predictOpponentResponse：cut 分支返回两块的真公共气点（验空）', function () {
+    /* 白 (0,1) 与白 (1,0) 被黑 (1,1) 切断，真公共气点 (0,0) 为空 */
+    var b = emptyBoard(9);
+    place(b, 0, 1, 1); place(b, 1, 0, 1);
+    var note = Coach.buildMoveNote(b, [1, 1], 2, { actor: 'user', moveNo: 1 });
+    assert.ok(note, '切断应生成讲稿');
+    assert.ok(note.detail.indexOf('对方可能在A9应对') >= 0,
+      '应预测对方粘回公共气点 A9，实际 detail=' + note.detail);
+  });
+
+  await t('patternLabel：五模式中文映射', function () {
+    assert.strictEqual(Coach.patternLabel('sacrifice'), '送吃送子');
+    assert.strictEqual(Coach.patternLabel('missed-atari'), '漏打吃');
+    assert.strictEqual(Coach.patternLabel('suicide'), '撞气自杀');
+    assert.strictEqual(Coach.patternLabel('missed-capture'), '漏提子');
+    assert.strictEqual(Coach.patternLabel('edge-split'), '拆边一线');
+    assert.strictEqual(Coach.patternLabel('whatever'), '其他失误');
   });
 
   await t('detectPattern：拆边一线（插分对方且落在一线）', function () {
@@ -211,6 +247,14 @@ async function main() {
     assert.deepStrictEqual(sum.topLosses[0].coords, [8, 8]);
     assert.ok(Array.isArray(sum.themes));
     assert.strictEqual(sum.phaseTrending, null, '短局不出趋势');
+    /* F7：三类条目统一带 coords + zone */
+    assert.deepStrictEqual(sum.mistakes[0].coords, [8, 8], 'mistakes 应带 coords');
+    assert.ok(sum.mistakes[0].zone, 'mistakes 应带 zone');
+    assert.ok(Array.isArray(sum.aiGood[0].coords), 'aiGood 应带 coords');
+    assert.ok(sum.aiGood[0].text.indexOf('你') >= 0 || sum.aiGood[0].text.indexOf('你的') >= 0,
+      'T4：aiGood 应为用户视角文案，实际=' + sum.aiGood[0].text);
+    /* T6：nextStep 按最高频失误给可执行动作 */
+    assert.ok(sum.nextStep && sum.nextStep.indexOf('最高频失误') >= 0, 'summary 应带 nextStep');
   });
 
   await t('reviewGame summary：长局出 phaseTrending（粗略）', function () {
@@ -236,13 +280,25 @@ async function main() {
 
   await t('phaseTrending：每 10 手一段领先变化，lead 变号记为转折点', function () {
     var size = 9;
-    /* 前段：第 9 手黑脱先、第 10 手白 (0,2) 提掉黑角 3 子（第 9 手判 bad，lead 为负）；
-     * 后段：第 15 手黑 (8,7) 提掉白 (8,8)（判 good，lead 转正）→ 转折点在第 11 手 */
-    var moves = [
-      [0, 0], [2, 2], [1, 0], [3, 3], [0, 1], [1, 1], [4, 4], [2, 0], [6, 6], [0, 2],
-      [6, 8], [8, 8], [7, 8], [5, 5], [8, 7], [0, 6]
+    /* T7 口径：段内按诊断 verdict 计分，计分手数 <3 的段不计。
+     * 前段（1-10 手）：黑 1/3/5 手三处送吃（判 bad，lead=-3）；
+     * 后段（11-16 手）：黑 11/13/15 手三处提子（判 good，lead=+3）→ 转折点在第 11 手。 */
+    /* setup 格式：[color, x, y]（1-based，BLACK=1/WHITE=2），见 createBoardWithSetup */
+    var setup = [
+      /* 送吃围子（白围，黑 1/3/5 手送吃） */
+      [2, 2, 1], [2, 1, 2], [2, 3, 2],
+      [2, 6, 5], [2, 5, 6], [2, 7, 6],
+      [2, 8, 7], [2, 7, 8], [2, 9, 8],
+      /* 提子目标：白孤子被黑三面包围 */
+      [2, 5, 2], [1, 4, 2], [1, 6, 2], [1, 5, 1],
+      [2, 7, 4], [1, 6, 4], [1, 8, 4], [1, 7, 3],
+      [2, 3, 6], [1, 2, 6], [1, 4, 6], [1, 3, 5]
     ];
-    var rev = Coach.reviewGame(size, moves, {});
+    var moves = [
+      [1, 1], [8, 0], [5, 5], [0, 8], [7, 7], [8, 4], [0, 6], [0, 2], [2, 8], [4, 8],
+      [4, 2], [8, 6], [6, 4], [0, 4], [2, 6], [8, 8]
+    ];
+    var rev = Coach.reviewGame(size, moves, { setup: setup });
     var sum = rev.summary;
     assert.ok(sum.phaseTrending, '16 手应出趋势');
     assert.strictEqual(sum.phaseTrending.segments, 2, '每 10 手一段');

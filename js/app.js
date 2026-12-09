@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.1.4';
+  var APP_VERSION = '3.1.5';
   var BLACK = 1, WHITE = 2;
 
   var ICONS = {
@@ -3390,7 +3390,7 @@
         if (ditems[di].moveNo === rs.index + 1) { diag = ditems[di].result; break; }
       }
       if (diag) {
-        var dcls = (diag.verdict === 'mistake' || diag.verdict === 'slow') ? 'bad' : (diag.verdict === 'good' ? 'good' : '');
+        var dcls = (diag.verdict === 'mistake' || diag.verdict === 'slow' || diag.verdict === 'blunder') ? 'bad' : (diag.verdict === 'good' ? 'good' : '');
         diagHtml = '<div class="coach-card rv-hint ' + dcls + ' diag-card">' +
           '<div class="coach-head">诊断 · 第 ' + (rs.index + 1) + ' 手</div>' +
           '<div class="coach-line">' + esc(diag.reason) + '</div>' +
@@ -3406,8 +3406,16 @@
     var sum = rs.summary;
     function rsBlock(label, items, cls) {
       if (!items || !items.length) return '';
-      var txt = items.map(function (p) { return '第 ' + p.moveNo + ' 手 ' + (p.text || ''); }).join('；');
-      return '<div class="rs-block ' + cls + '"><span class="rs-tag">' + label + '</span>' + esc(txt) + '</div>';
+      /* F7：条目带 coords 时渲染「第 N 手（坐标）」；超 60 字截断省略 */
+      var txt = items.map(function (p) {
+        var head = '第 ' + p.moveNo + ' 手';
+        if (p.coords && Coach && Coach.coordName) {
+          head += '（' + Coach.coordName(reviewState.size, p.coords[0], p.coords[1]) + '）';
+        }
+        return head + ' ' + (p.text || '');
+      }).join('；');
+      if (txt.length > 60) txt = txt.slice(0, 60) + '…';
+      return '<div class="rs-block ' + cls + '"><span class="rs-tag">' + esc(label) + '</span>' + esc(txt) + '</div>';
     }
     var analyzing = !reviewState.diagnose || reviewState.diagnose.analyzing;
     /* 模式归类块：按规则模式聚类的失分主题 */
@@ -3426,7 +3434,7 @@
         if (p.recommended && typeof Coach === 'object' && Coach.coordName) {
           rec = '建议改在' + Coach.coordName(reviewState.size, p.recommended.x, p.recommended.y);
         }
-        return '<div class="rs-tag">第 ' + p.moveNo + ' 手' + (p.pattern ? ' · ' + p.pattern : '') + '</div>' +
+        return '<div class="rs-tag">第 ' + p.moveNo + ' 手' + (p.pattern ? ' · ' + Coach.patternLabel(p.pattern) : '') + '</div>' +
           esc(p.text) + (rec ? ' <span class="rs-tag rec">' + rec + '</span>' : '');
       }).join('');
       trenderHtml = '<div class="rs-block trender">' + tl + '</div>';
@@ -3438,6 +3446,7 @@
       ? '<div class="review-summary">' +
         '<div class="rs-line">' + esc(sum.overall) + '</div>' +
         '<div class="rs-advice">' + esc(sum.advice) + '</div>' +
+        (sum.nextStep ? '<div class="rs-block nextstep"><span class="rs-tag">下一步</span>' + esc(sum.nextStep) + '</div>' : '') +
         rsBlock('你的亮点', sum.highlights, 'good') +
         rsBlock('你的问题', sum.mistakes, 'bad') +
         rsBlock('电脑的好棋', sum.aiGood, 'ai') +

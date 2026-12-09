@@ -31,6 +31,22 @@
     return letters.charAt(col) + (size - y);
   }
 
+  /* pattern 中文映射（F4）：五模式全覆盖，未知兜底「其他失误」，渲染层不再吐英文标识。 */
+  var PATTERN_LABELS = {
+    'sacrifice': '送吃送子',
+    'missed-atari': '漏打吃',
+    'suicide': '撞气自杀',
+    'missed-capture': '漏提子',
+    'edge-split': '拆边一线'
+  };
+  function patternLabel(pattern) {
+    return PATTERN_LABELS[pattern] || '其他失误';
+  }
+  /* 失误条目 pattern 中文映射：无 pattern（被提类）兜底「被提的块」 */
+  function mistakePatternLabel(pattern) {
+    return pattern ? patternLabel(pattern) : '被提的块';
+  }
+
   /* 要点落子能否连出逃活：在 after 棋盘上模拟 color 于 lib 落子，
    * 与原块连成一体后整块 ≥2 口气才算逃出（否则仍是送吃/自杀）。 */
   function canEscapeAt(after, color, lib) {
@@ -43,32 +59,76 @@
     } catch (e) { return false; }
   }
 
+  /* 对手（opp 方）在 point 落子后己方损失是否扩大：能提掉己方子，
+   * 或把己方连上的棋块打到只剩 1 气（打吃）。只认真实收益，不认空点。 */
+  function oppGainAt(after, opp, point) {
+    try {
+      var res = Go.play(Go.clone(after), point[0], point[1], opp, {});
+      if (!res.ok) return false;
+      if (res.captured.length > 0) return true;
+      var g = Go.groupAt(res.board, point[0], point[1]);
+      return !!(g && g.color === other(opp) && g.liberties.length === 1);
+    } catch (e) { return false; }
+  }
+
+  /* F2 安全验证：color 在 point 落子后能提掉对方子，或己方连上的块 ≥2 气，
+   * 才算安全的收气点；否则换点/不报。 */
+  function safeCapturePoint(board, color, point) {
+    try {
+      var res = Go.play(Go.clone(board), point[0], point[1], color, {});
+      if (!res.ok) return false;
+      if (res.captured.length > 0) return true;
+      var g = Go.groupAt(res.board, point[0], point[1]);
+      return !!(g && g.color === color && g.liberties.length >= 2);
+    } catch (e) { return false; }
+  }
+
   /* 对手（opp 方）在 after 局面下的最优应对点（轻量启发式，不调 AI）：
-   * - 己方被打吃 → 对方会来提，在气点上落子
-   * - 己方提子 → 对方会尝试回提或反打吃附近
-   * - 己方切断 → 对方会尝试粘回
-   * - 其余 → null（无明显应对） */
-  function predictOpponentResponse(f) {
+   * - 己方被打吃 → 对方会来提，在气点上落子（气点必为空点）
+   * - 己方提子 → 对方会尝试回提或反打吃附近（只推荐落子后己方损失扩大的点）
+   * - 己方切断 → 对方会粘回两块被切棋的真公共气点（验空，无则无明显应对）
+   * - 其余 → null（无明显应对）
+   * 三个分支返回点一律验空，且不得是己方刚落子的位置。 */
+  function predictOpponentResponse(f, boardBefore) {
     if (!f || !f.ok) return null;
     var opp = other(f.color);
+    var after = f.boardAfter;
+    function emptyAt(p) {
+      return Go.inBounds(after, p[0], p[1]) && after[p[1]][p[0]] === 0;
+    }
     if (f.atariOpp.length) {
       var a = f.atariOpp[0];
-      /* 对方能逃就逃，不能逃就来提 */
-      return canEscapeAt(f.boardAfter, opp, a.lib) ? a.lib : a.lib;
+      return emptyAt(a.lib) ? a.lib : null;
     }
     if (f.captured > 0) {
-      /* 对方被提的位置，尝试回提或反打吃附近 */
-      var cap = f.captured;
-      /* 简单启发：返回被提子位置的邻居空点 */
+      /* 对方被提的位置附近：只推荐「落子后己方损失扩大」的点 */
       for (var d = 0; d < DIRS.length; d++) {
         var nx = f.x + DIRS[d][0], ny = f.y + DIRS[d][1];
-        if (Go.inBounds(f.boardAfter, nx, ny) && f.boardAfter[ny][nx] === 0) return [nx, ny];
+        if (!Go.inBounds(after, nx, ny) || after[ny][nx] !== 0) continue;
+        if (oppGainAt(after, opp, [nx, ny])) return [nx, ny];
       }
       return null;
     }
-    if (f.cut) {
-      /* 对方被切断，尝试粘回 */
-      return [f.x, f.y];
+    if (f.cut && boardBefore) {
+      /* 对方被切断：返回被切两块棋的真公共气点（粘回），验空 */
+      var oppBefore = adjacentGroups(boardBefore, f.x, f.y, opp);
+      if (oppBefore.length >= 2) {
+        var libsA = oppBefore[0].group.liberties || [];
+        for (var i = 0; i < libsA.length; i++) {
+          var p = libsA[i];
+          var common = true;
+          for (var j = 1; j < oppBefore.length; j++) {
+            var gl = oppBefore[j].group.liberties || [];
+            var found = false;
+            for (var k = 0; k < gl.length; k++) {
+              if (gl[k][0] === p[0] && gl[k][1] === p[1]) { found = true; break; }
+            }
+            if (!found) { common = false; break; }
+          }
+          if (common && emptyAt(p)) return p;
+        }
+      }
+      return null;
     }
     return null;
   }
@@ -283,21 +343,19 @@
     var note = mkNote('move', actor, opts.moveNo, board.length);
     note.at = [f.x, f.y];
     note.libs = f.ownLibs;
-    var oppResp = predictOpponentResponse(f);
+    var oppResp = predictOpponentResponse(f, board);
     var oppRespStr = oppResp
       ? '对方可能在' + coordName(board.length, oppResp[0], oppResp[1]) + '应对。'
       : '';
-    var phaseLabel = f.phase === 'attack' ? '进攻'
-      : f.phase === 'defense' ? '防守'
-      : f.phase === 'escape' ? '逃跑' : '布局';
+    note.phase = f.phase;
 
     if (f.captured > 0) {
       if (actor === 'ai') {
-        note.headline = who + '棋吃掉 ' + f.captured + ' 子——这手是' + phaseLabel;
+        note.headline = who + '棋吃掉 ' + f.captured + ' 子';
         note.detail = '白棋在' + f.zone + '提掉你 ' + f.captured + ' 颗子。对你的形势有直接损失，' +
           '对方这手让白棋厚了，接下来可能继续施压。' + oppRespStr;
       } else {
-        note.headline = '你吃掉 ' + f.captured + ' 子——这手是' + phaseLabel;
+        note.headline = '你吃掉 ' + f.captured + ' 子';
         note.detail = '你在' + f.zone + '提掉白棋 ' + f.captured + ' 颗子，对局面有利。' + oppRespStr;
       }
       note.tone = 'good';
@@ -312,11 +370,11 @@
         ? '对方抢先在' + coordName(board.length, a.lib[0], a.lib[1]) + '落子即可连出逃活。'
         : '这块棋很难直接逃出，可以考虑先打吃对方反先。';
       if (actor === 'ai') {
-        note.headline = '白棋打吃你的棋——这手是' + phaseLabel;
+        note.headline = '白棋打吃你的棋';
         note.detail = f.zone + '这块你 ' + a.stones + ' 颗子只剩 1 口气。' + escapeStr +
           '你要注意：对方这手是进攻，你得赶紧应对。';
       } else {
-        note.headline = '你打吃白棋——这手是' + phaseLabel;
+        note.headline = '你打吃白棋';
         note.detail = f.zone + '这块白棋 ' + a.stones + ' 颗只剩 1 口气。' + escapeStr + oppRespStr;
       }
       note.tone = 'good';
@@ -344,7 +402,7 @@
         note.headline = '白棋这手在逃跑——原来只剩 1 口气，现在 ' + f.ownLibs + ' 口气';
         note.detail = f.zone + '这块白棋缓过一口气。你要注意：对方暂时吃不掉，但白棋还没活稳，可以继续施压。';
       } else {
-        note.headline = '你逃出来了——这手是' + phaseLabel;
+        note.headline = '你逃出来了';
         note.detail = f.zone + '这块你的棋原来只剩 1 口气，这手接上后变 ' + f.ownLibs + ' 口气，暂时安全。' + oppRespStr;
       }
       note.tone = 'good';
@@ -353,11 +411,11 @@
 
     if (f.cut) {
       if (actor === 'ai') {
-        note.headline = '白棋这手切断你的棋——这手是' + phaseLabel;
+        note.headline = '白棋这手切断你的棋';
         note.detail = f.zone + '白棋插在你 ' + f.oppStonesThreat + ' 颗子中间，把你的棋分成 2 块。' +
           '你要注意：你的棋被分开了，互相照应不上，得赶紧补一手。';
       } else {
-        note.headline = '你切断白棋——这手是' + phaseLabel;
+        note.headline = '你切断白棋';
         note.detail = f.zone + '你插在白棋 ' + f.oppStonesThreat + ' 颗子中间，把白棋分成 2 块。' + oppRespStr;
       }
       note.tone = 'good';
@@ -366,11 +424,11 @@
 
     if (f.brokeEye > 0) {
       if (actor === 'ai') {
-        note.headline = '白棋点掉你 ' + f.brokeEye + ' 只眼——这手是' + phaseLabel;
+        note.headline = '白棋点掉你 ' + f.brokeEye + ' 只眼';
         note.detail = f.zone + '这块你的棋少了一只眼，被压到 ' + f.ownLibs + ' 口气。' +
           '你要注意：做活更难了，得赶紧补一手或找外气。';
       } else {
-        note.headline = '你点掉白棋 ' + f.brokeEye + ' 只眼——这手是' + phaseLabel;
+        note.headline = '你点掉白棋 ' + f.brokeEye + ' 只眼';
         note.detail = f.zone + '这块白棋少了一只眼，被压到 ' + f.ownLibs + ' 口气。' + oppRespStr;
       }
       note.tone = 'good';
@@ -380,11 +438,11 @@
 
     if (f.ownEyes >= 2) {
       if (actor === 'ai') {
-        note.headline = '白棋做出两只眼——这手是' + phaseLabel;
+        note.headline = '白棋做出两只眼';
         note.detail = f.zone + '这块白棋（' + f.ownStones + ' 颗）围出 2 只真眼，已经活干净。' +
           '你要注意：这块棋谁也吃不掉，别浪费棋子，去别处抢实地。';
       } else {
-        note.headline = '你做出两只眼——这手是' + phaseLabel;
+        note.headline = '你做出两只眼';
         note.detail = f.zone + '这块你的棋（' + f.ownStones + ' 颗）围出 2 只真眼，已经活干净。' + oppRespStr;
       }
       note.tone = 'good';
@@ -393,11 +451,11 @@
 
     if (f.ownEyes === 1 && f.ownStones >= 2) {
       if (actor === 'ai') {
-        note.headline = '白棋围出一只眼——这手是' + phaseLabel;
+        note.headline = '白棋围出一只眼';
         note.detail = f.zone + '这块白棋有 ' + f.ownStones + ' 颗，围出 1 只真眼。' +
           '你要注意：再做出第二只就活了，得赶紧点眼或压外气。';
       } else {
-        note.headline = '你围出一只眼——这手是' + phaseLabel;
+        note.headline = '你围出一只眼';
         note.detail = f.zone + '这块你的棋有 ' + f.ownStones + ' 颗，围出 1 只真眼，再做出第二只就活了。' + oppRespStr;
       }
       note.tone = 'good';
@@ -406,11 +464,11 @@
 
     if (f.joined >= 2) {
       if (actor === 'ai') {
-        note.headline = '白棋连成一片——这手是' + phaseLabel;
+        note.headline = '白棋连成一片';
         note.detail = f.zone + f.joined + ' 块白棋接到一起，共 ' + f.ownStones + ' 颗、' + f.ownLibs + ' 口气。' +
           '你要注意：对方厚了，你不好打入，去别处抢位。';
       } else {
-        note.headline = '你连成一片——这手是' + phaseLabel;
+        note.headline = '你连成一片';
         note.detail = f.zone + f.joined + ' 块你的棋接到一起，共 ' + f.ownStones + ' 颗、' + f.ownLibs + ' 口气。' + oppRespStr;
       }
       note.tone = 'good';
@@ -419,11 +477,11 @@
 
     if (f.joined === 1) {
       if (actor === 'ai') {
-        note.headline = '白棋往' + f.zone + '长了一手——这手是' + phaseLabel;
+        note.headline = '白棋往' + f.zone + '长了一手';
         note.detail = f.zone + '白棋接上自己的棋后，这块有 ' + f.ownStones + ' 颗、' + f.ownLibs + ' 口气。' +
           '你要注意：对方在扩张，你可以趁势挂角或打入薄处。';
       } else {
-        note.headline = '你往' + f.zone + '长了一手——这手是' + phaseLabel;
+        note.headline = '你往' + f.zone + '长了一手';
         note.detail = f.zone + '你接上自己的棋后，这块有 ' + f.ownStones + ' 颗、' + f.ownLibs + ' 口气。' + oppRespStr;
       }
       return speak(note);
@@ -431,11 +489,11 @@
 
     if (f.oppLibsMin !== null && f.oppLibsMin <= 2) {
       if (actor === 'ai') {
-        note.headline = '白棋贴住你的棋——这手是' + phaseLabel;
+        note.headline = '白棋贴住你的棋';
         note.detail = f.zone + '白棋紧贴你 ' + f.oppStonesThreat + ' 颗子，你只剩 ' + f.oppLibsMin + ' 口气。' +
           '你要注意：对方在压你的气，你得赶紧长气或做眼。';
       } else {
-        note.headline = '你贴住白棋——这手是' + phaseLabel;
+        note.headline = '你贴住白棋';
         note.detail = f.zone + '你紧贴白棋 ' + f.oppStonesThreat + ' 颗子，对方只剩 ' + f.oppLibsMin + ' 口气。' + oppRespStr;
       }
       note.tone = 'good';
@@ -644,6 +702,37 @@
     return best;
   }
 
+  /* T4：电脑好棋的用户视角文案——从「对方这手对你构成什么威胁」出发，
+   * 不复用白棋视角的 headline（那会写出「白棋连成一片」这类与用户无关的话）。 */
+  function aiGoodEntryText(t, size) {
+    var coord = coordName(size, t.move[0], t.move[1]);
+    var f = null;
+    try { f = classifyMove(t.boardBefore, t.move, t.color, {}); } catch (e) { f = null; }
+    if (!f) return '对方这手（第 ' + t.moveNo + ' 手 ' + coord + '）值得留意。';
+    if (f.captured > 0) {
+      return '对方在' + f.zone + '提掉你 ' + f.captured + ' 子（第 ' + t.moveNo + ' 手 ' + coord + '），你的棋被削了一块。';
+    }
+    if (f.atariOpp.length) {
+      var a = f.atariOpp[0];
+      return '对方打吃你的棋（第 ' + t.moveNo + ' 手 ' + coord + '）：' + f.zone + '这块你 ' +
+        a.stones + ' 颗只剩 1 口气，要注意逃活。';
+    }
+    if (f.cut) {
+      return '对方切断你的棋（第 ' + t.moveNo + ' 手 ' + coord + '），你的棋被分成 ' +
+        f.oppStonesThreat + ' 颗的两块，得赶紧补。';
+    }
+    if (f.brokeEye > 0) {
+      return '对方点掉你 ' + f.brokeEye + ' 只眼（第 ' + t.moveNo + ' 手 ' + coord + '），做活更难了。';
+    }
+    if (f.ownEyes >= 2) {
+      return '对方做出两只眼（第 ' + t.moveNo + ' 手 ' + coord + '），这块已经活净，别再浪费子力。';
+    }
+    if (f.saved) {
+      return '对方这手（第 ' + t.moveNo + ' 手 ' + coord + '）把危险棋救活了，你要留意这块。';
+    }
+    return '对方在' + f.zone + '下了一手（第 ' + t.moveNo + ' 手 ' + coord + '），留意它的意图。';
+  }
+
   /* 起始盘：先静默摆上 setup 子（[color,x,y]，1 基），不走 Go.play，避免误判提子/自杀 */
   function createBoardWithSetup(size, setup) {
     var board = Go.createBoard(size);
@@ -693,15 +782,18 @@
       timeline.push(entry);
     }
 
-    /* 败着常要等对方应一手才暴露，判定统一放在重放之后 */
+    /* 败着常要等对方应一手才暴露，判定统一放在重放之后。
+     * F5：己方被提 ≥1 子即纳入失误判定（原 ≥2）。
+     * F7/T5：三类条目统一带 coords + zone；亮点收紧为 captured>0 或 keyPoint 非空。 */
     var highlight = [], mistake = [], aiGood = [];
     for (i = 0; i < timeline.length; i++) {
       var t = timeline[i];
       if (t.illegal || t.pass || !t.move) continue;
       var next = timeline[i + 1];
       var isUser = t.actor === 'user';
-      var gotCaptured = next && !next.pass && !next.illegal && next.color !== t.color && next.captured >= 2;
+      var gotCaptured = next && !next.pass && !next.illegal && next.color !== t.color && next.captured >= 1;
       var selfBad = !!(t.note && t.note.tone === 'bad');
+      var zone = zoneName(size, t.move[0], t.move[1]);
 
       if (isUser && (gotCaptured || selfBad)) {
         t.verdict = 'bad';
@@ -709,14 +801,19 @@
         var text = selfBad && t.note
           ? t.note.headline
           : '那块棋被' + foe + '棋连提 ' + next.captured + ' 子';
-        mistake.push({ moveNo: t.moveNo, type: selfBad ? 'self' : 'captured', text: text });
+        var pat0 = patternOf(t.boardBefore, t.move, t.color);
+        mistake.push({
+          moveNo: t.moveNo, type: selfBad ? 'self' : 'captured',
+          text: text, coords: [t.move[0], t.move[1]], zone: zone,
+          pattern: pat0 ? pat0.pattern : null
+        });
         continue;
       }
-      if (t.captured >= 1 || (t.note && t.note.tone === 'good')) {
+      /* T5：亮点收紧——只收 verdict good 且 captured>0 或 keyPoint 非空的手 */
+      if (t.captured >= 1 || (t.note && t.note.tone === 'good' && t.note.keyPoint)) {
         t.verdict = 'good';
-        var desc = (t.note && t.note.headline) ? t.note.headline : ('提掉 ' + t.captured + ' 子');
-        if (isUser) highlight.push({ moveNo: t.moveNo, text: desc });
-        else aiGood.push({ moveNo: t.moveNo, text: desc });
+        if (isUser) highlight.push({ moveNo: t.moveNo, text: t.note ? t.note.headline : ('提掉 ' + t.captured + ' 子'), coords: [t.move[0], t.move[1]], zone: zone });
+        else aiGood.push({ moveNo: t.moveNo, text: aiGoodEntryText(t, size), coords: [t.move[0], t.move[1]], zone: zone });
       }
     }
 
@@ -755,16 +852,29 @@
     }
 
     var advice;
-    if (mistake.length) {
-      if (mistake[0].type === 'self') advice = '落子前先把那块棋的气数一遍：少于 3 气就先长气，别急着贴上去。';
-      else advice = '以后遇到这种正面硬碰，先算「这手走完自己还剩几口气」，少于 2 气就换个地方下。';
-      if (mistake.length > 1) advice += ' 这盘同样的亏吃了 ' + mistake.length + ' 次，下次重点盯住。';
-    } else if (highlight.length) {
-      advice = '第 ' + highlight[0].moveNo + ' 手这种先算气、再出手的节奏，就是赢棋的习惯，保持住。';
-    } else if (aiGood.length) {
-      advice = '这盘你下得稳，但电脑第 ' + aiGood[0].moveNo + ' 手（' + aiGood[0].text + '）值得琢磨：它比你先看到了那一处。';
-    } else {
-      advice = '这盘没有明显失误，继续按你的节奏下。';
+    /* T2：advice 分型建议表——按最高频失误类型给带坐标与手数的可执行动作，
+     * 替代固定模板。在 topLosses 生成后调用（依赖 topLosses[0]）。 */
+    function buildAdvice() {
+      if (mistake.length) {
+        var top = topLosses[0];
+        var moveNo = top ? top.moveNo : mistake[0].moveNo;
+        var coord = top ? coordName(size, top.coords[0], top.coords[1]) : '';
+        var base;
+        if (top && top.pattern === 'sacrifice') base = '第 ' + moveNo + ' 手（' + coord + '）先长气再碰：连上后只剩 1 气就别连。';
+        else if (top && top.pattern === 'missed-atari') base = '第 ' + moveNo + ' 手（' + coord + '）这手就该提：对方 1 气的块直接收掉。';
+        else if (top && top.pattern === 'missed-capture') base = '第 ' + moveNo + ' 手（' + coord + '）附近先收气：对方 ≤2 气的块落子收掉。';
+        else if (top && top.pattern === 'suicide') base = '第 ' + moveNo + ' 手（' + coord + '）这手没气，换个有气的点下。';
+        else if (top && top.pattern === 'edge-split') base = '第 ' + moveNo + ' 手（' + coord + '）退到二线再拆，别顶在一线。';
+        else base = '第 ' + moveNo + ' 手（' + coord + '）被提的块先长气再碰。';
+        advice = base;
+        if (mistake.length > 1) advice += ' 这盘同样的亏吃了 ' + mistake.length + ' 次。';
+      } else if (highlight.length) {
+        advice = '第 ' + highlight[0].moveNo + ' 手这种先算气、再出手的节奏，就是赢棋的习惯，保持住。';
+      } else if (aiGood.length) {
+        advice = '这盘你下得稳，但电脑第 ' + aiGood[0].moveNo + ' 手（' + aiGood[0].text + '）值得琢磨：它比你先看到了那一处。';
+      } else {
+        advice = '这盘没有明显失误，继续按你的节奏下。';
+      }
     }
 
     if (opts.strict === true && mistake.length) {
@@ -802,37 +912,42 @@
       return a.moveNo - b.moveNo;
     });
     topLosses = topLosses.slice(0, 3);
+    buildAdvice();
 
-    /* themes：失分点按规则模式聚类。 */
-    var themeMap = {
-      'sacrifice': '送吃送子', 'missed-atari': '漏打吃', 'suicide': '撞气自杀',
-      'missed-capture': '漏提子', 'edge-split': '拆边一线'
-    };
+    /* T3：mistakes 按区域+pattern 双聚类，出现 ≥2 次的主题进 themes。 */
     var themes = {};
-    for (var ti = 0; ti < topLosses.length; ti++) {
-      var lab = themeMap[topLosses[ti].pattern] || '其他失误';
-      themes[lab] = (themes[lab] || 0) + 1;
+    for (var ti = 0; ti < mistake.length; ti++) {
+      var mk = mistake[ti];
+      var key = (mk.pattern || 'captured') + '|' + (mk.zone || '');
+      themes[key] = (themes[key] || 0) + 1;
     }
-    themes = Object.keys(themes).map(function (k) { return { label: k, count: themes[k] }; })
+    themes = Object.keys(themes).map(function (k) {
+      var parts = k.split('|');
+      return {
+        label: mistakePatternLabel(parts[0]) + (parts[1] ? '（' + parts[1] + '一带）' : ''),
+        count: themes[k]
+      };
+    }).filter(function (th) { return th.count >= 2; })
       .sort(function (a, b) { return b.count - a.count; });
     themes = themes.slice(0, 5);
 
     /* phaseTrending：每 10 手一段的领先变化，找 lead 变号的手为转折点；
-     * lead = 本段我方好手-坏手 减 对方好手-坏手；总手数不足 15 手不出趋势（粗略）。 */
+     * lead 按诊断 verdict 计分（good/bad），段内无 verdict 的手不计分；
+     * T7：段长不足 3 手（计分手数 <3）不计段；总手数不足 15 手不出趋势（粗略）。 */
     var phaseTrending = null;
     var total = timeline.length;
     if (total >= 15) {
       var segs = [];
       for (var s = 0; s < total; s += 10) {
         var seg = timeline.slice(s, Math.min(total, s + 10));
-        var lead = 0;
+        var lead = 0, scored = 0;
         for (var q = 0; q < seg.length; q++) {
           var sen = seg[q];
           if (sen.illegal || sen.pass || !sen.move) continue;
-          if (sen.verdict === 'good') lead += (sen.actor === 'user' ? 1 : -1);
-          else if (sen.verdict === 'bad') lead += (sen.actor === 'user' ? -1 : 1);
+          if (sen.verdict === 'good') { lead += (sen.actor === 'user' ? 1 : -1); scored++; }
+          else if (sen.verdict === 'bad') { lead += (sen.actor === 'user' ? -1 : 1); scored++; }
         }
-        segs.push({ from: s, lead: lead, moveNo: seg[0] ? seg[0].moveNo : null });
+        if (scored >= 3) segs.push({ from: s, lead: lead, moveNo: seg[0] ? seg[0].moveNo : null });
       }
       var turningMoves = [];
       for (var w = 1; w < segs.length; w++) {
@@ -841,7 +956,7 @@
           turningMoves.push(segs[w].moveNo);
         }
       }
-      var firstLead = segs[0].lead, lastLead = segs[segs.length - 1].lead;
+      var firstLead = segs.length ? segs[0].lead : 0, lastLead = segs.length ? segs[segs.length - 1].lead : 0;
       var trend;
       if (firstLead < 0 && lastLead >= 0) trend = '前段落后、后段追上，趋势向好';
       else if (firstLead >= 0 && lastLead < 0) trend = '前段领先、后段被反超，需重点回查后段';
@@ -853,7 +968,7 @@
 
     if (topLosses.length) {
       advice += ' 诊断还定位到 ' + topLosses.length + ' 处主要失分点（' + topLosses.map(function (p) {
-        return '第 ' + p.moveNo + ' 手' + (p.pattern ? '（' + p.pattern + '）' : '');
+        return '第 ' + p.moveNo + ' 手' + (p.pattern ? '（' + patternLabel(p.pattern) + '）' : '');
       }).join('、') + '）：' + topLosses.map(function (p) {
         return p.moveNo + ' 实际在' + coordName(size, p.coords[0], p.coords[1]) +
           (p.recommended ? '、建议改在' + coordName(size, p.recommended.x, p.recommended.y) : '') + '（' + p.text + '）';
@@ -865,6 +980,33 @@
         overall += '领先变化出现在第 ' + phaseTrending.turningMoves.join('、') + ' 手前后。';
       }
     }
+    /* T3：overall 追加系统性弱点（出现 ≥2 次的失误主题）。 */
+    if (themes.length) {
+      overall += ' 本盘你的系统性弱点：' + themes.map(function (th) {
+        return th.label + ' ' + th.count + ' 次';
+      }).join('、') + '。';
+    }
+
+    /* T6：nextStep——按最高频失误给一条可执行动作（仅文案，不联动练习入口）。 */
+    var nextStep = null;
+    if (mistake.length) {
+      var freq = {};
+      for (var fi = 0; fi < mistake.length; fi++) {
+        var fk = mistake[fi].pattern || 'captured';
+        freq[fk] = (freq[fk] || 0) + 1;
+      }
+      var topPat = Object.keys(freq).sort(function (a, b) { return freq[b] - freq[a]; })[0];
+      var actionMap = {
+        'missed-capture': '落子前先扫一遍对方 ≤2 气的块',
+        'missed-atari': '看到对方 1 气的块就提，别先走别处',
+        'sacrifice': '连上后先数气，只剩 1 气就别连',
+        'suicide': '落子前看四周，下去没气的点不下',
+        'edge-split': '拆边退到二线再拆，别顶在一线',
+        'captured': '被提的块先长气再碰'
+      };
+      nextStep = '本盘最高频失误是' + mistakePatternLabel(topPat) + '（' + freq[topPat] + ' 次）——' +
+        (actionMap[topPat] || '落子前先把那块棋的气数一遍') + '。';
+    }
 
     return {
       size: size,
@@ -872,6 +1014,7 @@
       summary: {
         overall: overall,
         advice: advice,
+        nextStep: nextStep,
         total: moves.length,
         highlights: highlight.slice(0, 4),
         mistakes: mistake.slice(0, 4),
@@ -901,7 +1044,8 @@
       var pr = Go.play(board, move[0], move[1], color, {});
       if (pr && pr.ok === false && pr.reason === 'suicide') {
         out.push(mkPattern('suicide', 'mistake',
-          '这手撞在自己方的气里直接被提：自己 0 口气。先别下这手，换个有气的点。',
+          '这手撞在自己方的气里直接被提：自己 0 口气。先别下这手，换个有气的点。' +
+            '直觉来源：这手看起来能下，但四周都是自己的棋，下去就没气。',
           { x: move[0], y: move[1] }, [move[0], move[1]], [[move[0], move[1]]]));
       }
       return out;
@@ -913,35 +1057,56 @@
     /* 撞气自杀：落子后自己 0 口气（自杀着，引擎判非法） */
     if (captured === 0 && ownLibs === 0) {
       out.push(mkPattern('suicide', 'mistake',
-        '这手撞在自己方的气里直接被提：自己 0 口气。先别下这手，换个有气的点。', f, [f.x, f.y], [[f.x, f.y]]));
+        '这手撞在自己方的气里直接被提：自己 0 口气。先别下这手，换个有气的点。' +
+          '直觉来源：这手看起来能下，但四周都是自己的棋，下去就没气。', f, [f.x, f.y], [[f.x, f.y]]));
     }
 
     /* 漏打吃：对方已有 1 气块却没立刻提掉 */
     if (captured === 0 && f.atariOpp.length) {
       var a1 = f.atariOpp[0];
       out.push(mkPattern('missed-atari', 'mistake',
-        '对方这 ' + a1.stones + ' 颗棋只剩 1 口气，现在就去提：在' + coordName(board.length, a1.lib[0], a1.lib[1]) + '落子即可提掉。', f, a1.lib, [a1.lib]));
+        '对方这 ' + a1.stones + ' 颗棋只剩 1 口气，现在就去提：在' + coordName(board.length, a1.lib[0], a1.lib[1]) + '落子即可提掉。' +
+          '直觉来源：这手看起来在别处更急，其实对方这 ' + a1.stones + ' 颗只剩一口气，提子就在眼前。', f, a1.lib, [a1.lib]));
     }
 
-    /* 漏提：盘上对方有低气（≤2 气）的块却没去收（与漏打吃区分：未处于 1 气） */
+    /* 漏提：盘上对方有低气（≤2 气）的块却没去收（与漏打吃区分：未处于 1 气）。
+     * F2：只扫与本手距离 ≤ size/3 的对方块（相关性过滤）；候选收气点必须
+     * 「落子后能提子或己方 ≥2 气」才报（安全验证），否则换点/不报。 */
     if (captured === 0 && f.atariOpp.length === 0 && typeof Go.collectGroups === 'function') {
+      var radius = Math.floor(board.length / 3);
+      var candidates = [];
       var allGroups = Go.collectGroups(board);
-      var lowFix = null, lowLibs = Infinity;
       for (var gi = 0; gi < allGroups.length; gi++) {
         var gg = allGroups[gi];
-        if (gg.color !== other(color) || gg.liberties.length > 2) continue;
-        if (gg.liberties.length < lowLibs) {
-          lowLibs = gg.liberties.length;
-          lowFix = gg.liberties.length ? [gg.liberties[0][0], gg.liberties[0][1]] : [gg.stones[0][0], gg.stones[0][1]];
+        if (gg.color !== other(color) || gg.liberties.length > 2 || !gg.liberties.length) continue;
+        /* 相关性过滤：与本手距离 ≤ size/3 的对方块才扫 */
+        var gdist = Infinity;
+        for (var si = 0; si < gg.stones.length; si++) {
+          var dd = Math.max(Math.abs(gg.stones[si][0] - f.x), Math.abs(gg.stones[si][1] - f.y));
+          if (dd < gdist) gdist = dd;
         }
+        if (gdist > radius) continue;
+        candidates.push({ group: gg, libs: gg.liberties.length, dist: gdist });
       }
-      if (lowFix) {
-        out.push(mkPattern('missed-capture', 'mistake',
-          '盘上这处' + oppName + '棋只剩 ' + lowLibs + ' 口气，你却没去收气提掉：' +
-            (lowLibs === 1
-              ? '在' + coordName(board.length, lowFix[0], lowFix[1]) + '落子即可提掉。'
-              : '先在' + coordName(board.length, lowFix[0], lowFix[1]) + '收一口气，下一手再收掉。'),
-          f, lowFix, [lowFix]));
+      candidates.sort(function (a, b) { return a.libs - b.libs || a.dist - b.dist; });
+      for (var ci = 0; ci < candidates.length; ci++) {
+        var cg = candidates[ci].group;
+        var fix = null;
+        for (var li = 0; li < cg.liberties.length; li++) {
+          var lp = cg.liberties[li];
+          if (safeCapturePoint(board, color, lp)) { fix = lp; break; }
+        }
+        if (fix) {
+          out.push(mkPattern('missed-capture', 'mistake',
+            '盘上这处' + oppName + '棋只剩 ' + candidates[ci].libs + ' 口气，你却没去收气提掉：' +
+              (candidates[ci].libs === 1
+                ? '在' + coordName(board.length, fix[0], fix[1]) + '落子即可提掉。'
+                : '先在' + coordName(board.length, fix[0], fix[1]) + '收一口气，下一手再收掉。') +
+              '直觉来源：这处' + oppName + '棋只剩 ' + candidates[ci].libs + ' 气，你的棋离它 ' +
+              candidates[ci].dist + ' 格没收气。',
+            f, fix, [fix]));
+          break;
+        }
       }
     }
 
@@ -961,7 +1126,8 @@
         if (!cFix) cFix = g2.liberties.length ? [g2.liberties[0][0], g2.liberties[0][1]] : [g2.stones[0][0], g2.stones[0][1]];
       }
       out.push(mkPattern('edge-split', 'slow',
-        '拆边落在了一线：这手把' + oppName + '棋割成 ' + oppAdj.length + ' 块，应走' + coordName(board.length, cFix[0], cFix[1]) + '把两块接回来。', f, cFix, [cFix]));
+        '拆边落在了一线：这手把' + oppName + '棋割成 ' + oppAdj.length + ' 块，应走' + coordName(board.length, cFix[0], cFix[1]) + '把两块接回来。' +
+          '直觉来源：这手看起来在分断对方，但落在一线反而把自己顶死，应退到二线再拆。', f, cFix, [cFix]));
     }
 
     /* 送吃：自己落子后只剩 1 口气，却没提掉对方任何子（白白送出去）；拆边一线已报则不再叠加 */
@@ -970,8 +1136,10 @@
       var fix = own && own.liberties.length ? own.liberties[0] : [f.x, f.y];
       out.push(mkPattern('sacrifice', 'mistake',
         canEscapeAt(board, color, fix)
-          ? '这手把' + oppName + '的提子机会送了出去：自己只剩 ' + ownLibs + ' 口气。先别送，在' + coordName(board.length, fix[0], fix[1]) + '连出或找活路。'
-          : '这手把' + oppName + '的提子机会送了出去：自己只剩 ' + ownLibs + ' 口气，很难直接逃出，先考虑打吃对方反先。',
+          ? '这手把' + oppName + '的提子机会送了出去：自己只剩 ' + ownLibs + ' 口气。先别送，在' + coordName(board.length, fix[0], fix[1]) + '连出或找活路。' +
+            '直觉来源：这手看起来能连上，但连上后只剩一口气，对方下一手就提。'
+          : '这手把' + oppName + '的提子机会送了出去：自己只剩 ' + ownLibs + ' 口气，很难直接逃出，先考虑打吃对方反先。' +
+            '直觉来源：这手看起来能连上，但连上后只剩一口气，对方下一手就提。',
         f, fix, [fix]));
     }
 
@@ -1138,6 +1306,7 @@
     askTarget: askTarget,
     zoneName: zoneName,
     coordName: coordName,
+    patternLabel: patternLabel,
     detectPattern: detectPattern,
     diagnoseMove: diagnoseMove,
     diagnoseTimeline: diagnoseTimeline
