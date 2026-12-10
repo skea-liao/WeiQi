@@ -5,6 +5,13 @@
 
   var CHANGELOG = [
     {
+      v: '3.4.1', date: '2026-12-10', title: '修复阶段 2 后手机端无法进入',
+      items: [
+        '阶段 2 抽取后 app.js IIFE 内用 global.xxx = xxx 暴露函数到全局，但 app.js 的 IIFE 未接收 global 参数，浏览器中 global 未定义导致 ReferenceError，整个应用无法启动',
+        '修复：将 global.collectStones 等 13 处 global. 改为 window.，Object.defineProperty(global,...) 改为 Object.defineProperty(window,...)，与阶段 1 core.js 的 window 暴露口径一致'
+      ]
+    },
+    {
       v: '3.4.0', date: '2026-12-10', title: '阶段 2：抽取 js/tree.js + js/review.js',
       items: [
         '解树课 21 个函数（treeUserColor/treeAiColor/treeInitBoard/startTreeLesson/treeStart/treeNumbers/treeAutoDemo/treeFrame/viewTreeLesson/viewTreeObserve/viewTreeVariant/updateTreeSay/treeResetFrame/treeMove/treeReveal/treeUndo/treeShowSolution/treeRetry/treeNext/treeFinish/answerTreeVariant）逐字抽取到新文件 js/tree.js（IIFE，先于 app.js 加载），函数体逐字搬运、不改逻辑/签名/行为，直接挂 global',

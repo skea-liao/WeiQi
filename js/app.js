@@ -3469,21 +3469,21 @@ resetRuntimeState();
   }
 
   window.render = render;
-  global.collectStones = collectStones;
-  global.completeLesson = completeLesson;
-  global.recordGame = recordGame;
-  global.komiFor = komiFor;
-  global.renderCoachPanel = renderCoachPanel;
-  global.diagnoseAroundCurrent = diagnoseAroundCurrent;
-  global.maybeAIMove = maybeAIMove;
-  global.levelMeta = levelMeta;
-  global.gameBoardHtml = gameBoardHtml;
-  global.gameStatusText = gameStatusText;
-  global.coachAskTarget = coachAskTarget;
-  global.currentCoachNote = currentCoachNote;
-  global.gameApplyMove = gameApplyMove;
-  global.showKeyPoint = showKeyPoint;
-  Object.defineProperty(global, 'liveGameBeforeReview', {
+  window.collectStones = collectStones;
+  window.completeLesson = completeLesson;
+  window.recordGame = recordGame;
+  window.komiFor = komiFor;
+  window.renderCoachPanel = renderCoachPanel;
+  window.diagnoseAroundCurrent = diagnoseAroundCurrent;
+  window.maybeAIMove = maybeAIMove;
+  window.levelMeta = levelMeta;
+  window.gameBoardHtml = gameBoardHtml;
+  window.gameStatusText = gameStatusText;
+  window.coachAskTarget = coachAskTarget;
+  window.currentCoachNote = currentCoachNote;
+  window.gameApplyMove = gameApplyMove;
+  window.showKeyPoint = showKeyPoint;
+  Object.defineProperty(window, 'liveGameBeforeReview', {
     configurable: true,
     get: function () { return liveGameBeforeReview; },
     set: function (v) { liveGameBeforeReview = v; }
