@@ -72,13 +72,13 @@
     var n = board.length;
     var out = [];
     var seen = {};
-    function add(x, y) {
+    function add(x, y, size) {
       if (x < 0 || y < 0 || x >= n || y >= n) return;
       if (board[y][x] !== EMPTY) return;
       var key = x + ',' + y;
       if (seen[key]) return;
       seen[key] = true;
-      out.push({ x: x, y: y });
+      out.push({ x: x, y: y, size: size });
     }
     /* 星位（未占） */
     hoshi(n).forEach(function (h) { add(h[0], h[1]); });
@@ -122,11 +122,19 @@
             var dd = (pts[j][0] - cx) * (pts[j][0] - cx) + (pts[j][1] - cy) * (pts[j][1] - cy);
             if (dd < bestD) { bestD = dd; best = pts[j]; }
           }
-          if (best) add(best[0], best[1]);
+          if (best) add(best[0], best[1], pts.length);
         }
       }
     }
     return out;
+  }
+
+  /* 大场价值分档（§3.3）：空区规模越大，作为全局大场点时轻奖励越高
+   * ≥12 目 +28；≥6 目 +18；其余 +8 */
+  function bigBonusSize(size) {
+    if (size >= 12) return 28;
+    if (size >= 6) return 18;
+    return 8;
   }
 
   function candidates(board, stones, color, koPoint) {
@@ -663,15 +671,17 @@
     for (var k in evalOpts) lightOpts[k] = evalOpts[k];
     lightOpts.light = true;
 
-    /* 大场点（空区中心/星位/拆边）轻奖励，使中盘「占大场」能与弱战术手竞争 */
-    var bigSet = {};
-    bigPoints(board, color).forEach(function (b) { bigSet[b.x + ',' + b.y] = true; });
+    /* 大场点（空区中心/星位/拆边）轻奖励，使中盘「占大场」能与弱战术手竞争；
+     * 按空区规模分档（§3.3）：≥12 目 +28，≥6 目 +18，其余 +8 */
+    var bigSize = {};
+    bigPoints(board, color).forEach(function (b) { bigSize[b.x + ',' + b.y] = b.size; });
 
     var ranked = [];
     for (var i = 0; i < cands.length; i++) {
       var rl = evaluate(board, cands[i], color, lightOpts);
       if (rl) {
-        if (bigSet[cands[i].x + ',' + cands[i].y]) rl.score += 18;
+        var bs = bigSize[cands[i].x + ',' + cands[i].y];
+        if (bs != null) rl.score += bigBonusSize(bs);
         ranked.push(rl);
       }
     }
