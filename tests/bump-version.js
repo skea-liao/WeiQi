@@ -27,14 +27,17 @@ function replaceBetween(s, startMarker, endMarker, newVal) {
   return s.slice(0, i + startMarker.length) + newVal + s.slice(j);
 }
 
-/* 1. js/app.js APP_VERSION */
+/* 1. APP_VERSION（优先 js/app.js，回退 js/core.js——阶段1 抽取后版本号在 core.js） */
 var appJs = read('js/app.js');
+var coreJs = read('js/core.js');
+var versionFile = /APP_VERSION\s*=\s*'/.test(appJs) ? 'js/app.js' : 'js/core.js';
+var versionSrc = versionFile === 'js/app.js' ? appJs : coreJs;
 /* 捕获旧版本号，供 README 全局替换用（README 版本号可能以不同格式出现） */
-var oldAi = appJs.indexOf("APP_VERSION = '");
-var oldTarget = oldAi >= 0 ? appJs.slice(oldAi + "APP_VERSION = '".length, appJs.indexOf("'", oldAi + "APP_VERSION = '".length)) : target;
-var n1 = replaceBetween(appJs, "APP_VERSION = '", "'", target);
-if (!n1) { console.error('未在 js/app.js 找到 APP_VERSION'); process.exit(1); }
-write('js/app.js', n1);
+var oldAi = versionSrc.indexOf("APP_VERSION = '");
+var oldTarget = oldAi >= 0 ? versionSrc.slice(oldAi + "APP_VERSION = '".length, versionSrc.indexOf("'", oldAi + "APP_VERSION = '".length)) : target;
+var n1 = replaceBetween(versionSrc, "APP_VERSION = '", "'", target);
+if (!n1) { console.error('未在 ' + versionFile + ' 找到 APP_VERSION'); process.exit(1); }
+write(versionFile, n1);
 
 /* 2. package.json version */
 var pkg = read('package.json');

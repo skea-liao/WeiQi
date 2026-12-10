@@ -54,6 +54,7 @@ function boot(seed) {
   def('scrollTo', function () {});
   Object.keys(seed || {}).forEach(function (k) { ls.setItem(k, JSON.stringify(seed[k])); });
   delete require.cache[require.resolve('../js/app.js')];
+  require('../js/core.js');
   require('../js/app.js');
 }
 

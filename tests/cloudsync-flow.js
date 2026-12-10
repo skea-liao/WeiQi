@@ -125,6 +125,7 @@ function bootApp(seed) {
     require('../js/' + f);
   });
   delete require.cache[require.resolve('../js/app.js')];
+  require('../js/core.js');
   require('../js/app.js');
   return st;
 }

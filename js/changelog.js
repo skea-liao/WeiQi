@@ -5,6 +5,15 @@
 
   var CHANGELOG = [
     {
+      v: '3.3.1', date: '2026-12-10', title: '阶段 1：抽取 js/core.js 共享层',
+      items: [
+        '将 app.js 的共享状态与基础设施逐字抽取到新文件 js/core.js（IIFE，先于 app.js 加载），函数体逐字搬运、不改逻辑/签名/行为，不引入 WeiQi 命名空间，直接挂 global',
+        '被重新赋值的运行时状态（route/game/gameStore/reviewState/coachState/playSession/treeSession/筛选态/AI 计时等）用访问器属性桥接闭包变量与 global，测试环境重 require app.js 时经 resetRuntimeState() 按当前 localStorage 重置，避免跨 boot 残留',
+        'app.js 补回 window.render/window.$，boot 前重置运行时状态；6 个测试套件在 require app.js 前 require core.js',
+        '回归底线：npm test 全部通过（一致性 6 + run 29 + app 26 + coach 24 + diagnose 19 + save 11 + cloudsync 25 + tree 14 + classic 31 + review-note 14 = 195 项）'
+      ]
+    },
+    {
       v: '3.3.0', date: '2026-12-10', title: 'AI 棋形与大局观 · 批次 2：大场价值排序',
       items: [
         'chooseMove 大场点轻奖励由固定 +18 改为按空区规模分档（§3.3）：空区 ≥12 目 +28、≥6 目 +18、其余 +8；bigPoints 返回结构改为 {x,y,size}，补记每个空区规模，选择处按规模取档',

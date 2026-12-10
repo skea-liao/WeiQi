@@ -49,6 +49,7 @@ function boot(seed) {
   Object.keys(seed || {}).forEach(function (k) { ls.setItem(k, JSON.stringify(seed[k])); });
   delete global.__weiqiExportText;
   delete require.cache[require.resolve('../js/app.js')];
+  require('../js/core.js');
   require('../js/app.js');
 }
 

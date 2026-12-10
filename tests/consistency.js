@@ -16,10 +16,12 @@ function check(cond, msg) { if (cond) ok(msg); else bad(msg); }
 var pkg = JSON.parse(read('package.json'));
 var app = read('js/app.js');
 var changelog = read('js/changelog.js');
+var core = read('js/core.js');
 var sw = read('sw.js');
 var readme = read('README.md');
 
-var appV = (app.match(/APP_VERSION\s*=\s*'([^']+)'/) || [])[1];
+var appV = (app.match(/APP_VERSION\s*=\s*'([^']+)'/) || [])[1] ||
+            (core.match(/APP_VERSION\s*=\s*'([^']+)'/) || [])[1];
 var clV = (changelog.match(/v:\s*'([^']+)'/) || [])[1];
 var cache = (sw.match(/CACHE_VERSION\s*=\s*'([^']+)'/) || [])[1];
 
