@@ -55,6 +55,11 @@ function boot(seed) {
   Object.keys(seed || {}).forEach(function (k) { ls.setItem(k, JSON.stringify(seed[k])); });
   delete require.cache[require.resolve('../js/app.js')];
   require('../js/core.js');
+
+  require('../js/tree.js');
+
+  require('../js/review.js');
+
   require('../js/app.js');
 }
 

@@ -5,6 +5,16 @@
 
   var CHANGELOG = [
     {
+      v: '3.4.0', date: '2026-12-10', title: '阶段 2：抽取 js/tree.js + js/review.js',
+      items: [
+        '解树课 21 个函数（treeUserColor/treeAiColor/treeInitBoard/startTreeLesson/treeStart/treeNumbers/treeAutoDemo/treeFrame/viewTreeLesson/viewTreeObserve/viewTreeVariant/updateTreeSay/treeResetFrame/treeMove/treeReveal/treeUndo/treeShowSolution/treeRetry/treeNext/treeFinish/answerTreeVariant）逐字抽取到新文件 js/tree.js（IIFE，先于 app.js 加载），函数体逐字搬运、不改逻辑/签名/行为，直接挂 global',
+        '复盘中心 46 个函数（startReview/closeReview/reviewTimeAt/reviewOutcome/reviewMoveCount/gameScoreSummary/classicNameForId/buildReviewItems/reviewStableCompare/sortReviewItems/filterReviewItems/activeReviewFilterKeys/reviewFilterTagLabel/reviewRecordRowHtml/reviewFilterOptionsHtml/reviewFilterGroupHtml/reviewFilterSheetHtml/openReviewFilterSheet/maybePromptReviewCleanup/purgeUnreviewableRecords/viewReviewHub/reviewStoneHtml/reviewNoteRowHtml/reviewMoveNotesHtml/reviewAllNotesHtml/reviewNotesEmptyHtml/viewReview/handleGameTap/coachGuess/viewGame/viewGameLobby/showGameResultDialog/notesForGame/noteCountForGame/addReviewNote/deleteReviewNote/findReviewNote/editReviewNote/getReviewTrash/saveReviewTrash/putReviewNoteInTrash/reviewNoteIdsInTrash/restoreReviewNote/deleteReviewNoteFromTrash/showReviewTrashDialog/openReviewNoteEditDialog/openReviewNoteDialog）逐字抽取到新文件 js/review.js，app.js 改为依赖 global 暴露',
+        'tree/review 依赖的 14 个 app.js 辅助函数（collectStones/completeLesson/recordGame/komiFor/renderCoachPanel/diagnoseAroundCurrent/maybeAIMove/levelMeta/gameBoardHtml/gameStatusText/coachAskTarget/currentCoachNote/gameApplyMove/showKeyPoint）挂 global；liveGameBeforeReview 用访问器桥接闭包变量与 global，函数间调用仍走裸函数名解析到全局，调用点零改动',
+        'index.html 在 core.js 之后、app.js 之前插入 tree.js/review.js；6 个测试套件 require 同步（core → tree → review → app），tree-flow 只测数据不加载 app.js 无需改动',
+        '回归底线：npm test 全部通过（一致性 6 + run 29 + app 26 + coach 24 + diagnose 19 + save 11 + cloudsync 25 + tree 14 + classic 31 + review-note 14 = 195 项），每阶段可独立回退'
+      ]
+    },
+    {
       v: '3.3.1', date: '2026-12-10', title: '阶段 1：抽取 js/core.js 共享层',
       items: [
         '将 app.js 的共享状态与基础设施逐字抽取到新文件 js/core.js（IIFE，先于 app.js 加载），函数体逐字搬运、不改逻辑/签名/行为，不引入 WeiQi 命名空间，直接挂 global',

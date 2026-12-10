@@ -50,6 +50,11 @@ function boot(seed) {
   delete global.__weiqiExportText;
   delete require.cache[require.resolve('../js/app.js')];
   require('../js/core.js');
+
+  require('../js/tree.js');
+
+  require('../js/review.js');
+
   require('../js/app.js');
 }
 

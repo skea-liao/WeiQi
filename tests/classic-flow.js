@@ -47,6 +47,11 @@ function boot(seed) {
   Object.keys(seed || {}).forEach(function (k) { ls.setItem(k, JSON.stringify(seed[k])); });
   delete require.cache[require.resolve('../js/app.js')];
   require('../js/core.js');
+
+  require('../js/tree.js');
+
+  require('../js/review.js');
+
   require('../js/app.js');
 }
 
@@ -384,6 +389,11 @@ async function main() {
   ls.setItem(GAME_KEY, JSON.stringify(saved));
   delete require.cache[require.resolve('../js/app.js')];
   require('../js/core.js');
+
+  require('../js/tree.js');
+
+  require('../js/review.js');
+
   require('../js/app.js');
 
   await t('刷新恢复：进行中经典对局回到对弈页，路线保留', function () {
