@@ -11,11 +11,11 @@
   /* 三档难度：入门会漏招，进阶稳定，挑战会算一步 */
   /* 五档难度：入门/初级/中级/高级/挑战。旧档 easy/normal/hard 在 chooseMove 入口归一到新档。 */
   var CONFIG = {
-    beginner:     { noise: 28, topK: 9, greedy: 0.32, missCapture: 0.50, missSave: 0.60, missLife: 0.65, lookahead: false, lifeW: 0, search: false, searchNodes: 0 },
-    novice:       { noise: 18, topK: 7, greedy: 0.55, missCapture: 0.20, missSave: 0.25, missLife: 0.35, lookahead: false, lifeW: 0.5, search: false, searchNodes: 0 },
-    intermediate: { noise: 10, topK: 4, greedy: 0.72, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, search: false, searchNodes: 0 },
-    advanced:     { noise: 4,  topK: 2, greedy: 0.95, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, search: true,  searchNodes: 300 },
-    master:       { noise: 2,  topK: 2, greedy: 0.98, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, search: true,  searchNodes: 400 }
+    beginner:     { noise: 28, topK: 9, greedy: 0.32, missCapture: 0.50, missSave: 0.60, missLife: 0.65, lookahead: false, lifeW: 0, patternW: 0.3, search: false, searchNodes: 0 },
+    novice:       { noise: 18, topK: 7, greedy: 0.55, missCapture: 0.20, missSave: 0.25, missLife: 0.35, lookahead: false, lifeW: 0.5, patternW: 0.5, search: false, searchNodes: 0 },
+    intermediate: { noise: 10, topK: 4, greedy: 0.72, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, patternW: 0.75, search: false, searchNodes: 0 },
+    advanced:     { noise: 4,  topK: 2, greedy: 0.95, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, patternW: 0.9, search: true,  searchNodes: 300 },
+    master:       { noise: 2,  topK: 2, greedy: 0.98, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, patternW: 1.0, search: true,  searchNodes: 400 }
   };
   /* 旧档 → 新档（读取时归一，不迁移不回写存档） */
   var LEGACY_LEVEL = { easy: 'beginner', normal: 'novice', hard: 'advanced' };
@@ -177,6 +177,194 @@
     return out;
   }
 
+  /* 5×5 邻域（Chebyshev 半径 2）内某色的棋子列表（空棋盘邻域按边界补零） */
+  function nbStones(board, x, y, color, r) {
+    var out = [];
+    for (var dy = -r; dy <= r; dy++) {
+      for (var dx = -r; dx <= r; dx++) {
+        var mx = x + dx, my = y + dy;
+        if (mx < 0 || my < 0 || mx >= board.length || my >= board.length) continue;
+        if (board[my][mx] === color) out.push([mx, my]);
+      }
+    }
+    return out;
+  }
+
+  /* 同线两子间隔 2–3 格（距离 3–4）且中间无对方打断 → 正常拆型（己方拆二拆三） */
+  function hasSplitPair(board, x, y, color) {
+    var own = nbStones(board, x, y, color, 2);
+    for (var i = 0; i < own.length; i++) {
+      var a = own[i];
+      for (var j = i + 1; j < own.length; j++) {
+        var b = own[j];
+        if (a[0] !== b[0] && a[1] !== b[1]) continue; /* 必须同线 */
+        var d = a[0] === b[0] ? Math.abs(a[1] - b[1]) : Math.abs(a[0] - b[0]);
+        if (d !== 3 && d !== 4) continue;
+        var midOpp = false;
+        if (a[0] === b[0]) {
+          var lo = Math.min(a[1], b[1]) + 1, hi = Math.max(a[1], b[1]) - 1;
+          for (var m = lo; m <= hi; m++) if (board[m][a[0]] !== EMPTY && board[m][a[0]] !== color) { midOpp = true; break; }
+        } else {
+          var lo = Math.min(a[0], b[0]) + 1, hi = Math.max(a[0], b[0]) - 1;
+          for (var c = lo; c <= hi; c++) if (board[y][c] !== EMPTY && board[y][c] !== color) { midOpp = true; break; }
+        }
+        if (!midOpp) return true;
+      }
+    }
+    return false;
+  }
+
+  /* 己方两子同线相邻（距离 1）且沿该线附近无对方打断 → 可拆出（立二拆三） */
+  function splitLineClean(board, x, y, a, b, color) {
+    var hasOpp = false;
+    if (a[0] === b[0]) {
+      var along = a[0];
+      var lo = Math.min(a[1], b[1]) - 3, hi = Math.max(a[1], b[1]) + 3;
+      for (var m = lo; m <= hi; m++) {
+        if (!inBounds(board, m, along)) break;
+        var v = board[m][along];
+        if (v !== EMPTY && v !== color) { hasOpp = true; break; }
+      }
+    } else {
+      var along = y;
+      var lo = Math.min(a[0], b[0]) - 3, hi = Math.max(a[0], b[0]) + 3;
+      for (var c = lo; c <= hi; c++) {
+        var v = board[along][c];
+        if (v !== EMPTY && v !== color) { hasOpp = true; break; }
+      }
+    }
+    return !hasOpp;
+  }
+
+  function hasStandSplit(board, x, y, color) {
+    var own = nbStones(board, x, y, color, 2);
+    for (var i = 0; i < own.length; i++) {
+      var a = own[i];
+      for (var j = i + 1; j < own.length; j++) {
+        var b = own[j];
+        if (a[0] !== b[0] && a[1] !== b[1]) continue;
+        var d = a[0] === b[0] ? Math.abs(a[1] - b[1]) : Math.abs(a[0] - b[0]);
+        if (d !== 1) continue;
+        if (!splitLineClean(board, x, y, a, b, color)) continue;
+        var split;
+        if (a[0] === b[0]) {
+          var yMin = Math.min(a[1], b[1]), yMax = Math.max(a[1], b[1]);
+          split = [yMin - 3, yMin - 4, yMax + 3, yMax + 4];
+        } else {
+          var xMin = Math.min(a[0], b[0]), xMax = Math.max(a[0], b[0]);
+          split = [xMin - 3, xMin - 4, xMax + 3, xMax + 4];
+        }
+        for (var k = 0; k < split.length; k++) {
+          var sx = split[k];
+          var ex = a[0] === b[0] ? a[0] : split[k];
+          if (sx < 0 || sx >= board.length) continue;
+          if (board[sx][ex] === EMPTY) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /* 己方四子成方（2×2）；角部 2×2 不判（角部后置，仅中腹/边判定） */
+  function twoByTwo(board, x, y, color) {
+    var n = board.length;
+    for (var px = 0; px + 1 < n; px++) {
+      for (var py = 0; py + 1 < n; py++) {
+        if (board[py][px] === color && board[py][px + 1] === color &&
+            board[py + 1][px] === color && board[py + 1][px + 1] === color) return true;
+      }
+    }
+    return false;
+  }
+
+  function cornerOfCell(n, x, y) {
+    if (x <= 1 && y <= 1) return true;
+    if (x <= 1 && y >= n - 2) return true;
+    if (x >= n - 2 && y <= 1) return true;
+    if (x >= n - 2 && y >= n - 2) return true;
+    return false;
+  }
+
+  function hasCornerTwoByTwo(board, n, color) {
+    for (var px = 0; px + 1 < n; px++) {
+      for (var py = 0; py + 1 < n; py++) {
+        if (board[py][px] === color && board[py][px + 1] === color &&
+            board[py + 1][px] === color && board[py + 1][px + 1] === color) {
+          if (cornerOfCell(n, px, py) || cornerOfCell(n, px + 1, py) ||
+              cornerOfCell(n, px, py + 1) || cornerOfCell(n, px + 1, py + 1)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /* 对方在 5×5 邻域内存在 2×2 愚形且紧贴落点（可作进攻点）→ 点愚形 */
+  function oppTwoByTwoNear(board, x, y, color) {
+    var opp = color === BLACK ? WHITE : BLACK;
+    for (var px = 0; px + 1 < board.length && !oppTwoByTwoNear.found; px++) {
+      for (var py = 0; py + 1 < board.length && !oppTwoByTwoNear.found; py++) {
+        if (board[py][px] === opp && board[py][px + 1] === opp &&
+            board[py + 1][px] === opp && board[py + 1][px + 1] === opp) {
+          var xs = [px, px + 1, px + 1, px + 1], ys = [py, py + 1, py + 1, py + 1];
+          for (var i = 0; i < 4; i++) {
+            var mx = xs[i], my = ys[i];
+            if (Math.max(Math.abs(mx - x), Math.abs(my - y)) <= 1) { oppTwoByTwoNear.found = true; break; }
+          }
+        }
+      }
+    }
+    return oppTwoByTwoNear.found;
+  }
+
+  /* 棋形模式分：拆二拆三/立二拆三 + 点愚形；愚形方 −（角部不判） */
+  function patternScore(board, x, y, color) {
+    var s = 0;
+    if (hasSplitPair(board, x, y, color)) s += 16;
+    if (hasStandSplit(board, x, y, color)) s += 14;
+    if (!hasCornerTwoByTwo(board, board.length, color)) {
+      if (twoByTwo(board, x, y, color)) s -= 12;
+    }
+    if (oppTwoByTwoNear(board, x, y, color)) s += 12;
+    return s;
+  }
+
+  /* 一线长蛇：落点 dist=0（一线）且沿该线邻域有 ≥4 连续己方子 */
+  function lineSnake(board, x, y, color) {
+    var n = board.length;
+    var dist = Math.min(x, y, n - 1 - x, n - 1 - y);
+    if (dist !== 0) return 0;
+    if (x === 0 || x === n - 1) {
+      /* 水平一线：同行，沿列方向（x 轴）统计 */
+      var count = 0;
+      for (var k = 1; k <= 5; k++) {
+        if (inBounds(board, y, x + k) && board[y][x + k] === color) { count++; if (count >= 4) break; } else break;
+      }
+      if (count < 4) { count = 0; for (var k2 = 1; k2 <= 5; k2++) {
+        if (inBounds(board, y, x - k2) && board[y][x - k2] === color) { count++; if (count >= 4) break; } else break;
+      } }
+      return count;
+    }
+    /* 垂直一线：同列，沿行方向（y 轴）统计 */
+    var count = 0;
+    for (var k = 1; k <= 5; k++) {
+      if (inBounds(board, y + k, x) && board[y + k][x] === color) { count++; if (count >= 4) break; } else break;
+    }
+    if (count < 4) { count = 0; for (var k2 = 1; k2 <= 5; k2++) {
+      if (inBounds(board, y - k2, x) && board[y - k2][x] === color) { count++; if (count >= 4) break; } else break;
+    } }
+    return count;
+  }
+
+  /* 厚味不补：相邻己方棋块中，有 ≥6 子且气 ≥3 的厚块（无战术收益时轻减分） */
+  function thickNear(board, x, y, color) {
+    var groups = adjacentGroups(board, x, y, color);
+    for (var i = 0; i < groups.length; i++) {
+      var g = Go.groupAt(board, groups[i][0], groups[i][1]);
+      if (g.stones.length >= 6 && g.liberties.length >= 3) return true;
+    }
+    return false;
+  }
+
   /* analyzeLife 结果缓存：同一盘搜索内复用，避免每个候选点重复计算 */
   var LIFE_CACHE = {};
 
@@ -232,6 +420,7 @@
   function evaluate(board, p, color, opts) {
     var x = p.x, y = p.y, n = board.length;
     var opp = color === BLACK ? WHITE : BLACK;
+    var patternW = opts.patternW != null ? opts.patternW : CONFIG.intermediate.patternW;
     var res = Go.play(board, x, y, color, { koPoint: opts.koPoint });
     if (!res.ok) return null;
 
@@ -332,6 +521,25 @@
       if (owner.color === color) score -= 70;
       else if (owner.color === opp) score -= 45;
     }
+
+    /* 效率惩罚 + 棋形模式（§3.1/§3.2，light 排序路径同样生效，纯邻域计数 O(1)）。
+     * 豁免：吃子/救棋/打吃收益 >0 时跳过全部效率惩罚（战术优先）；模式分与效率分都按 patternW 缩放。 */
+    var ownNb = nbStones(board, x, y, color, 2);
+    var totalOwnInNb = ownNb.length;
+    var exploit = res.captured.length > 0;
+    var rescue = saved > 0;
+    var atari = threats > 0;
+    if (!exploit && !rescue && !atari) {
+      var pw = patternW;
+      /* 1. 过度集中：5×5 邻域己方 ≥8 子 */
+      if (totalOwnInNb >= 8) score -= 20 * pw;
+      /* 2. 一线长蛇：落点 dist=0 且同线己方连续 ≥4 子（与现有 dist===0 -10 叠加） */
+      if (lineSnake(board, x, y, color) >= 4) score -= 12 * pw;
+      /* 3. 厚味不补：己方 ≥6 子且气 ≥3 的厚块旁落子 */
+      if (thickNear(board, x, y, color)) score -= 10 * pw;
+    }
+    /* 4. 棋形模式分：命中分 × patternW（拆二拆三/立二拆三 + 点愚形；愚形方 −，角部不判） */
+    score += patternScore(board, x, y, color) * patternW;
 
     /* 一步预判：下完后对方能不能马上吃掉我们一块 */
     if (opts.lookahead) {
@@ -443,7 +651,9 @@
       lifeW: cfg.lifeW * (Math.random() < cfg.missLife ? 0 : 1),
       lookahead: cfg.lookahead,
       early: stones.length < board.length,
-      hoshi: hoshi(board.length)
+      hoshi: hoshi(board.length),
+      /* 模式分与效率惩罚按档缩放（§3.4） */
+      patternW: cfg.patternW
     };
 
     /* 两段式：候选点可能多达 260+（19 路），若每个都做死活搜索单步会到秒级。
