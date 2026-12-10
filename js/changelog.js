@@ -5,7 +5,27 @@
 
   var CHANGELOG = [
     {
-      v: '3.4.3', date: '2026-12-10', title: '阶段 3：抽取 js/level.js + js/game.js',
+      v: '3.4.3', date: '2026-12-10', title: '阶段 4：抽取 js/classic-ui.js + js/home-ui.js，app.js 瘦身为编排层',
+      items: [
+        '新增 js/classic-ui.js：经典棋局 UI 域 22 个函数（CLASSIC_FILTER_SIZES / CLASSIC_FILTER_CATEGORIES / classicMatchesFilter / classicPlayCount / classicMiniBoard / classicInProgress / classicOpenConfirmed / startClassic / pushClassicRoute / mapGoalResult / classicSettle / classicCoachNote / renderClassicBoard / renderClassicCoach / classicCoachBarHtml / goalShortText / viewClassic / classicGoalCardHtml / viewClassicGame / showClassicResultDialog / openClassicRoute）逐字抽取到新文件，IIFE 末尾挂 global（先于 app.js 加载）',
+        '新增 js/home-ui.js：首页/路径/课程入口域 12 个函数（viewWelcome / levelIdExists / pickProverb / chapterStepRows / viewHome / viewPath / viewLesson / saveName / openLesson / completeLesson / replayLevel / openLevel）逐字抽取到新文件，IIFE 末尾挂 global（先于 app.js 加载）',
+        'app.js 瘦身为编排层：删除两域已迁函数，保留 window.startLevel = startLevel 桥接（home-ui 的 replayLevel/openLevel 调用 startLevel），挂载区注释同步归 home-ui.js / classic-ui.js',
+        'index.html 在 game.js 之后、app.js 前插入 classic-ui.js / home-ui.js；6 个测试套件 require 顺序同步为 core → tree → review → level → game → classic-ui → home-ui → app',
+        '回归底线：npm test 全部通过（199 项），每阶段可独立回退',
+      ]
+    },
+    {
+      v: '3.4.2', date: '2026-12-10', title: '阶段 3：抽取 js/level.js + js/game.js',
+      items: [
+        '关卡练习域 31 个函数（sessionPayload/collectStones/viewPlay/renderPlayBoard/analyzeLifeMemo/playStatusText/floatScore/floatScoreOn/handleBoardTap/treeMoveFromTap/playMove/drillSteps/drillColor/drillUserTarget/drillStatusText/updateDrillSay/applyDrillStone/renderDrillBoard/viewDrill/drillHint/advanceDrill/drillMove/viewVariant/answerVariant/viewQuiz/answerQuiz/winLevel/failLevel/showHint/levelMeta/komiFor）逐字抽取到新文件 js/level.js（IIFE，先于 app.js 加载），含 lifeMemo 死活缓存',
+        '对局/教练域 27 个函数（startGame/maybeAIMove/gameApplyMove/gameApplyPass/endGameByScore/resignGame/finishGame/undoGame/gameBoardHtml/computeDeadSet/updateScoreBar/gameStatusText/renderGameBoard/renderLiveBoardForView/exitHintHistory 等教练提示与诊断函数，至 diagnoseAroundCurrent）逐字抽取到新文件 js/game.js，lastScoreMoves 用访问器桥接',
+        'game.js 运行期调用的 classicSettle/renderClassicBoard/renderClassicCoach 暂挂 window（阶段 4 经典 UI 迁移后归 classic.js）',
+        'index.html 与 6 个测试套件 require 同步（core → tree → review → level → game → app）',
+        '回归底线：npm test 全部通过，每阶段可独立回退'
+      ]
+    },
+    {
+      v: '3.4.2', date: '2026-12-10', title: '阶段 3：抽取 js/level.js + js/game.js',
       items: [
         '关卡练习域 31 个函数（sessionPayload/collectStones/viewPlay/renderPlayBoard/analyzeLifeMemo/playStatusText/floatScore/floatScoreOn/handleBoardTap/treeMoveFromTap/playMove/drillSteps/drillColor/drillUserTarget/drillStatusText/updateDrillSay/applyDrillStone/renderDrillBoard/viewDrill/drillHint/advanceDrill/drillMove/viewVariant/answerVariant/viewQuiz/answerQuiz/winLevel/failLevel/showHint/levelMeta/komiFor）逐字抽取到新文件 js/level.js（IIFE，先于 app.js 加载），含 lifeMemo 死活缓存',
         '对局/教练域 27 个函数（startGame/maybeAIMove/gameApplyMove/gameApplyPass/endGameByScore/resignGame/finishGame/undoGame/gameBoardHtml/computeDeadSet/updateScoreBar/gameStatusText/renderGameBoard/renderLiveBoardForView/exitHintHistory 等教练提示与诊断函数，至 diagnoseAroundCurrent）逐字抽取到新文件 js/game.js，lastScoreMoves 用访问器桥接',
