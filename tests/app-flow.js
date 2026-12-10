@@ -53,6 +53,10 @@ function boot(seed) {
 
   require('../js/game.js');
 
+  require('../js/classic-ui.js');
+
+  require('../js/home-ui.js');
+
   require('../js/app.js');
 }
 
@@ -246,7 +250,11 @@ async function main() {
     if (stateVal !== undefined) ls.setItem(STATE_KEY, stateVal);
     if (gameVal !== undefined) ls.setItem(GAME_KEY, gameVal);
     delete require.cache[require.resolve('../js/app.js')];
-    require('../js/app.js');
+    require('../js/classic-ui.js');
+
+  require('../js/home-ui.js');
+
+  require('../js/app.js');
     return doc;
   }
 

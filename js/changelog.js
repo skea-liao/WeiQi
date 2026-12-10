@@ -5,7 +5,7 @@
 
   var CHANGELOG = [
     {
-      v: '3.4.2', date: '2026-12-10', title: '阶段 3：抽取 js/level.js + js/game.js',
+      v: '3.4.3', date: '2026-12-10', title: '阶段 3：抽取 js/level.js + js/game.js',
       items: [
         '关卡练习域 31 个函数（sessionPayload/collectStones/viewPlay/renderPlayBoard/analyzeLifeMemo/playStatusText/floatScore/floatScoreOn/handleBoardTap/treeMoveFromTap/playMove/drillSteps/drillColor/drillUserTarget/drillStatusText/updateDrillSay/applyDrillStone/renderDrillBoard/viewDrill/drillHint/advanceDrill/drillMove/viewVariant/answerVariant/viewQuiz/answerQuiz/winLevel/failLevel/showHint/levelMeta/komiFor）逐字抽取到新文件 js/level.js（IIFE，先于 app.js 加载），含 lifeMemo 死活缓存',
         '对局/教练域 27 个函数（startGame/maybeAIMove/gameApplyMove/gameApplyPass/endGameByScore/resignGame/finishGame/undoGame/gameBoardHtml/computeDeadSet/updateScoreBar/gameStatusText/renderGameBoard/renderLiveBoardForView/exitHintHistory 等教练提示与诊断函数，至 diagnoseAroundCurrent）逐字抽取到新文件 js/game.js，lastScoreMoves 用访问器桥接',

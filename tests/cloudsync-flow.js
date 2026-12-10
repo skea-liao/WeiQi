@@ -135,6 +135,10 @@ function bootApp(seed) {
 
   require('../js/game.js');
 
+  require('../js/classic-ui.js');
+
+  require('../js/home-ui.js');
+
   require('../js/app.js');
   return st;
 }
@@ -618,7 +622,11 @@ var SUITE = [
     var st = bootApp({ name: '测试棋' });
     st.ls.setItem(TOKEN_KEY, 'tok-403b');
     delete require.cache[require.resolve('../js/app.js')];
-    require('../js/app.js');
+    require('../js/classic-ui.js');
+
+  require('../js/home-ui.js');
+
+  require('../js/app.js');
     await sleep(30); /* 等启动首拉结束（失败回退本地）再交互 */
     clickAct('tab-me');
     clickAct('cloud-sync');
@@ -641,7 +649,11 @@ var SUITE = [
     st.ls.setItem(TOKEN_KEY, 'ghp_aaaaaaaa1234');
     st.ls.setItem(META_KEY, JSON.stringify({ login: 'github-user', localUpdatedAt: 0, lastSyncAt: 0 }));
     delete require.cache[require.resolve('../js/app.js')];
-    require('../js/app.js');
+    require('../js/classic-ui.js');
+
+  require('../js/home-ui.js');
+
+  require('../js/app.js');
     await sleep(30); /* 等启动首拉结束（云端 404，回退本地）再交互 */
     clickAct('tab-me');
     var html = document.querySelector('#app').textContent;
@@ -672,7 +684,11 @@ var SUITE = [
     st.ls.setItem(TOKEN_KEY, 'tok-boot');
     st.ls.setItem(META_KEY, JSON.stringify({ login: 'tester', localUpdatedAt: 1000, lastSyncAt: 0 }));
     delete require.cache[require.resolve('../js/app.js')];
-    require('../js/app.js');
+    require('../js/classic-ui.js');
+
+  require('../js/home-ui.js');
+
+  require('../js/app.js');
     await sleep(40); /* 等启动首拉完成 */
     var g = JSON.parse(st.ls.getItem('weiqi-game:v1'));
     assert.strictEqual(g.records.length, 1, '启动首拉应把云端对局记录落地');

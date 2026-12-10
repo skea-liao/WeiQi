@@ -59,6 +59,10 @@ function boot(seed) {
 
   require('../js/game.js');
 
+  require('../js/classic-ui.js');
+
+  require('../js/home-ui.js');
+
   require('../js/app.js');
 }
 
