@@ -5,6 +5,16 @@
 
   var CHANGELOG = [
     {
+      v: '3.4.2', date: '2026-12-10', title: '阶段 3：抽取 js/level.js + js/game.js',
+      items: [
+        '关卡练习域 31 个函数（sessionPayload/collectStones/viewPlay/renderPlayBoard/analyzeLifeMemo/playStatusText/floatScore/floatScoreOn/handleBoardTap/treeMoveFromTap/playMove/drillSteps/drillColor/drillUserTarget/drillStatusText/updateDrillSay/applyDrillStone/renderDrillBoard/viewDrill/drillHint/advanceDrill/drillMove/viewVariant/answerVariant/viewQuiz/answerQuiz/winLevel/failLevel/showHint/levelMeta/komiFor）逐字抽取到新文件 js/level.js（IIFE，先于 app.js 加载），含 lifeMemo 死活缓存',
+        '对局/教练域 27 个函数（startGame/maybeAIMove/gameApplyMove/gameApplyPass/endGameByScore/resignGame/finishGame/undoGame/gameBoardHtml/computeDeadSet/updateScoreBar/gameStatusText/renderGameBoard/renderLiveBoardForView/exitHintHistory 等教练提示与诊断函数，至 diagnoseAroundCurrent）逐字抽取到新文件 js/game.js，lastScoreMoves 用访问器桥接',
+        'game.js 运行期调用的 classicSettle/renderClassicBoard/renderClassicCoach 暂挂 window（阶段 4 经典 UI 迁移后归 classic.js）',
+        'index.html 与 6 个测试套件 require 同步（core → tree → review → level → game → app）',
+        '回归底线：npm test 全部通过，每阶段可独立回退'
+      ]
+    },
+    {
       v: '3.4.1', date: '2026-12-10', title: '修复阶段 2 后手机端无法进入',
       items: [
         '阶段 2 抽取后 app.js IIFE 内用 global.xxx = xxx 暴露函数到全局，但 app.js 的 IIFE 未接收 global 参数，浏览器中 global 未定义导致 ReferenceError，整个应用无法启动',

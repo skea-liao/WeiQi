@@ -60,6 +60,10 @@ function boot(seed) {
 
   require('../js/review.js');
 
+  require('../js/level.js');
+
+  require('../js/game.js');
+
   require('../js/app.js');
 }
 
