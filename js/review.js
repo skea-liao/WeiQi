@@ -297,38 +297,108 @@
     return (r && typeof r.black === 'number' && typeof r.white === 'number') ? r : null;
   }
 
-  function reviewScoreRowsHtml(r) {
-    var hasDetail = r.reason === 'score' && typeof r.komi === 'number' && r.stones && r.territory && r.dead;
-    if (!hasDetail) return '';
+  function reviewScoreDetailData() {
+    var r = reviewScoreResult();
+    if (!r || r.reason !== 'score' || !game || !game.board) return null;
+    if (typeof Go === 'undefined' || !Go.scoreDetails) return null;
+    var komi = typeof r.komi === 'number' ? r.komi : 0;
+    return Go.scoreDetails(game.board, komi, game.deadSet || {});
+  }
+
+  function scoreCoordName(x, y) {
+    if (typeof Coach !== 'undefined' && Coach.coordName && game) {
+      return Coach.coordName(game.size, x, y);
+    }
+    return x + ',' + y;
+  }
+
+  function scoreCoordsText(points) {
+    if (!points || !points.length) return '无';
+    return points.map(function (p) { return scoreCoordName(p[0], p[1]); }).join('、');
+  }
+
+  function scoreDeadMap(d) {
+    var map = {};
+    (d.dead.b || []).forEach(function (p) { map[p[0] + ',' + p[1]] = true; });
+    (d.dead.w || []).forEach(function (p) { map[p[0] + ',' + p[1]] = true; });
+    return map;
+  }
+
+  function scoreMarks(d) {
+    var marks = [];
+    (d.territory.b || []).forEach(function (p) { marks.push({ x: p[0], y: p[1], kind: 'terr-b' }); });
+    (d.territory.w || []).forEach(function (p) { marks.push({ x: p[0], y: p[1], kind: 'terr-w' }); });
+    (d.neutral || []).forEach(function (p) { marks.push({ x: p[0], y: p[1], kind: 'neutral' }); });
+    return marks;
+  }
+
+  function reviewScoreRowsHtml(d) {
+    if (!d) return '';
     return '<div class="score-breakdown">' +
-      '<div><span>活子</span><b>黑 ' + r.stones.b + ' · 白 ' + r.stones.w + '</b></div>' +
-      '<div><span>围空</span><b>黑 ' + r.territory.b + ' · 白 ' + r.territory.w + '</b></div>' +
-      '<div><span>死子（不计分）</span><b>黑 ' + r.dead.b + ' · 白 ' + r.dead.w + '</b></div>' +
-      '<div><span>贴目（白）</span><b>白 + ' + r.komi + '</b></div>' +
+      '<div><span>活子</span><b>黑 ' + d.stones.b + ' · 白 ' + d.stones.w + '</b></div>' +
+      '<div><span>围空</span><b>黑 ' + d.territoryCount.b + ' · 白 ' + d.territoryCount.w + '</b></div>' +
+      '<div><span>死子（不计分）</span><b>黑 ' + d.deadCount.b + ' · 白 ' + d.deadCount.w + '</b></div>' +
+      '<div><span>中立空（不计分）</span><b>' + d.neutralCount + ' 处</b></div>' +
+      '<div><span>贴目（白）</span><b>白 + ' + d.komi + '</b></div>' +
       '</div>';
   }
 
-  function reviewScoreDetailHtml() {
-    var r = reviewScoreResult();
+  function reviewScoreGroupHtml(title, desc, points, cls) {
+    return '<div class="score-detail-group ' + cls + '">' +
+      '<div class="score-detail-head"><b>' + esc(title) + '</b><span>' + (points ? points.length : 0) + ' 处</span></div>' +
+      '<p>' + esc(desc) + '</p>' +
+      '<div class="score-coords">' + esc(scoreCoordsText(points)) + '</div>' +
+      '</div>';
+  }
+
+  function reviewScoreBoardHtml(d) {
+    if (!d || !game) return '';
+    var stones = collectStones(game.board);
+    return '<div class="result-board score-result-board">' +
+      boardHTML({
+        size: game.size,
+        black: stones.black,
+        white: stones.white,
+        dead: scoreDeadMap(d),
+        marks: scoreMarks(d),
+        animate: false
+      }) +
+      '</div><p class="sub-tip center">半透明为死子；深色点为黑围空，浅色圈为白围空，叉号为中立空</p>';
+  }
+
+  function reviewScoreDetailHtml(r, d) {
     if (!r) return '';
     var scoreLine = '黑棋地盘 ' + r.black + '，白棋地盘 ' + r.white +
       (typeof r.komi === 'number' ? '（白含贴目 ' + r.komi + '）' : '') + '。';
-    var rows = reviewScoreRowsHtml(r);
-    var tip = rows ? '<br><span class="sub-tip">数子估算：活子 + 围空；死子结算时拿掉，不计入双方地盘。</span>' : '';
-    return '<p class="sheet-detail">' + scoreLine + tip + '</p>' + rows;
+    var rows = reviewScoreRowsHtml(d);
+    var formula = '数子口径：黑地盘 = 黑活子 + 黑围空；白地盘 = 白活子 + 白围空 + 贴目。死子结算时拿掉，不计入双方地盘。';
+    var groups = d ? (
+      reviewScoreGroupHtml('黑活子', '棋盘上仍保留、计入黑方地盘的黑子。', d.live.b, 'black') +
+      reviewScoreGroupHtml('白活子', '棋盘上仍保留、计入白方地盘的白子。', d.live.w, 'white') +
+      reviewScoreGroupHtml('黑死子', '终局判定已死、结算时拿掉，不计分的黑子。', d.dead.b, 'black dead') +
+      reviewScoreGroupHtml('白死子', '终局判定已死、结算时拿掉，不计分的白子。', d.dead.w, 'white dead') +
+      reviewScoreGroupHtml('黑围空', '被黑子围住、计入黑方地盘的空点。', d.territory.b, 'black') +
+      reviewScoreGroupHtml('白围空', '被白子围住、计入白方地盘的空点。', d.territory.w, 'white') +
+      reviewScoreGroupHtml('中立空', '双方都未围住的空点，不计入任一方。', d.neutral, 'neutral')
+    ) : '';
+    return '<p class="sheet-detail score-summary-line">' + esc(scoreLine) + '</p>' +
+      '<p class="sub-tip score-formula">' + esc(formula) + '</p>' + rows +
+      reviewScoreBoardHtml(d) + '<div class="score-detail-list">' + groups + '</div>';
   }
 
   function reviewScoreButtonHtml() {
     if (!reviewScoreResult()) return '';
-    return '<button class="score-fab" data-act="review-score" aria-label="查看结算明细">结算</button>';
+    return '<button class="score-fab" data-act="review-score" aria-label="查看结算明细">结算明细</button>';
   }
 
   function openReviewScoreDialog() {
-    if (!reviewScoreResult()) return;
+    var r = reviewScoreResult();
+    if (!r) return;
+    var d = reviewScoreDetailData();
     showDialog(
-      '<div class="sheet">' +
+      '<div class="sheet score-sheet">' +
       '<h2>终局结算</h2>' +
-      reviewScoreDetailHtml() +
+      reviewScoreDetailHtml(r, d) +
       '<div class="sheet-actions"><button class="btn ghost block" data-act="review-score-close">关闭</button></div>' +
       '</div>'
     );
@@ -831,7 +901,8 @@
       '<div class="topbar-title">复盘</div>' +
       '<span class="pill">共 ' + total + ' 手</span>' +
       '</div>' +
-      '<div class="board-wrap review-board">' + scoreButtonHtml + reviewStoneHtml(entry) + '</div>' +
+      '<div class="review-score-bar"><span>终局盘面</span>' + scoreButtonHtml + '</div>' +
+      '<div class="board-wrap review-board">' + reviewStoneHtml(entry) + '</div>' +
       '<div class="rv-timeline">' + pills + '</div>' +
       '<div class="review-nav">' +
       '<button class="btn ghost" data-act="review-prev"' + (rs.index <= 0 ? ' disabled' : '') + '>上一手</button>' +

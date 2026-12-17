@@ -676,62 +676,82 @@
   }
 
   /**
-   * 终局数子。先移除死子，再数子与空。
-   * @param {Object} [deadSet] 由 findDeadStones 得到的死子映射；不传则退回内置启发式。
-   * @returns {{black:number, white:number, komi:number, territory:{b,w}, dead:{b,w}, neutral:number}}
+   * 终局数子明细：返回活子、死子、围空、中立空的坐标与计数。
+   * @param {Array<Array<number>>} board 终局棋盘
+   * @param {number} [komi] 贴目
+   * @param {Object} [deadSet] 由 findDeadStones 得到的死子映射
    */
-  function estimateScore(board, komi, deadSet) {
+  function scoreDetails(board, komi, deadSet) {
     var n = board.length;
     var work = clone(board);
-    var deadB = 0, deadW = 0;
+    var dead = { b: [], w: [] };
+    var deadSeen = {};
 
-    /* 先移除调用方精确判定的死子（终局由 findDeadStones 给出） */
+    function addDead(x, y, color) {
+      var key = x + ',' + y;
+      if (deadSeen[key]) return;
+      deadSeen[key] = true;
+      if (color === BLACK) dead.b.push([x, y]);
+      else if (color === WHITE) dead.w.push([x, y]);
+    }
+
     if (deadSet) {
       var keys = Object.keys(deadSet);
       for (var di = 0; di < keys.length; di++) {
         var dp = keys[di].split(',');
         var dx = Number(dp[0]), dy = Number(dp[1]);
         if (!inBounds(work, dx, dy)) continue;
-        if (work[dy][dx] === BLACK) { work[dy][dx] = EMPTY; deadB++; }
-        else if (work[dy][dx] === WHITE) { work[dy][dx] = EMPTY; deadW++; }
+        var dc = work[dy][dx];
+        if (dc === BLACK || dc === WHITE) {
+          addDead(dx, dy, dc);
+          work[dy][dx] = EMPTY;
+        }
       }
     }
 
-    /* 启发式兜底：反复移除「无两只眼且气 <= 1」的块，直到稳定 */
     var changed = true;
     while (changed) {
       changed = false;
       var groups = collectGroups(work);
-      for (var i = 0; i < groups.length; i++) {
-        var g = groups[i];
+      for (var gi = 0; gi < groups.length; gi++) {
+        var g = groups[gi];
         var eyes = countEyes(work, g);
         if (eyes.length >= 2) continue;
         if (g.liberties.length > 1) continue;
         for (var s = 0; s < g.stones.length; s++) {
           var st = g.stones[s];
           if (work[st[1]][st[0]] !== EMPTY) {
+            addDead(st[0], st[1], g.color);
             work[st[1]][st[0]] = EMPTY;
-            if (g.color === BLACK) deadB++; else deadW++;
             changed = true;
           }
         }
       }
     }
 
-    /* 数空点归属 */
-    var seen = {};
-    var terrB = 0, terrW = 0, neutral = 0;
+    var live = { b: [], w: [] };
+    var territory = { b: [], w: [] };
+    var neutral = [];
     for (var y = 0; y < n; y++) {
       for (var x = 0; x < n; x++) {
         var v = work[y][x];
-        var key = x + ',' + y;
-        if (v !== EMPTY) continue;
-        if (seen[key]) continue;
-        var stack = [[x, y]], count = 0, touchB = false, touchW = false;
-        seen[key] = true;
+        if (v === BLACK) live.b.push([x, y]);
+        else if (v === WHITE) live.w.push([x, y]);
+      }
+    }
+
+    var seen = {};
+    for (var fy = 0; fy < n; fy++) {
+      for (var fx = 0; fx < n; fx++) {
+        var fv = work[fy][fx];
+        var fkey = fx + ',' + fy;
+        if (fv !== EMPTY || seen[fkey]) continue;
+        var stack = [[fx, fy]], touchB = false, touchW = false;
+        var region = [];
+        seen[fkey] = true;
         while (stack.length) {
           var cur = stack.pop();
-          count++;
+          region.push(cur);
           var ns = neighbors(cur[0], cur[1]);
           for (var d = 0; d < ns.length; d++) {
             var nx = ns[d][0], ny = ns[d][1];
@@ -739,23 +759,45 @@
             var nv = work[ny][nx];
             if (nv === EMPTY) { seen[nx + ',' + ny] = true; stack.push([nx, ny]); }
             else if (nv === BLACK) touchB = true;
-            else touchW = true;
+            else if (nv === WHITE) touchW = true;
           }
         }
-        if (touchB && !touchW) terrB += count;
-        else if (touchW && !touchB) terrW += count;
-        else neutral += count;
+        if (touchB && !touchW) territory.b = territory.b.concat(region);
+        else if (touchW && !touchB) territory.w = territory.w.concat(region);
+        else neutral = neutral.concat(region);
       }
     }
 
-    var black = countColor(work, BLACK) + terrB;
-    var white = countColor(work, WHITE) + terrW + (komi || 0);
     return {
-      black: black, white: white, komi: komi || 0,
-      stones: { b: countColor(work, BLACK), w: countColor(work, WHITE) },
-      territory: { b: terrB, w: terrW },
-      dead: { b: deadB, w: deadW },
-      neutral: neutral
+      komi: komi || 0,
+      live: live,
+      dead: dead,
+      territory: territory,
+      neutral: neutral,
+      stones: { b: live.b.length, w: live.w.length },
+      territoryCount: { b: territory.b.length, w: territory.w.length },
+      deadCount: { b: dead.b.length, w: dead.w.length },
+      neutralCount: neutral.length,
+      black: live.b.length + territory.b.length,
+      white: live.w.length + territory.w.length + (komi || 0)
+    };
+  }
+
+  /**
+   * 终局数子。先移除死子，再数子与空。
+   * @param {Object} [deadSet] 由 findDeadStones 得到的死子映射；不传则退回内置启发式。
+   */
+  function estimateScore(board, komi, deadSet) {
+    var d = scoreDetails(board, komi, deadSet);
+    return {
+      black: d.black,
+      white: d.white,
+      komi: d.komi,
+      stones: d.stones,
+      territory: d.territoryCount,
+      dead: d.deadCount,
+      neutral: d.neutralCount,
+      details: d
     };
   }
 
@@ -819,6 +861,7 @@
     groupStatus: groupStatus,
     analyzeLife: analyzeLife,
     findDeadStones: findDeadStones,
+    scoreDetails: scoreDetails,
     estimateScore: estimateScore,
     evaluatePosition: evaluatePosition,
     legalMoves: legalMoves,

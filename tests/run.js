@@ -106,6 +106,12 @@ t('estimateScore：死子被移除并计入对方', function () {
   var sc = Go.estimateScore(b, 0);
   assert.strictEqual(sc.dead.w, 1);
   assert.ok(sc.black > sc.white);
+  assert.ok(sc.details, '结算结果应附坐标明细');
+  assert.strictEqual(sc.details.live.b.length, sc.stones.b);
+  assert.strictEqual(sc.details.live.w.length, sc.stones.w);
+  assert.strictEqual(sc.details.territory.b.length, sc.territory.b);
+  assert.strictEqual(sc.details.territory.w.length, sc.territory.w);
+  assert.strictEqual(sc.details.dead.w.length, sc.dead.w);
 });
 
 t('legalMoves：空棋盘 9 路有 81 个合法点', function () {

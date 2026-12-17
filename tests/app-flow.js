@@ -327,13 +327,20 @@ async function main() {
       await sleep(60);
       assert.ok($('.review-screen'), '应进入复盘页');
       var scoreBtn = $('.score-fab');
-      assert.ok(scoreBtn, '棋盘上方应有结算按钮');
+      assert.ok(scoreBtn, '棋盘外上方应有结算按钮');
+      assert.strictEqual($('.review-board .score-fab'), null, '结算按钮不应压在棋盘上');
       scoreBtn.click();
       await sleep(60);
       var breakdown = $('.score-breakdown');
       assert.ok(breakdown, '结算弹窗应展示明细');
       var scoreText = breakdown.textContent;
       assert.ok(scoreText.indexOf('活子') >= 0 && scoreText.indexOf('围空') >= 0 && scoreText.indexOf('死子') >= 0, '应展示活子、围空、死子明细');
+      var detailGroups = doc.querySelectorAll('.score-detail-group');
+      assert.ok(detailGroups.length >= 6, '弹窗应分组列出活子、死子、围空与中立空');
+      var detailText = doc.querySelector('.score-detail-list').textContent;
+      ['活子', '死子', '围空', '中立空'].forEach(function (label) {
+        assert.ok(detailText.indexOf(label) >= 0, '明细应包含：' + label);
+      });
       assert.strictEqual(doc.querySelectorAll('.rv-pill').length, 3, '应有 3 手时间轴');
       assert.ok($('.tabbar [data-tab="review"]').classList.contains('on'), '复盘 tab 应保持高亮');
     });
