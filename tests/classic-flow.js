@@ -658,6 +658,10 @@ async function main() {
     assert.ok('goalAt' in r.result, '应有 goalAt 字段');
     assert.ok(r.result.difficulty, '应有 difficulty 字段');
     assert.ok(r.result.score && typeof r.result.score.black === 'number', '应有 score 字段');
+    var sc = r.result.score;
+    assert.ok(sc.stones && typeof sc.stones.b === 'number' && typeof sc.stones.w === 'number', '路线 score 应保留活子明细');
+    assert.ok(sc.territory && typeof sc.territory.b === 'number' && typeof sc.territory.w === 'number', '路线 score 应保留围空明细');
+    assert.ok(sc.dead && typeof sc.dead.b === 'number' && typeof sc.dead.w === 'number', '路线 score 应保留死子明细');
   });
 
   await t('未决目标映射：结算时未达成目标态为 unresolved，非死活结论', function () {

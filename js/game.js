@@ -179,6 +179,9 @@
       rec.black = game.result.black;
       rec.white = game.result.white;
       rec.komi = game.result.komi;
+      rec.stones = game.result.stones;
+      rec.territory = game.result.territory;
+      rec.dead = game.result.dead;
     }
     gameStore.records.unshift(rec);
     gameStore.records = gameStore.records.slice(0, 50);
@@ -314,6 +317,14 @@
   /* viewNo=当前显示手数；latestNo=最新手数；stuck=停在历史（新提示不强制切换）；
      collapsed=用户主动收起（明棋下不再自动弹出，点「有新提示」才展开） */
 
+  function scoreSideGroup(value) {
+    var group = value && typeof value === 'object' ? value : {};
+    return {
+      b: typeof group.b === 'number' && isFinite(group.b) ? group.b : 0,
+      w: typeof group.w === 'number' && isFinite(group.w) ? group.w : 0
+    };
+  }
+
   /* 从对局记录还原出一盘已结束的对局，用于随时复盘。
      v3.0 唯一可复盘标准是非空 line；不再用内存中刚结束的对局兜底，避免刷新后行为不一致。 */
   function recordGame(rec, options) {
@@ -344,7 +355,10 @@
       outcome: rec.result || 'draw',
       black: typeof rec.black === 'number' ? rec.black : null,
       white: typeof rec.white === 'number' ? rec.white : null,
-      komi: typeof rec.komi === 'number' ? rec.komi : null
+      komi: typeof rec.komi === 'number' ? rec.komi : null,
+      stones: rec.stones ? scoreSideGroup(rec.stones) : null,
+      territory: rec.territory ? scoreSideGroup(rec.territory) : null,
+      dead: rec.dead ? scoreSideGroup(rec.dead) : null
     };
     return g;
   }

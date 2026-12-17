@@ -292,6 +292,28 @@
     return Array.isArray(fallbackLine) ? fallbackLine.length : 0;
   }
 
+  function reviewScoreBlockHtml() {
+    var r = game && game.result;
+    if (!r || typeof r.black !== 'number' || typeof r.white !== 'number') return '';
+    var scoreLine = '黑棋地盘 ' + r.black + '，白棋地盘 ' + r.white +
+      (typeof r.komi === 'number' ? '（白含贴目 ' + r.komi + '）' : '') + '。';
+    var hasDetail = r.reason === 'score' && typeof r.komi === 'number' && r.stones && r.territory && r.dead;
+    var detail = scoreLine + (hasDetail
+      ? '<br><span class="sub-tip">数子估算：活子 + 围空；死子结算时拿掉，不计入双方地盘。</span>'
+      : '');
+    var rows = '';
+    if (hasDetail) {
+      rows = '<div class="score-breakdown">' +
+        '<div><span>活子</span><b>黑 ' + r.stones.b + ' · 白 ' + r.stones.w + '</b></div>' +
+        '<div><span>围空</span><b>黑 ' + r.territory.b + ' · 白 ' + r.territory.w + '</b></div>' +
+        '<div><span>死子（不计分）</span><b>黑 ' + r.dead.b + ' · 白 ' + r.dead.w + '</b></div>' +
+        '<div><span>贴目（白）</span><b>白 + ' + r.komi + '</b></div>' +
+        '</div>';
+    }
+    return '<div class="sheet-block rv-score"><div class="block-title">终局结算</div>' +
+      '<p class="sheet-detail">' + detail + '</p>' + rows + '</div>';
+  }
+
   function gameScoreSummary(rec, isClassic) {
     var result = (rec && rec.result) || {};
     var reason = isClassic ? (result.endKind || result.reason) : rec.reason;
@@ -778,6 +800,7 @@
         analyzingHtml +
         '</div>'
       : '';
+    var scoreHtml = reviewScoreBlockHtml();
     var moveNotesHtml = reviewMoveNotesHtml();
     var allNotesHtml = reviewAllNotesHtml();
     var notesEmptyHtml = (!moveNotesHtml && !allNotesHtml) ? reviewNotesEmptyHtml() : '';
@@ -797,6 +820,7 @@
       '<button class="btn ghost" data-act="review-next"' + (rs.index >= total - 1 ? ' disabled' : '') + '>下一手</button>' +
       (game && !game.over ? '<button class="btn ghost" data-act="review-close">返回实战</button>' : '') +
       '</div>' +
+      scoreHtml +
       moveNotesHtml +
       noteHtml +
       (canAlt ? '<div class="review-actions"><button class="btn ghost block" data-act="review-alt">如果换一手（看别的下法）</button></div>' : '') +

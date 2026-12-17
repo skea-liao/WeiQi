@@ -157,6 +157,9 @@ async function main() {
     assert.strictEqual(rec.size, 5);
     assert.strictEqual(rec.moves, 47);
     assert.ok(Array.isArray(rec.line) && rec.line.length === 47, '记录应保存完整棋谱');
+    assert.ok(rec.stones && typeof rec.stones.b === 'number' && typeof rec.stones.w === 'number', '记录应保存活子明细');
+    assert.ok(rec.territory && typeof rec.territory.b === 'number' && typeof rec.territory.w === 'number', '记录应保存围空明细');
+    assert.ok(rec.dead && typeof rec.dead.b === 'number' && typeof rec.dead.w === 'number', '记录应保存死子明细');
     assert.ok($('[data-act="game-again"]'), '终局弹窗应提供再来一局');
   });
 
@@ -301,7 +304,8 @@ async function main() {
         v: 1, settings: { size: 5, difficulty: 'easy' }, current: null,
         records: [{
           at: Date.now(), size: 5, difficulty: 'easy', result: 'win', reason: 'score',
-          moves: 3, line: [[2, 2], [1, 1], [0, 0]], black: 12, white: 6, komi: 0
+          moves: 3, line: [[2, 2], [1, 1], [0, 0]], black: 12, white: 6, komi: 0,
+          stones: { b: 5, w: 0 }, territory: { b: 7, w: 0 }, dead: { b: 0, w: 3 }
         }]
       })
     );
@@ -323,6 +327,9 @@ async function main() {
       doc.querySelector('[data-act="record-open"]').click();
       await sleep(60);
       assert.ok($('.review-screen'), '应进入复盘页');
+      assert.ok($('.rv-score'), '复盘页应展示终局结算明细');
+      var scoreText = $('.rv-score').textContent;
+      assert.ok(scoreText.indexOf('活子') >= 0 && scoreText.indexOf('围空') >= 0 && scoreText.indexOf('死子') >= 0, '应展示活子、围空、死子明细');
       assert.strictEqual(doc.querySelectorAll('.rv-pill').length, 3, '应有 3 手时间轴');
       assert.ok($('.tabbar [data-tab="review"]').classList.contains('on'), '复盘 tab 应保持高亮');
     });

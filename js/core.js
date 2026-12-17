@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.4.5';
+  var APP_VERSION = '3.4.6';
   var BLACK = 1, WHITE = 2;
   var ICONS = {
     back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -208,6 +208,13 @@
     var stones = cleanStones(setup.stones);
     return stones && stones.length ? { stones: stones } : null;
   }
+  function sanitizeScoreGroup(value) {
+    var group = value && typeof value === 'object' ? value : {};
+    return {
+      b: typeof group.b === 'number' && isFinite(group.b) ? group.b : 0,
+      w: typeof group.w === 'number' && isFinite(group.w) ? group.w : 0
+    };
+  }
   function sanitizeClassic(c) {
     if (!c || typeof c !== 'object' || typeof c.id !== 'string' || !Array.isArray(c.setup)) return null;
     var stones = cleanStones(c.setup);
@@ -259,7 +266,11 @@
              否则读取 null.black 抛异常，曾被 loadGameStore 整包吞掉、清空全部对局记录 */
           score: res && res.score && typeof res.score === 'object' ? {
             black: typeof res.score.black === 'number' ? res.score.black : 0,
-            white: typeof res.score.white === 'number' ? res.score.white : 0
+            white: typeof res.score.white === 'number' ? res.score.white : 0,
+            komi: typeof res.score.komi === 'number' && isFinite(res.score.komi) ? res.score.komi : null,
+            stones: sanitizeScoreGroup(res.score.stones),
+            territory: sanitizeScoreGroup(res.score.territory),
+            dead: sanitizeScoreGroup(res.score.dead)
           } : null
         },
         at: typeof r.at === 'number' ? r.at : 0
