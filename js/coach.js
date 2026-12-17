@@ -584,8 +584,8 @@
       var no = opts.moveNo || 0;
       if (no % 5 !== 0 && Math.abs(diff) < 10) return null;
       note.headline = '局面平稳';
-      note.detail = '盘面估算黑 ' + sc.black + ' 目、白 ' + sc.white + ' 目' +
-        (diff > 0 ? '，黑领先 ' + diff + ' 目。' : (diff < 0 ? '，白领先 ' + (-diff) + ' 目。' : '，双方一样。'));
+      note.detail = '盘面估算黑 ' + sc.black + ' 子空、白 ' + sc.white + ' 子空' +
+        (diff > 0 ? '，黑领先 ' + diff + ' 子空。' : (diff < 0 ? '，白领先 ' + (-diff) + ' 子空。' : '，双方一样。'));
       note.keyPoint = rec;
       return speak(note);
     }
@@ -821,7 +821,7 @@
       return list.map(function (p) { return '第 ' + p.moveNo + ' 手'; }).join('、');
     }
     function winText(margin) {
-      return (typeof margin === 'number' && margin > 0) ? ('你赢 ' + margin + ' 目') : '你赢了';
+      return (typeof margin === 'number' && margin > 0) ? ('你赢 ' + margin + ' 子空') : '你赢了';
     }
 
     var outcome = opts.outcome;

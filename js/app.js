@@ -814,7 +814,7 @@ resetRuntimeState();
           showDialog(
             '<div class="sheet">' +
             '<h2>结束本盘？</h2>' +
-            '<p>按数子结算（子 + 围空 + 贴目 ' + komiFor(game.size) + '）定胜负，这盘尝试会记进路线记录。</p>' +
+            '<p>按数子结算（活子 + 围空 + 贴目 ' + komiFor(game.size) + '）定胜负，这盘尝试会记进路线记录。</p>' +
             '<div class="sheet-actions">' +
             '<button class="btn primary block" data-act="classic-end-yes">结束并结算</button>' +
             '<button class="btn ghost block" data-act="close-dialog">继续下</button>' +

@@ -251,8 +251,8 @@
     barB.style.width = (b / total * 100).toFixed(1) + '%';
     barW.style.width = (w / total * 100).toFixed(1) + '%';
     var diff = b - w;
-    var txt = diff > 0 ? '黑领先 ' + diff + ' 目'
-      : (diff < 0 ? '白领先 ' + (-diff) + ' 目' : '势均力敌');
+    var txt = diff > 0 ? '黑领先 ' + diff + ' 子空'
+      : (diff < 0 ? '白领先 ' + (-diff) + ' 子空' : '势均力敌');
     label.innerHTML = txt + ' <span class="sub-tip">（估算）</span>';
   }
 

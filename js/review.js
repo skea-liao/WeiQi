@@ -936,25 +936,25 @@
       detail = '认输也记在战绩里。下一盘试着先保住自己的棋。';
     } else if (r.outcome === 'win') {
       title = '你赢了！';
-      detail = '黑棋 ' + r.black + ' 目，白棋 ' + r.white + ' 目（含贴目 ' + r.komi + '）。';
+      detail = '黑棋地盘 ' + r.black + '，白棋地盘 ' + r.white + '（白含贴目 ' + r.komi + '）。';
     } else if (r.outcome === 'loss') {
       title = '电脑赢下这盘';
       medalCls += ' fail';
       medalTxt = '负';
-      detail = '黑棋 ' + r.black + ' 目，白棋 ' + r.white + ' 目（含贴目 ' + r.komi + '）。看清被吃掉的地方，再来一局。';
+      detail = '黑棋地盘 ' + r.black + '，白棋地盘 ' + r.white + '（白含贴目 ' + r.komi + '）。看清被吃掉的地方，再来一局。';
     } else {
       title = '平局';
-      detail = '黑棋 ' + r.black + ' 目，白棋 ' + r.white + ' 目。';
+      detail = '黑棋地盘 ' + r.black + '，白棋地盘 ' + r.white + '。';
     }
     var breakdown = '';
     if (r.reason === 'score') {
-      detail += '<br><span class="sub-tip">点目为估算：棋子数加围空。</span>';
+      detail += '<br><span class="sub-tip">数子估算：活子 + 围空；死子结算时拿掉，不计入双方地盘。</span>';
       /* 明细：活子 / 围空 / 死子 / 贴目 */
       breakdown += '<div class="score-breakdown">' +
         '<div><span>活子</span><b>黑 ' + r.stones.b + ' · 白 ' + r.stones.w + '</b></div>' +
         '<div><span>围空</span><b>黑 ' + r.territory.b + ' · 白 ' + r.territory.w + '</b></div>' +
-        '<div><span>死子</span><b>黑 ' + r.dead.b + ' · 白 ' + r.dead.w + '</b></div>' +
-        '<div><span>贴目</span><b>白 + ' + r.komi + '</b></div>' +
+        '<div><span>死子（不计分）</span><b>黑 ' + r.dead.b + ' · 白 ' + r.dead.w + '</b></div>' +
+        '<div><span>贴目（白）</span><b>白 + ' + r.komi + '</b></div>' +
         '</div>';
       /* 可选死子高亮：半透明显示被判死的棋子（估算） */
       var st = collectStones(game.board);

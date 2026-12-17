@@ -148,8 +148,8 @@ function mapGoalResult(goalState) {
 }
 
 /* 结束本盘：reason = score（围棋规则结束：认输 / 双方连续 pass）/ manual（手动结束）。
-   结算口径统一数子（中国规则：子 + 围空 + 贴目），与普通对局 endGameByScore 同口径，
-   不跑死活判定，Go.analyzeLife 不参与经典局结算。
+   结算口径统一数子（中国规则：活子 + 围空 + 贴目），与普通对局 endGameByScore 同口径；
+   死子由 findDeadStones 标记，局部死活判断复用 analyzeLife。
    opts.forceLoss：认输等强制负场景，直接记 loss，不依赖数子结果；opts.endKind 记录结束类型（resign/pass/manual）。 */
 function classicSettle(reason, opts) {
   opts = opts || {};
@@ -432,7 +432,7 @@ function showClassicResultDialog() {
   /* 数子参考区块：与目标并列展示，不再只有数子 */
   var scoreBlock = '<div class="sheet-block">' +
     '<div class="block-title">数子参考</div>' +
-    '<p class="sheet-detail">黑 ' + r.black + ' 子，白 ' + r.white + ' 子（贴目 ' + r.komi + '）。' +
+    '<p class="sheet-detail">黑地盘 ' + r.black + '，白地盘 ' + r.white + '（白含贴目 ' + r.komi + '）。' +
     '中国规则数子口径，仅作参考，不作为目标达成结论。</p></div>';
 
   showDialog(
