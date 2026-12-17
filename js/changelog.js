@@ -5,6 +5,13 @@
 
   var CHANGELOG = [
     {
+      v: '3.4.4', date: '2026-12-17', title: '新增开发上下文说明文档，作为远程协作开发基线',
+      items: [
+        '新增 docs/开发上下文说明.md：梳理 19 个模块职责、全局导出与加载顺序，LESSONS / LEVELS / CLASSIC_GAMES 题库 schema，localStorage 存档结构、坐标约定与云同步守卫，Go / GoAI / BoardHit 引擎 API，9 套测试基线、版本缓存与 Pages 发布流程、协作流程、难度分档及 README 漂移备注',
+        '纯文档基线整理，对局、练习、复盘与存档逻辑无功能改动；npm test 全部通过',
+      ]
+    },
+    {
       v: '3.4.3', date: '2026-12-10', title: '阶段 4：抽取 js/classic-ui.js + js/home-ui.js，app.js 瘦身为编排层',
       items: [
         '新增 js/classic-ui.js：经典棋局 UI 域 22 个函数（CLASSIC_FILTER_SIZES / CLASSIC_FILTER_CATEGORIES / classicMatchesFilter / classicPlayCount / classicMiniBoard / classicInProgress / classicOpenConfirmed / startClassic / pushClassicRoute / mapGoalResult / classicSettle / classicCoachNote / renderClassicBoard / renderClassicCoach / classicCoachBarHtml / goalShortText / viewClassic / classicGoalCardHtml / viewClassicGame / showClassicResultDialog / openClassicRoute）逐字抽取到新文件，IIFE 末尾挂 global（先于 app.js 加载）',
