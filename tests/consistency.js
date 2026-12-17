@@ -22,11 +22,31 @@ var readme = read('README.md');
 
 var appV = (app.match(/APP_VERSION\s*=\s*'([^']+)'/) || [])[1] ||
             (core.match(/APP_VERSION\s*=\s*'([^']+)'/) || [])[1];
-var clV = (changelog.match(/v:\s*'([^']+)'/) || [])[1];
+var versionEntries = [];
+var versionRegex = /v:\s*'([^']+)'/g;
+var versionMatch;
+while ((versionMatch = versionRegex.exec(changelog)) !== null) versionEntries.push(versionMatch[1]);
+var clV = versionEntries[0];
 var cache = (sw.match(/CACHE_VERSION\s*=\s*'([^']+)'/) || [])[1];
+
+function cmpVersion(a, b) {
+  var pa = a.split('.').map(Number);
+  var pb = b.split('.').map(Number);
+  for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
 
 check(appV === pkg.version, 'APP_VERSION(' + appV + ') 与 package.json(' + pkg.version + ') 一致');
 check(clV === pkg.version, 'changelog 首条(' + clV + ') 与 package.json(' + pkg.version + ') 一致');
+check(versionEntries.length === new Set(versionEntries).size, 'changelog 版本号无重复');
+['3.4.5', '3.4.6', '3.4.7', '3.4.8'].forEach(function (v) {
+  check(versionEntries.indexOf(v) >= 0, 'changelog 保留历史版本 v' + v);
+});
+for (var vi = 1; vi < versionEntries.length; vi++) {
+  check(cmpVersion(versionEntries[vi - 1], versionEntries[vi]) > 0, 'changelog 版本按新到旧排列：' + versionEntries[vi - 1] + ' → ' + versionEntries[vi]);
+}
 check(/^v\d+$/.test(cache || ''), 'sw.js CACHE_VERSION 格式合法(' + cache + ')');
 check(readme.indexOf('当前版本（v' + pkg.version + '）') >= 0, 'README 功能页当前版本号为 v' + pkg.version);
 check(readme.indexOf('当前版本：**v' + pkg.version + '**') >= 0, 'README 部署页当前版本号为 v' + pkg.version);

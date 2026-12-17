@@ -97,12 +97,12 @@
 - **存档导出 / 导入 / 清除**：「我的」页数据区可把学习进度与对局记录导出为单个 JSON 文件，换设备后导入恢复；导入与清除都需二次确认，非法文件一律拦截不覆盖
 - **GitHub 云同步（v2.21.0 改口径，v2.20.6 起为 Gist）**：「我的」页云端备份区用 GitHub Token 登录（粘贴一次，仅需 repo 权限，弹窗内置创建入口），存档自动同步到 private 仓库单文件（`weiqi-save` 仓库的 `weiqi-save.json`，与导出文件同构）；固定路径直连，无「发现」环节，新设备登录即恢复；本地每次保存后 10 秒防抖静默推送（学习进度与对局记录 / 复盘笔记保存均触发），启动与登录时自动拉取——本地为空则直接采用云端、云端更新则覆盖本地并提示「已从云端恢复」；推送前先读云端做守卫（时间戳 + 内容双判断：云端更新则先采纳云端再推合并数据，本地缺对局记录不覆盖有记录的云端，反之亦然，旧数据不盲覆盖新数据；内容守卫按 v3.0 细化（无棋谱（无 line）记录不算有效数据，清理后整体存档为空时仅允许一次性空推送，`hasGameData` / `armEmptyPushOnce` 由应用注入），PUT 带 sha 乐观锁，409 冲突自动重读重推一次；云端读取带缓存破坏参数，防止浏览器 HTTP 缓存返回旧响应；自动推送失败静默等下次启动重试。手动导出 / 导入仍保留作兜底；手动「立即同步」（原「云端备份」入口）失败会提示具体原因（Token 权限不足 / Token 无效 / 网络异常等），不会误报成功，成功时按「双向完成 / 仅恢复 / 仅上传」分情况提示；「我的」页显示当前 Token 尾号并提供「更换 GitHub Token」一步覆盖，无需先退出登录
 - **分享成绩**：一键生成文本成绩（昵称 + 过关进度 + 累计手数 + 最近对局），优先系统分享，不支持则复制到剪贴板
-- **版本号与更新日志**：「我的」页显示当前版本（v3.4.9）与更新记录（列出全部历史批次）；发版时需同步四处：`js/changelog.js` 追加一条、`js/app.js` 的 `APP_VERSION`、`package.json` 的 `version`、`sw.js` 的 `CACHE_VERSION`
+- **版本号与更新日志**：「我的」页显示当前版本（v3.4.10）与更新记录（列出全部历史批次）；发版时需同步四处：`js/changelog.js` 在数组顶部插入一条（旧条目顺延，不覆盖原条目）、`js/app.js` 的 `APP_VERSION`、`package.json` 的 `version`、`sw.js` 的 `CACHE_VERSION`
 
 ### 3.6 PWA 离线能力
 
 - 支持「添加到主屏幕」，全屏竖屏启动
-- Service Worker 预缓存页面与全部脚本样式，断网也能打开已缓存版本（当前缓存版本 `weiqi-first-step-v119`）
+- Service Worker 预缓存页面与全部脚本样式，断网也能打开已缓存版本（当前缓存版本 `weiqi-first-step-v120`）
 
 ### 3.7 教练系统（v2.0 新增）
 
@@ -195,7 +195,7 @@
 - **`js/levels.js`**：关卡数据（初始棋子、目标、提示、判胜条件、白棋应手、星级标准）与 7 章的学习路径结构，共 34 关；死活/官子关的判胜以 `Go.analyzeLife` 为准。
 - **`js/app.js`**：所有界面与交互。包含 hash 无关的轻量路由（`route.screen` 状态机）、棋盘渲染（DOM + 内联 SVG 网格，非 canvas）、练习流程、对局流程、`localStorage` 读写与迁移。
 - **`js/coach.js`**：教练层。把引擎分析翻译成「人话讲稿」，供教学推演、对局实时提示、复盘共用；含 `classifyMove`（落子事实）、`buildMoveNote` / `buildSituationNote`（讲稿）、`askTarget`（提问卡）、`reviewGame`（全盘复盘）、`zoneName`（方位词）与 `later`（异步包裹）。
-- **`js/changelog.js`**：版本日志常量 `window.CHANGELOG`，由 `index.html` 在 `app.js` 之前引入；发版时追加一条即可，「我的」页读取展示。
+- **`js/changelog.js`**：版本日志常量 `window.CHANGELOG`，由 `index.html` 在 `app.js` 之前引入；发版时在数组顶部插入一条，旧条目顺延保留，「我的」页读取展示。
 
 ### 4.3 存储结构
 
@@ -266,7 +266,7 @@ npm run release # 发布前检查：先跑 npm test，再看工作区状态并�
 - `tests/tree-flow.js`：解树课数据校验，遍历断言每课分支落子合法、应手有效、文案非空。
 - `tests/classic-flow.js`：经典棋局流程端到端测试（列表 / 对弈 / 两种结束 / 数子结算 / 停手校验 / 认输强制负 / 路线记录与回放 / 继续重开 / 刷新恢复 / 旧档归一化）。
 - `tests/review-note-flow.js`：复盘笔记端到端测试（整盘/单手反复追加、时间戳、按局隔离、记录行条数、单手跳转、删除确认、刷新保留与旧档兜底）。
-- `tests/consistency.js`：发版一致性检查，校验 `APP_VERSION` / `package.json` / changelog 首条版本一致、`CACHE_VERSION` 合法、README 当前版本号与缓存号同步。
+- `tests/consistency.js`：发版一致性检查，校验 `APP_VERSION` / `package.json` / changelog 首条版本一致、历史版本保留且无重复并按新到旧排序、`CACHE_VERSION` 合法、README 当前版本号与缓存号同步。
 - `tests/release.js`：发布前查看工作区是否干净并提示推送命令。
 
 
@@ -277,14 +277,14 @@ npm run release # 发布前检查：先跑 npm test，再看工作区状态并�
 
 - 仓库需为 **Public**（GitHub Pages 要求）
 - 每次 `push` 到 `main` 后自动构建发布，约 1–2 分钟生效，无需手动操作
-- 当前版本：**v3.4.9**（Service Worker 缓存 `weiqi-first-step-v119`）
+- 当前版本：**v3.4.10**（Service Worker 缓存 `weiqi-first-step-v120`）
 - 每次改动业务脚本后，记得同步提升 `sw.js` 里的 `CACHE_VERSION` 版本号，保证老用户拿到新版本
 - 线上地址：<https://skea-liao.github.io/WeiQi/>
 
 ### 发布规则（推送 = 发布到手机）
 
 - 推送前跑 `npm run release`：一致性检查 + 全量测试全绿，并确认工作区已提交。
-- 业务脚本（`js/`、`styles.css`、`index.html`、`sw.js`）有变 → 必 bump 四处版本号（`js/changelog.js` 首条 / `js/app.js` 的 `APP_VERSION` / `package.json` 的 `version` / `sw.js` 的 `CACHE_VERSION`），手机才会弹更新提示。可运行 `npm run version <x.y.z>` 自动同步上述版本字段、README 当前版本与缓存号；changelog 新条目的日期、标题和要点仍需人工补充。
+- 业务脚本（`js/`、`styles.css`、`index.html`、`sw.js`）有变 → 必 bump 四处版本号（`js/changelog.js` 顶部插入新条目 / `js/app.js` 的 `APP_VERSION` / `package.json` 的 `version` / `sw.js` 的 `CACHE_VERSION`），手机才会弹更新提示。可运行 `npm run version <x.y.z>` 自动同步上述版本字段、README 当前版本与缓存号；changelog 新条目的日期、标题和要点仍需人工补充，旧条目必须顺延保留。
 - 纯文档改动 → 不必 bump，直接推。
 - 一个可独立交付的小改动单元一推，不推半成品。
 - 推送前门禁：本地钩子 `.githooks/pre-push`（需执行一次 `git config core.hooksPath .githooks` 启用）只跑轻量一致性检查，避免与 `npm run release` 重复全量测试；GitHub Actions CI 推送后跑全量 `npm test`，不一致或回归失败会直接暴露。
