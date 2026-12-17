@@ -326,8 +326,13 @@ async function main() {
       doc.querySelector('[data-act="record-open"]').click();
       await sleep(60);
       assert.ok($('.review-screen'), '应进入复盘页');
-      assert.ok($('.rv-score'), '复盘页应展示终局结算明细');
-      var scoreText = $('.rv-score').textContent;
+      var scoreBtn = $('.score-fab');
+      assert.ok(scoreBtn, '棋盘上方应有结算按钮');
+      scoreBtn.click();
+      await sleep(60);
+      var breakdown = $('.score-breakdown');
+      assert.ok(breakdown, '结算弹窗应展示明细');
+      var scoreText = breakdown.textContent;
       assert.ok(scoreText.indexOf('活子') >= 0 && scoreText.indexOf('围空') >= 0 && scoreText.indexOf('死子') >= 0, '应展示活子、围空、死子明细');
       assert.strictEqual(doc.querySelectorAll('.rv-pill').length, 3, '应有 3 手时间轴');
       assert.ok($('.tabbar [data-tab="review"]').classList.contains('on'), '复盘 tab 应保持高亮');

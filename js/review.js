@@ -292,26 +292,46 @@
     return Array.isArray(fallbackLine) ? fallbackLine.length : 0;
   }
 
-  function reviewScoreBlockHtml() {
+  function reviewScoreResult() {
     var r = game && game.result;
-    if (!r || typeof r.black !== 'number' || typeof r.white !== 'number') return '';
+    return (r && typeof r.black === 'number' && typeof r.white === 'number') ? r : null;
+  }
+
+  function reviewScoreRowsHtml(r) {
+    var hasDetail = r.reason === 'score' && typeof r.komi === 'number' && r.stones && r.territory && r.dead;
+    if (!hasDetail) return '';
+    return '<div class="score-breakdown">' +
+      '<div><span>活子</span><b>黑 ' + r.stones.b + ' · 白 ' + r.stones.w + '</b></div>' +
+      '<div><span>围空</span><b>黑 ' + r.territory.b + ' · 白 ' + r.territory.w + '</b></div>' +
+      '<div><span>死子（不计分）</span><b>黑 ' + r.dead.b + ' · 白 ' + r.dead.w + '</b></div>' +
+      '<div><span>贴目（白）</span><b>白 + ' + r.komi + '</b></div>' +
+      '</div>';
+  }
+
+  function reviewScoreDetailHtml() {
+    var r = reviewScoreResult();
+    if (!r) return '';
     var scoreLine = '黑棋地盘 ' + r.black + '，白棋地盘 ' + r.white +
       (typeof r.komi === 'number' ? '（白含贴目 ' + r.komi + '）' : '') + '。';
-    var hasDetail = r.reason === 'score' && typeof r.komi === 'number' && r.stones && r.territory && r.dead;
-    var detail = scoreLine + (hasDetail
-      ? '<br><span class="sub-tip">数子估算：活子 + 围空；死子结算时拿掉，不计入双方地盘。</span>'
-      : '');
-    var rows = '';
-    if (hasDetail) {
-      rows = '<div class="score-breakdown">' +
-        '<div><span>活子</span><b>黑 ' + r.stones.b + ' · 白 ' + r.stones.w + '</b></div>' +
-        '<div><span>围空</span><b>黑 ' + r.territory.b + ' · 白 ' + r.territory.w + '</b></div>' +
-        '<div><span>死子（不计分）</span><b>黑 ' + r.dead.b + ' · 白 ' + r.dead.w + '</b></div>' +
-        '<div><span>贴目（白）</span><b>白 + ' + r.komi + '</b></div>' +
-        '</div>';
-    }
-    return '<div class="sheet-block rv-score"><div class="block-title">终局结算</div>' +
-      '<p class="sheet-detail">' + detail + '</p>' + rows + '</div>';
+    var rows = reviewScoreRowsHtml(r);
+    var tip = rows ? '<br><span class="sub-tip">数子估算：活子 + 围空；死子结算时拿掉，不计入双方地盘。</span>' : '';
+    return '<p class="sheet-detail">' + scoreLine + tip + '</p>' + rows;
+  }
+
+  function reviewScoreButtonHtml() {
+    if (!reviewScoreResult()) return '';
+    return '<button class="score-fab" data-act="review-score" aria-label="查看结算明细">结算</button>';
+  }
+
+  function openReviewScoreDialog() {
+    if (!reviewScoreResult()) return;
+    showDialog(
+      '<div class="sheet">' +
+      '<h2>终局结算</h2>' +
+      reviewScoreDetailHtml() +
+      '<div class="sheet-actions"><button class="btn ghost block" data-act="review-score-close">关闭</button></div>' +
+      '</div>'
+    );
   }
 
   function gameScoreSummary(rec, isClassic) {
@@ -800,7 +820,7 @@
         analyzingHtml +
         '</div>'
       : '';
-    var scoreHtml = reviewScoreBlockHtml();
+    var scoreButtonHtml = reviewScoreButtonHtml();
     var moveNotesHtml = reviewMoveNotesHtml();
     var allNotesHtml = reviewAllNotesHtml();
     var notesEmptyHtml = (!moveNotesHtml && !allNotesHtml) ? reviewNotesEmptyHtml() : '';
@@ -811,7 +831,7 @@
       '<div class="topbar-title">复盘</div>' +
       '<span class="pill">共 ' + total + ' 手</span>' +
       '</div>' +
-      '<div class="board-wrap review-board">' + reviewStoneHtml(entry) + '</div>' +
+      '<div class="board-wrap review-board">' + scoreButtonHtml + reviewStoneHtml(entry) + '</div>' +
       '<div class="rv-timeline">' + pills + '</div>' +
       '<div class="review-nav">' +
       '<button class="btn ghost" data-act="review-prev"' + (rs.index <= 0 ? ' disabled' : '') + '>上一手</button>' +
@@ -820,7 +840,6 @@
       '<button class="btn ghost" data-act="review-next"' + (rs.index >= total - 1 ? ' disabled' : '') + '>下一手</button>' +
       (game && !game.over ? '<button class="btn ghost" data-act="review-close">返回实战</button>' : '') +
       '</div>' +
-      scoreHtml +
       moveNotesHtml +
       noteHtml +
       (canAlt ? '<div class="review-actions"><button class="btn ghost block" data-act="review-alt">如果换一手（看别的下法）</button></div>' : '') +
@@ -1017,6 +1036,7 @@
   global.showReviewTrashDialog = showReviewTrashDialog;
   global.openReviewNoteEditDialog = openReviewNoteEditDialog;
   global.openReviewNoteDialog = openReviewNoteDialog;
+  global.openReviewScoreDialog = openReviewScoreDialog;
 
   global.startReview = startReview;
   global.closeReview = closeReview;

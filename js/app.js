@@ -958,6 +958,12 @@ resetRuntimeState();
       case 'review-close':
         closeReview();
         break;
+      case 'review-score':
+        openReviewScoreDialog();
+        break;
+      case 'review-score-close':
+        closeDialog();
+        break;
       case 'review-prev':
         if (reviewState.index > 0) {
           reviewState.index--;
