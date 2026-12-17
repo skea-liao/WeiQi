@@ -118,7 +118,14 @@ function pushClassicRoute() {
       goalAt: goal.goalAt,
       difficulty: game.difficulty || 'intermediate',
       score: game.result && typeof game.result.black === 'number'
-        ? { black: game.result.black, white: game.result.white }
+        ? {
+            black: game.result.black,
+            white: game.result.white,
+            komi: game.result.komi,
+            stones: game.result.stones,
+            territory: game.result.territory,
+            dead: game.result.dead
+          }
         : null
     },
     at: Date.now()
@@ -454,13 +461,20 @@ function showClassicResultDialog() {
 function openClassicRoute(idx, source) {
   var r = gameStore.routes[idx];
   if (!r) { toast('这条尝试已经不在了'); return; }
+  var score = (r.result && r.result.score) || null;
   var rec = {
     gid: r.gid || ('g' + r.at),
     size: r.size,
     line: r.moves.slice(),
     setup: { stones: r.setup },
     reason: r.result.reason,
-    result: r.result.outcome
+    result: r.result.outcome,
+    black: score ? score.black : null,
+    white: score ? score.white : null,
+    komi: score ? score.komi : null,
+    stones: score ? score.stones : null,
+    territory: score ? score.territory : null,
+    dead: score ? score.dead : null
   };
   /* 经典路线允许 0 着手（例如立即认输），固定局面本身就是合法复盘内容。
      给 recordGame 一个明确的 classic 来源，不改变普通记录非空 line 标准。 */
