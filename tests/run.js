@@ -153,6 +153,15 @@ t('AI：候选点全部合法（不含自杀点）', function () {
   }
 });
 
+t('AI：终局只剩自紧气坏棋时，挑战档也应停一手', function () {
+  var b = Go.decode('112222022/011212222/101111222/111112212/121011111/222111210/222212211/222222221/202222021', 9);
+  assert(Go.legalMoves(b, Go.WHITE, null).length > 0, '局面应仍有合法点，用于覆盖“有合法点但应停手”的分支');
+  for (var i = 0; i < 5; i++) {
+    var mv = GoAI.chooseMove(b, Go.WHITE, { difficulty: 'master' });
+    assert.strictEqual(mv, null, '全盘坏棋时 AI 应停一手，实际 ' + JSON.stringify(mv));
+  }
+});
+
 console.log('board');
 t('hitPoint：点在交叉点上命中', function () {
   var rect = { left: 0, top: 0, width: 900, height: 900 };

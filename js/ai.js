@@ -688,12 +688,6 @@
     if (!ranked.length) return null;
     ranked.sort(function (a, b) { return b.score - a.score; });
 
-    /* 高级/挑战开启 2 层对抗搜：用整盘评估在启发式前 8 候选里修正选点 */
-    if (cfg.search) {
-      var searchPick = adversarialSearch(board, color, cfg, evalOpts, ranked, cfg.searchNodes, opts.komi);
-      if (searchPick) return { x: searchPick.x, y: searchPick.y };
-    }
-
     var deepCount = Math.min(ranked.length, Math.max(cfg.topK, DEEP_MIN));
     var scored = [];
     for (var j = 0; j < deepCount; j++) {
@@ -705,8 +699,14 @@
     if (!scored.length) return null;
     scored.sort(function (a, b) { return b.score - a.score; });
 
-    /* 全盘都不划算时停一手，交给对手 */
+    /* 全盘都不划算时停一手，交给对手；对抗搜也不能绕过这个终局判断 */
     if (scored[0].score < -25 && stones.length > board.length) return null;
+
+    /* 高级/挑战开启 2 层对抗搜：用整盘评估在启发式前 8 候选里修正选点 */
+    if (cfg.search) {
+      var searchPick = adversarialSearch(board, color, cfg, evalOpts, ranked, cfg.searchNodes, opts.komi);
+      if (searchPick) return { x: searchPick.x, y: searchPick.y };
+    }
 
     var pool = scored.slice(0, Math.min(cfg.topK, scored.length));
     pool = pool.filter(function (m) { return m.score >= pool[0].score - 80; });
