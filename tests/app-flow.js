@@ -304,8 +304,7 @@ async function main() {
         v: 1, settings: { size: 5, difficulty: 'easy' }, current: null,
         records: [{
           at: Date.now(), size: 5, difficulty: 'easy', result: 'win', reason: 'score',
-          moves: 3, line: [[2, 2], [1, 1], [0, 0]], black: 12, white: 6, komi: 0,
-          stones: { b: 5, w: 0 }, territory: { b: 7, w: 0 }, dead: { b: 0, w: 3 }
+          moves: 3, line: [[2, 2], [1, 1], [0, 0]], black: 12, white: 6, komi: 0
         }]
       })
     );

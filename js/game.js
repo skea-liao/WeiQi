@@ -360,6 +360,15 @@
       territory: rec.territory ? scoreSideGroup(rec.territory) : null,
       dead: rec.dead ? scoreSideGroup(rec.dead) : null
     };
+    /* 旧存档未保存明细时，按重放后的终局棋盘补算活子、围空、死子，复盘仍能展示完整结算。 */
+    if (g.result.reason === 'score' && (!g.result.stones || !g.result.territory || !g.result.dead)) {
+      var komi = typeof g.result.komi === 'number' ? g.result.komi : komiFor(g.size);
+      g.deadSet = computeDeadSet(g.board);
+      var sc = GoAI.estimate(g.board, komi, g.deadSet);
+      g.result.stones = sc.stones;
+      g.result.territory = sc.territory;
+      g.result.dead = sc.dead;
+    }
     return g;
   }
 
