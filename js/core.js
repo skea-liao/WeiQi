@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.8.0';
+  var APP_VERSION = '3.8.1';
   var BLACK = 1, WHITE = 2;
   var ICONS = {
     back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -233,6 +233,16 @@
     if (!stones || !stones.length) return null;
     return { id: c.id, setup: stones };
   }
+  /* 每手归属（'user' 真人 / 'ai' 电脑），与 moves 平行；旧档缺字段按颜色兜底：黑 user、白 ai */
+  function sanitizeActorList(list, moveCount) {
+    var n = Math.max(0, Number(moveCount) || 0);
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      var a = Array.isArray(list) ? list[i] : null;
+      out.push(a === 'ai' || a === 'user' ? a : (i % 2 === 0 ? 'user' : 'ai'));
+    }
+    return out;
+  }
   function sanitizeRoutes(routes) {
     if (!Array.isArray(routes)) return [];
     /* Classic 可能未加载（脚本未全部就绪/缓存错位）：退化为不校验目标状态，绝不让路线清洗抛错 */
@@ -308,6 +318,7 @@
       startMoveNo: sanitizeStartMoveNo(cur.startMoveNo),
       /* 白棋归属：'ai' 电脑执白（默认），'human' 真人执白；旧档无字段归一为 ai */
       whiteControl: cur.whiteControl === 'human' ? 'human' : 'ai',
+      moveActors: sanitizeActorList(cur.moveActors, moves.length),
       gid: typeof cur.gid === 'string' && cur.gid ? cur.gid : newGid()
     };
   }
@@ -493,6 +504,7 @@
       moves: cur.moves.slice(),
       /* 白棋归属：旧档无字段默认电脑执白 */
       whiteControl: cur.whiteControl === 'human' ? 'human' : 'ai',
+      moveActors: sanitizeActorList(cur.moveActors, cur.moves.length),
       board: null,
       captures: { b: 0, w: 0 },
       lastMove: null,
@@ -536,6 +548,7 @@
         baseLine: sanitizeMoveList(game.baseLine),
         startMoveNo: sanitizeStartMoveNo(game.startMoveNo),
         whiteControl: game.whiteControl === 'human' ? 'human' : 'ai',
+        moveActors: sanitizeActorList(game.moveActors, game.moves.length),
         moves: game.moves,
         gid: game.gid || newGid()
       };
@@ -830,6 +843,7 @@ global.sanitizeSetupObj = sanitizeSetupObj;
 global.sanitizeMoveList = sanitizeMoveList;
 global.sanitizeStartMoveNo = sanitizeStartMoveNo;
 global.sanitizeClassic = sanitizeClassic;
+global.sanitizeActorList = sanitizeActorList;
 global.sanitizeRoutes = sanitizeRoutes;
 global.sanitizeCurrent = sanitizeCurrent;
 global.safeField = safeField;

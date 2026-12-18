@@ -358,7 +358,8 @@
           setup: g.setup && Array.isArray(g.setup.stones) ? g.setup.stones : null,
           baseLine: g.baseLine || [],
           startMoveNo: g.startMoveNo || 1,
-          whiteControl: g.whiteControl || 'ai'
+          whiteControl: g.whiteControl || 'ai',
+          moveActors: g.moveActors || []
         });
       } catch (e) { toast('暂时无法复盘'); return; }
       closeDialog();
@@ -436,7 +437,8 @@
       thinking: false,
       passStreak: 0,
       deadSet: {},
-      whiteControl: source.whiteControl === 'human' ? 'human' : 'ai'
+      whiteControl: source.whiteControl === 'human' ? 'human' : 'ai',
+      moveActors: []
     };
     rebuildGame(fresh);
 

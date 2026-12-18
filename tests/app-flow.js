@@ -526,6 +526,28 @@ async function main() {
     clickAct('tab-game');
   })();
 
+  /* ---------- 场景七·补：AI 定时器排队期间切换真人，旧定时器不得应手 ---------- */
+  await (async function () {
+    await boot({
+      [STATE_KEY]: {
+        v: 2, name: '定时器棋', createdAt: Date.now(),
+        lessons: {}, levels: {}, stats: { moves: 0, captures: 0 },
+        last: { screen: 'home' }
+      },
+      [GAME_KEY]: { v: 1, settings: { size: 9, difficulty: 'novice' }, records: [], current: null }
+    });
+    clickAct('tab-game');
+    clickAct('game-start');
+    await t('AI 应答排队期间切真人：旧定时器取消，白棋不自动应手', async function () {
+      tap(boardEl(), 2, 2, 9);
+      clickAct('game-white-control');
+      await sleep(1300);
+      var gs = readGameStore();
+      assert.strictEqual(gs.current.whiteControl, 'human');
+      assert.deepStrictEqual(gs.current.moves, [[2, 2]], '排队中的 AI 定时器切换后不得替白棋落子');
+    });
+  })();
+
   /* ---------- 场景八：白棋归属切换（AI 执白 ↔ 真人执白） ---------- */
   await (async function () {
     await boot({
@@ -549,7 +571,7 @@ async function main() {
       var gs = readGameStore();
       assert.strictEqual(gs.current.whiteControl, 'human');
       tap(boardEl(), 2, 2, 9);
-      await sleep(400);
+      await sleep(1300);
       gs = readGameStore();
       assert.deepStrictEqual(gs.current.moves, [[2, 2]], '真人执白时黑棋落子后白棋不应自动应手');
       assert.ok($('#game-status-text').innerHTML.indexOf('轮到白棋落子') >= 0,
@@ -562,12 +584,19 @@ async function main() {
       assert.strictEqual(gs.current.moves.length, 2, '白棋手动落子后应有两手');
       assert.deepStrictEqual(gs.current.moves[1], [4, 4]);
       assert.strictEqual(global.game.turn, global.BLACK, '白棋落子后轮到黑棋');
+      assert.deepStrictEqual(global.game.moveActors, ['user', 'user'], '两手真人手都应记为 user');
     });
 
     clickAct('game-white-control');
-    await t('切回电脑执白：存档恢复 ai', function () {
+    await t('切回电脑执白：存档恢复 ai，后续 AI 白棋记为 ai', async function () {
       var gs = readGameStore();
       assert.strictEqual(gs.current.whiteControl, 'ai');
+      tap(boardEl(), 6, 6, 9);
+      await sleep(1300);
+      var actors = global.game.moveActors;
+      assert.strictEqual(actors.length, global.game.moves.length, 'actor 数组与棋谱手数平行');
+      assert.strictEqual(actors[2], 'user', '黑棋第三手为真人');
+      if (global.game.moves.length === 4) assert.strictEqual(actors[3], 'ai', 'AI 白棋应手记为 ai');
     });
 
     await t('复盘记录：旧记录无 whiteControl 默认 ai，human 记录原样保留', function () {
@@ -577,6 +606,23 @@ async function main() {
       var humanRec = { size: 9, line: [[2, 2], [4, 4]], reason: 'score', result: 'draw', whiteControl: 'human' };
       var restoredHuman = global.recordGame(humanRec);
       assert.strictEqual(restoredHuman.whiteControl, 'human');
+    });
+
+    await t('每手 actor 存档贯通：显式数组保留，旧记录按颜色兜底', function () {
+      var actorRec = { size: 9, line: [[2, 2], [4, 4]], reason: 'score', result: 'draw', moveActors: ['user', 'user'] };
+      var restoredActor = global.recordGame(actorRec);
+      assert.deepStrictEqual(restoredActor.moveActors, ['user', 'user']);
+      var oldActor = global.recordGame({ size: 9, line: [[2, 2], [4, 4]], reason: 'score', result: 'draw' });
+      assert.deepStrictEqual(oldActor.moveActors, ['user', 'ai']);
+    });
+
+    await t('复盘时间轴按存档 actor 标注，不用当前开关倒标历史手', function () {
+      var rev = global.Coach.reviewGame(9, [[2, 2], [4, 4]], { moveActors: ['user', 'user'] });
+      assert.strictEqual(rev.timeline[0].actor, 'user');
+      assert.strictEqual(rev.timeline[1].actor, 'user');
+      var rev2 = global.Coach.reviewGame(9, [[2, 2], [4, 4]], {});
+      assert.strictEqual(rev2.timeline[0].actor, 'user');
+      assert.strictEqual(rev2.timeline[1].actor, 'ai');
     });
   })();
 

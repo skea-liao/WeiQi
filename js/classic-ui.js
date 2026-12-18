@@ -85,7 +85,8 @@ function startClassic(id) {
     over: false,
     thinking: false,
     passStreak: 0,
-    deadSet: {}
+    deadSet: {},
+    moveActors: []
   };
   game.board = baseBoardFromGame(game);
   /* 目标状态机：开局初始化，记录目标块初始棋子等 */

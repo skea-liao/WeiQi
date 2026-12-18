@@ -18,7 +18,9 @@
       passStreak: 0,
       deadSet: {},
       /* 白棋归属：'ai' 电脑执白（默认），'human' 真人执白；黑棋始终真人手动 */
-      whiteControl: 'ai'
+      whiteControl: 'ai',
+      /* 与 moves 平行的每手归属：'user' 真人 / 'ai' 电脑 */
+      moveActors: []
     };
     coachState.viewNo = 0;
     coachState.latestNo = 0;
@@ -35,15 +37,21 @@
     maybeAIMove();
   }
 
+  function whiteIsHuman() {
+    return !!(game && game.whiteControl === 'human' && !game.classicGame);
+  }
+
   function maybeAIMove() {
     if (!game || game.over || game.paused || reviewState.active || game.turn !== WHITE) return;
     /* 真人执白：轮到白棋等待玩家手动落子，不自动调用 GoAI；经典对局不受此开关影响 */
-    if (game.whiteControl === 'human' && !game.classicGame) return;
+    if (whiteIsHuman()) return;
     var token = ++aiToken;
     game.thinking = true;
     renderGameBoard();
     aiTimer = setTimeout(function () {
       if (token !== aiToken || !game || game.over) return;
+      /* 定时器排队期间切换为真人执白：回调落地前二次拦截，避免旧定时器替白棋应手 */
+      if (whiteIsHuman()) { game.thinking = false; return; }
       aiTimer = null;
       var mv = null;
       try {
@@ -88,6 +96,8 @@
     var beforeBoard = game.board;
     game.board = res.board;
     game.moves.push([x, y]);
+    var actor = color === BLACK ? 'user' : (game.whiteControl === 'human' ? 'user' : 'ai');
+    (game.moveActors = game.moveActors || []).push(actor);
     game.koPoint = res.ko || null;
     game.lastMove = [x, y];
     game.captures[color === BLACK ? 'b' : 'w'] += captured;
@@ -123,6 +133,8 @@
     /* 玩家停手前退出历史回看，回到当前手 */
     if (!byWhite) exitHintHistory();
     game.moves.push(null);
+    var passActor = byWhite ? (game.whiteControl === 'human' ? 'user' : 'ai') : 'user';
+    (game.moveActors = game.moveActors || []).push(passActor);
     game.koPoint = null;
     game.turn = byWhite ? BLACK : WHITE;
     game.passStreak = (game.passStreak || 0) + 1;
@@ -185,7 +197,8 @@
       baseLine: sanitizeMoveList(game.baseLine),
       startMoveNo: sanitizeStartMoveNo(game.startMoveNo),
       captures: { b: game.captures.b, w: game.captures.w },
-      whiteControl: game.whiteControl === 'human' ? 'human' : 'ai'
+      whiteControl: game.whiteControl === 'human' ? 'human' : 'ai',
+      moveActors: (game.moveActors || []).slice()
     };
     if (game.result.reason === 'score') {
       rec.black = game.result.black;
@@ -213,6 +226,7 @@
     var target = (n % 2 === 1) ? n - 1 : n - 2;
     if (target < 0) target = 0;
     game.moves = game.moves.slice(0, target);
+    game.moveActors = (game.moveActors || []).slice(0, target);
     rebuildGame(game);
     game.thinking = false;
     game.passStreak = 0;
@@ -369,6 +383,7 @@
       moves: line.map(sanitizeMove),
       /* 复盘记录的白棋归属：旧记录无字段默认电脑执白 */
       whiteControl: rec.whiteControl === 'human' ? 'human' : 'ai',
+      moveActors: sanitizeActorList(rec.moveActors, line.length),
       board: null,
       captures: { b: 0, w: 0 },
       lastMove: null,
@@ -414,10 +429,11 @@
   function computeMoveNote(beforeBoard, afterBoard, move, color, moveNo) {
     if (typeof Coach === 'undefined' || !Coach.buildMoveNote) return null;
     var note = null;
-    var whiteHuman = color === WHITE && game && game.whiteControl === 'human';
+    /* 归属以落子当时记录在 moveActors 为准，不用当前开关倒标历史一手 */
+    var stored = (game && game.moveActors && game.moveActors[moveNo - 1]) || (color === BLACK ? 'user' : 'ai');
     try {
       note = Coach.buildMoveNote(beforeBoard, move, color, {
-        actor: color === BLACK || whiteHuman ? 'user' : 'ai', moveNo: moveNo
+        actor: stored, moveNo: moveNo
       });
     } catch (e) { note = null; }
     if (!note && afterBoard && color === WHITE && Coach.buildSituationNote) {
@@ -593,10 +609,11 @@
     Coach.later(function () {
       var notes = ensureCoachNotes(game, game.moves.length);
       var rows = '', i, nn, color;
-      var whiteHuman = game && game.whiteControl === 'human';
+      var actors = game.moveActors || [];
       for (i = 0; i < notes.length; i++) {
         nn = notes[i];
-        color = i % 2 === 0 ? '黑' : (whiteHuman ? '白·真人' : '白·电脑');
+        var actor = actors[i] || (i % 2 === 0 ? 'user' : 'ai');
+        color = i % 2 === 0 ? '黑' : (actor === 'user' ? '白·真人' : '白·电脑');
         rows += '<button class="log-row ' + (nn ? (nn.tone || '') : 'none') + '" data-act="log-goto" data-i="' + i + '">' +
           '<span class="log-no">' + (i + 1) + '</span>' +
           '<span class="log-c">' + color + '</span>' +
