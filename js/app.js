@@ -720,7 +720,7 @@ resetRuntimeState();
         break;
       case 'game-undo': undoGame(); break;
       case 'game-white-control':
-        if (game && !game.over && !game.classicGame) { toggleWhiteControl(); render(); }
+        if (game && !game.over) { toggleWhiteControl(); render(); }
         break;
       case 'game-pass':
         if (game && !game.over && game.turn === BLACK && !game.thinking) gameApplyPass(false);

@@ -1224,8 +1224,8 @@
   function handleGameTap(e) {
     if (!game || game.over) return;
     var asking = coachState.ask && coachAskTarget(currentCoachNote());
-    /* 真人执白：白棋回合也允许手动落子；经典对局不使用此开关 */
-    var whiteHuman = game.whiteControl === 'human' && !game.classicGame;
+    /* 真人执白：白棋回合也允许手动落子；普通对局与经典对局共用此开关 */
+    var whiteHuman = game.whiteControl === 'human';
     if (!asking) {
       if (game.thinking) { toast('等电脑应一手'); return; }
       if (game.turn !== BLACK && !(whiteHuman && game.turn === WHITE)) return;

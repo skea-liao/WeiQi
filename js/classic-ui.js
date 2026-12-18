@@ -86,7 +86,7 @@ function startClassic(id) {
     thinking: false,
     passStreak: 0,
     deadSet: {},
-    /* 经典对局固定电脑执白，不参与真人/电脑切换 */
+    /* 开局默认电脑执白；对局中可通过归属开关切换为真人执白 */
     whiteControl: 'ai',
     moveActors: []
   };
@@ -112,6 +112,7 @@ function pushClassicRoute() {
     size: game.size,
     setup: game.classic.setup,
     moves: game.moves.slice(),
+    moveActors: (game.moveActors || []).slice(),
     result: {
       outcome: game.result.outcome,
       reason: game.result.reason,
@@ -399,6 +400,7 @@ function viewClassicGame() {
     '<button class="btn ghost" data-act="classic-again">再来一盘</button>' +
     '<button class="btn ghost" data-act="classic-switch">换局</button>' +
     '<button class="btn ghost" data-act="classic-coach-log">提示</button>' +
+    '<button class="btn ghost" data-act="game-white-control">' + (game.whiteControl === 'human' ? 'AI 执白' : '真人执白') + '</button>' +
     '</div>' +
     '<p class="fade-note">你执黑先行，电脑执白。悔棋会撤回到你上一次落子之前。' +
     (game.size >= 13 ? '棋盘较大，可以上下左右滑动。' : '') + '</p>' +
@@ -480,7 +482,8 @@ function openClassicRoute(idx, source) {
     stones: score ? score.stones : null,
     territory: score ? score.territory : null,
     dead: score ? score.dead : null,
-    neutral: score ? score.neutral : null
+    neutral: score ? score.neutral : null,
+    moveActors: Array.isArray(r.moveActors) ? r.moveActors.slice() : []
   };
   /* 经典路线允许 0 着手（例如立即认输），固定局面本身就是合法复盘内容。
      给 recordGame 一个明确的 classic 来源，不改变普通记录非空 line 标准。 */

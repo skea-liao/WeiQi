@@ -391,8 +391,8 @@ async function main() {
     assert.strictEqual(readGameStore().current.classic.id, CLASSIC_ID, '重开仍为本局');
   });
 
-  /* ---------- 场景八·补：经典局从大厅「继续上一局」恢复，不混入普通对局归属开关 ---------- */
-  await t('续局恢复：经典标记保留、路由回经典对弈页，存档 human 归属被归一为 ai', function () {
+  /* ---------- 场景八·补：经典局同样支持 AI / 真人执白切换，续局与存档贯通 ---------- */
+  await t('经典局续局：保留经典路由与归属开关，真人白手动落子，切回 AI 恢复应手', async function () {
     var def = Classic.getById(CLASSIC_ID);
     var seed = baseSeed();
     seed[GAME_KEY].current = {
@@ -404,9 +404,9 @@ async function main() {
       startMoveNo: 1,
       gid: 'classic-resume-1',
       moves: [[4, 4]],
-      /* 模拟旧档/异常存档把经典局标成真人执白：恢复时必须忽略，固定电脑执白 */
+      /* 经典局存档保留真人执白开关，恢复后不被归一为 ai */
       whiteControl: 'human',
-      moveActors: ['user', 'ai']
+      moveActors: ['user', 'user']
     };
     boot(seed);
     /* 大厅「继续上一局」仅在内存无对局对象、存档有 current 时显示 */
@@ -415,17 +415,36 @@ async function main() {
     assert.ok($('[data-act="game-resume"]'), '大厅应显示「继续上一局」');
     clickAct('game-resume');
     assert.ok($('#classic-board-holder .board[data-play]'), '续局应回到经典对弈棋盘，而不是普通对局页');
-    assert.ok(!$('[data-act="game-white-control"]'), '经典对局不显示真人/电脑归属切换按钮');
+    assert.ok($('[data-act="game-white-control"]'), '经典对局同样显示归属切换按钮');
     assert.ok(global.game && global.game.classicGame, 'classicGame 标记在续局恢复后保留');
     var gs = readGameStore();
     assert.strictEqual(gs.current.classic.id, CLASSIC_ID, '存档中的经典题标识保留');
-    assert.strictEqual(gs.current.whiteControl, 'ai', '经典对局固定电脑执白，存档 human 被归一为 ai');
-    /* 返回大厅/列表后完整经典存档仍在，classic 标识不被精简字段覆盖 */
+    assert.strictEqual(gs.current.whiteControl, 'human', '经典局存档的真人执白归属恢复后保留');
+
+    /* 真人执白：白棋回合等待手动落子，不自动调用 GoAI */
+    assert.strictEqual(global.game.turn, global.WHITE, '一手黑棋后轮到白棋');
+    tap(classicBoardEl(), 6, 6, 9);
+    assert.strictEqual(global.game.moves.length, 2, '真人白棋手动落子后应有两手');
+    assert.strictEqual(global.game.moveActors[1], 'user', '真人白棋这一手记为 user');
+    assert.strictEqual(global.game.turn, global.BLACK, '白棋落子后轮到黑棋');
+
+    /* 切回电脑执白：存档恢复 ai，黑棋落子后 AI 自动应手 */
+    clickAct('game-white-control');
+    assert.strictEqual(global.game.whiteControl, 'ai');
+    assert.strictEqual(readGameStore().current.whiteControl, 'ai', '切回 AI 后存档同步为 ai');
+    tap(classicBoardEl(), 2, 2, 9);
+    await sleep(1300);
+    var actors = global.game.moveActors;
+    assert.strictEqual(actors.length, global.game.moves.length, 'actor 数组与经典局棋谱平行');
+    assert.strictEqual(actors[2], 'user', '黑棋第三手为真人');
+    if (global.game.moves.length === 4) assert.strictEqual(actors[3], 'ai', '切回 AI 后白棋应手记为 ai');
+
+    /* 返回列表后完整经典存档仍在，classic 标识与归属不被精简字段覆盖 */
     clickAct('classic-back');
     var gs2 = readGameStore();
     assert.ok(gs2.current && gs2.current.classic && gs2.current.classic.id === CLASSIC_ID,
       '返回后当前对局仍保留 classic 标识');
-    assert.strictEqual(gs2.current.whiteControl, 'ai', '返回后归属仍为 ai');
+    assert.strictEqual(gs2.current.whiteControl, 'ai', '返回后归属与当前开关一致');
     /* 隔离后续用例：清空进行中对局，避免把本盘经典存档带到「刷新恢复」场景 */
     boot(baseSeed());
   });

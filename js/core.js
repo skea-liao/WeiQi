@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.8.2';
+  var APP_VERSION = '3.8.3';
   var BLACK = 1, WHITE = 2;
   var ICONS = {
     back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -272,6 +272,7 @@
         memo: sanitizeMemo(r.memo),
         setup: stones,
         moves: moves,
+        moveActors: sanitizeActorList(r.moveActors, moves.length),
         result: {
           outcome: res && (res.outcome === 'win' || res.outcome === 'loss' || res.outcome === 'draw') ? res.outcome : 'draw',
           reason: res && typeof res.reason === 'string' ? res.reason : 'score',
@@ -316,9 +317,8 @@
       classic: sanitizeClassic(cur.classic),
       baseLine: sanitizeMoveList(cur.baseLine),
       startMoveNo: sanitizeStartMoveNo(cur.startMoveNo),
-      /* 白棋归属：'ai' 电脑执白（默认），'human' 真人执白；旧档无字段归一化为 ai。
-         经典对局固定电脑执白，不读取/保留 human 归属。 */
-      whiteControl: cur.classic ? 'ai' : (cur.whiteControl === 'human' ? 'human' : 'ai'),
+      /* 白棋归属：'ai' 电脑执白（默认），'human' 真人执白；旧档无字段归一化为 ai */
+      whiteControl: cur.whiteControl === 'human' ? 'human' : 'ai',
       moveActors: sanitizeActorList(cur.moveActors, moves.length),
       gid: typeof cur.gid === 'string' && cur.gid ? cur.gid : newGid()
     };
@@ -503,8 +503,8 @@
       startMoveNo: sanitizeStartMoveNo(cur.startMoveNo),
       gid: cur.gid || newGid(),
       moves: cur.moves.slice(),
-      /* 白棋归属：旧档无字段默认电脑执白；经典对局固定电脑执白，忽略存档中的 human */
-      whiteControl: cur.classic ? 'ai' : (cur.whiteControl === 'human' ? 'human' : 'ai'),
+      /* 白棋归属：旧档无字段默认电脑执白；普通对局与经典对局均按存档开关保存 */
+      whiteControl: cur.whiteControl === 'human' ? 'human' : 'ai',
       moveActors: sanitizeActorList(cur.moveActors, cur.moves.length),
       board: null,
       captures: { b: 0, w: 0 },
@@ -550,9 +550,7 @@
         classic: game.classic || null,
         baseLine: sanitizeMoveList(game.baseLine),
         startMoveNo: sanitizeStartMoveNo(game.startMoveNo),
-        /* 经典对局固定电脑执白，存档不写入 human 归属 */
-        whiteControl: (game.classicGame || game.classic) ? 'ai'
-          : (game.whiteControl === 'human' ? 'human' : 'ai'),
+        whiteControl: game.whiteControl === 'human' ? 'human' : 'ai',
         moveActors: sanitizeActorList(game.moveActors, game.moves.length),
         moves: game.moves,
         gid: game.gid || newGid()
