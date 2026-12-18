@@ -8,17 +8,18 @@
   var EMPTY = 0, BLACK = 1, WHITE = 2;
   var DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
-  /* 三档难度：入门会漏招，进阶稳定，挑战会算一步 */
-  /* 五档难度：入门/初级/中级/高级/挑战。旧档 easy/normal/hard 在 chooseMove 入口归一到新档。 */
+  /* 三档难度：初级对齐旧高级基线；中级加宽两层推演；高级三层推演且零随机。 */
   var CONFIG = {
-    beginner:     { noise: 28, topK: 9, greedy: 0.32, missCapture: 0.50, missSave: 0.60, missLife: 0.65, lookahead: false, lifeW: 0, patternW: 0.3, search: false, searchNodes: 0 },
-    novice:       { noise: 18, topK: 7, greedy: 0.55, missCapture: 0.20, missSave: 0.25, missLife: 0.35, lookahead: false, lifeW: 0.5, patternW: 0.5, search: false, searchNodes: 0 },
-    intermediate: { noise: 10, topK: 4, greedy: 0.72, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, patternW: 0.75, search: false, searchNodes: 0 },
-    advanced:     { noise: 4,  topK: 2, greedy: 0.95, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, patternW: 0.9, search: true,  searchNodes: 300 },
-    master:       { noise: 2,  topK: 2, greedy: 0.98, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true,  lifeW: 1, patternW: 1.0, search: true,  searchNodes: 400 }
+    novice:       { noise: 4, topK: 2, greedy: 0.95, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true, lifeW: 1, patternW: 0.9, search: true, searchNodes: 300, oppTop: 3, selfTop: 1, depth: 2 },
+    intermediate: { noise: 2, topK: 2, greedy: 0.98, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true, lifeW: 1, patternW: 1.0, search: true, searchNodes: 600, oppTop: 5, selfTop: 2, depth: 2 },
+    advanced:     { noise: 0, topK: 1, greedy: 1.00, missCapture: 0.00, missSave: 0.00, missLife: 0.00, lookahead: true, lifeW: 1, patternW: 1.0, search: true, searchNodes: 1000, oppTop: 5, selfTop: 3, depth: 3 }
   };
   /* 旧档 → 新档（读取时归一，不迁移不回写存档） */
-  var LEGACY_LEVEL = { easy: 'beginner', normal: 'novice', hard: 'advanced' };
+  var LEGACY_LEVEL = {
+    easy: 'novice', normal: 'intermediate', hard: 'advanced',
+    beginner: 'novice', novice: 'novice', intermediate: 'intermediate',
+    advanced: 'advanced', master: 'advanced'
+  };
   function normalizeLevel(diff) {
     if (CONFIG[diff]) return diff;
     return LEGACY_LEVEL[diff] || 'intermediate';
@@ -461,7 +462,7 @@
       if (board[my][mx] === color) ownAdj++;
       else if (board[my][mx] === opp) oppAdj++;
     }
-    score += ownAdj * 6 + oppAdj * 5;
+    score += ownAdj * 3 + oppAdj * 5;
 
     /* 打吃对方 */
     var threats = 0;
@@ -571,14 +572,14 @@
     return { score: score, x: x, y: y };
   }
 
-  /* 2 层对抗搜：对我方前 8 候选 → 对方最佳应（启发式 top3）→ 我方再下（top1），
-   * 叶子 = evaluatePosition（整盘 diff）+ 启发式。节点 ≤ budget，超时/超节点自动跳过不阻塞落子。 */
+  /* 对抗搜：我方候选 → 对方应手 → 我方回应；高级档再补一层对方应手。
+   * 叶子评估统一换算到当前 AI 视角；节点/时间超限时自动裁剪，不阻塞落子。 */
   function adversarialSearch(board, color, cfg, evalOpts, ranked, budget, komi) {
     var top = ranked.slice(0, 8);
     if (!top.length) return null;
     var nodes = 0;
     var start = Date.now();
-    function timeUp() { return nodes > budget || (Date.now() - start) > 450; }
+    function timeUp() { return nodes > budget || (Date.now() - start) > 300; }
     /* 启发式排序某色的候选（轻量） */
     function rankFor(bd, col) {
       var st = stoneList(bd);
@@ -594,14 +595,14 @@
       arr.sort(function (a, b) { return b.score - a.score; });
       return arr;
     }
-    /* 叶子整盘评估（我方视角 diff） */
+    /* 叶子整盘评估：黑方看 black-white，白方取反，避免搜索按黑方视角选点。 */
     function leaf(bd) {
       nodes++;
       var ep = Go.evaluatePosition(bd, komi || 0, { light: true });
-      return ep.diff;
+      return color === BLACK ? ep.diff : -ep.diff;
     }
     var opp = color === BLACK ? WHITE : BLACK;
-    var best = null, bestVal = -Infinity;
+    var best = null, bestVal = -Infinity, bestHeur = 0;
     for (var m = 0; m < top.length; m++) {
       if (timeUp()) break;
       var mv = top[m];
@@ -610,32 +611,47 @@
       var heurScore = heur ? heur.score : 0;
       var r1 = Go.play(board, mv.x, mv.y, color);
       if (!r1.ok) continue;
-      var oppCands = rankFor(r1.board, opp).slice(0, 3);
+      var oppCands = rankFor(r1.board, opp).slice(0, cfg.oppTop || 3);
       var myVal = -Infinity;
       for (var o = 0; o < oppCands.length; o++) {
         if (timeUp()) { myVal = myVal === -Infinity ? 0 : myVal; break; }
         var ov = oppCands[o];
         var r2 = Go.play(r1.board, ov.x, ov.y, opp);
         if (!r2.ok) continue;
-        var myCands = rankFor(r2.board, color).slice(0, 1);
+        var myCands = rankFor(r2.board, color).slice(0, cfg.selfTop || 1);
         var leafVal = leaf(r2.board);
         var bestMy = -Infinity;
         for (var mm = 0; mm < myCands.length; mm++) {
           var r3 = Go.play(r2.board, myCands[mm].x, myCands[mm].y, color);
           if (!r3.ok) continue;
-          var v = leaf(r3.board) + myCands[mm].score * 0.1;
+          var v;
+          if (cfg.depth >= 3) {
+            var oppReplies = rankFor(r3.board, opp).slice(0, 3);
+            var oppBest = Infinity;
+            for (var q = 0; q < oppReplies.length; q++) {
+              var r4 = Go.play(r3.board, oppReplies[q].x, oppReplies[q].y, opp);
+              if (!r4.ok) continue;
+              var replyVal = leaf(r4.board);
+              if (replyVal < oppBest) oppBest = replyVal;
+            }
+            if (oppBest === Infinity) oppBest = leaf(r3.board);
+            v = oppBest + myCands[mm].score * 0.1;
+          } else {
+            v = leaf(r3.board) + myCands[mm].score * 0.1;
+          }
           if (v > bestMy) bestMy = v;
         }
         if (bestMy === -Infinity) bestMy = leafVal;
-        /* 对方最小化我方收益 */
+        /* 对方最小化我方收益；若该应手已让本候选不优于当前根节点选择，剩余应手无需再看。 */
         if (bestMy < myVal || myVal === -Infinity) myVal = bestMy;
+        if (myVal !== -Infinity && bestVal !== -Infinity && myVal <= bestVal) break;
       }
       if (myVal === -Infinity) myVal = leaf(r1.board);
       /* 战术启发式为主、整盘评估为辅：避免对抗搜覆盖掉吃子/救棋等强战术手 */
       var final = heurScore + 5 * myVal;
-      if (final > bestVal) { bestVal = final; best = mv; }
+      if (final > bestVal) { bestVal = final; best = mv; bestHeur = heurScore; }
     }
-    return best ? { x: best.x, y: best.y, score: bestVal } : null;
+    return best ? { x: best.x, y: best.y, score: bestVal, heurScore: bestHeur } : null;
   }
 
   /**
@@ -699,13 +715,19 @@
     if (!scored.length) return null;
     scored.sort(function (a, b) { return b.score - a.score; });
 
-    /* 全盘都不划算时停一手，交给对手；对抗搜也不能绕过这个终局判断 */
-    if (scored[0].score < -25 && stones.length > board.length) return null;
+    /* 全盘都不划算时停一手，交给对手；对抗搜也不能绕过这个终局判断。
+       已下子数按总格数比例判断，避免棋盘边长口径导致中盘误停手。 */
+    if (scored[0].score < -25 && stones.length > board.length * board.length * 0.75) return null;
 
-    /* 高级/挑战开启 2 层对抗搜：用整盘评估在启发式前 8 候选里修正选点 */
+    /* 对抗搜只修正启发式候选；搜索选点回比完整启发式评分，明显更差时回退。 */
     if (cfg.search) {
       var searchPick = adversarialSearch(board, color, cfg, evalOpts, ranked, cfg.searchNodes, opts.komi);
-      if (searchPick) return { x: searchPick.x, y: searchPick.y };
+      if (searchPick) {
+        var searchEval = evaluate(board, searchPick, color, evalOpts);
+        if (searchEval && searchEval.score >= scored[0].score) {
+          return { x: searchPick.x, y: searchPick.y };
+        }
+      }
     }
 
     var pool = scored.slice(0, Math.min(cfg.topK, scored.length));
@@ -722,6 +744,8 @@
 
   global.GoAI = {
     chooseMove: chooseMove,
+    normalizeLevel: normalizeLevel,
+    levelConfig: function (level) { return CONFIG[normalizeLevel(level)]; },
     estimate: function (board, komi, deadSet) { return Go.estimateScore(board, komi, deadSet); },
     legalMoves: function (board, color, koPoint) { return Go.legalMoves(board, color, koPoint); },
     groupStatus: function (board, x, y) { return Go.groupStatus(board, x, y); },

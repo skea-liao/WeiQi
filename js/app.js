@@ -675,7 +675,7 @@ resetRuntimeState();
         break;
       }
       case 'game-pick-level': {
-        gameStore.settings.difficulty = btn.dataset.level || 'beginner';
+        gameStore.settings.difficulty = btn.dataset.level || 'novice';
         saveGameStore();
         render();
         break;
@@ -776,7 +776,7 @@ resetRuntimeState();
         break;
       case 'classic-diff': {
         if (!game || game.over) break;
-        game.difficulty = btn.dataset.level || 'beginner';
+        game.difficulty = btn.dataset.level || 'novice';
         persistGame();
         render();
         break;
@@ -1134,7 +1134,7 @@ resetRuntimeState();
         if (!ae || !ae.boardBefore || !ae.move || ae.illegal) { toast('这一手没有别的走法可看'); break; }
         if (typeof GoAI === 'undefined' || !GoAI.chooseMove) { toast('暂时无法推演'); break; }
         var altMove = null;
-        try { altMove = GoAI.chooseMove(ae.boardBefore, ae.color, { difficulty: 'normal' }); } catch (e1) { altMove = null; }
+        try { altMove = GoAI.chooseMove(ae.boardBefore, ae.color, { difficulty: 'intermediate' }); } catch (e1) { altMove = null; }
         if (!altMove) { toast('电脑没有找到更好的下法'); break; }
         if (altMove.x === ae.move[0] && altMove.y === ae.move[1]) { toast('电脑也觉得这手不错'); break; }
         toast('正在推演…');

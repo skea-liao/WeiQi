@@ -418,7 +418,7 @@
     var sourceBaseLine = Array.isArray(source.baseLine) ? source.baseLine : [];
     var fresh = {
       size: source.size,
-      difficulty: source.difficulty || gameStore.settings.difficulty || 'beginner',
+      difficulty: source.difficulty || gameStore.settings.difficulty || 'novice',
       setup: source.setup || null,
       classic: null,
       classicGame: null,

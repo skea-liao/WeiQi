@@ -157,8 +157,8 @@ t('AI：先手吃住被打吃的白棋', function () {
 });
 
 t('AI：不把棋送进必死的虎口', function () {
-  /* (4,3) 是陷阱：黑下进去后整块只有一口气，白 (3,4) 一手提光 */
-  var b = board(9, [[3, 3], [4, 4]], []);
+  /* (4,3) 是陷阱：黑下进去后整块只剩 (4,5) 一口气，白下 (4,5) 即可提光。 */
+  var b = board(9, [[3, 3], [4, 4]], [[2, 3], [3, 2], [3, 4], [5, 3], [4, 2], [5, 4]]);
   var mv = GoAI.chooseMove(b, Go.BLACK, { difficulty: 'hard' });
   assert(!(mv && mv.x === 4 && mv.y === 3), '不应下 (4,3) 送死，实际 ' + JSON.stringify(mv));
 });
@@ -181,6 +181,25 @@ t('AI：终局只剩自紧气坏棋时，挑战档也应停一手', function () 
     var mv = GoAI.chooseMove(b, Go.WHITE, { difficulty: 'master' });
     assert.strictEqual(mv, null, '全盘坏棋时 AI 应停一手，实际 ' + JSON.stringify(mv));
   }
+});
+
+t('难度归一：旧档映射到初级 / 中级 / 高级', function () {
+  assert.strictEqual(GoAI.normalizeLevel('easy'), 'novice');
+  assert.strictEqual(GoAI.normalizeLevel('beginner'), 'novice');
+  assert.strictEqual(GoAI.normalizeLevel('normal'), 'intermediate');
+  assert.strictEqual(GoAI.normalizeLevel('hard'), 'advanced');
+  assert.strictEqual(GoAI.normalizeLevel('master'), 'advanced');
+});
+
+t('三档搜索参数逐级增强', function () {
+  var novice = GoAI.levelConfig('novice');
+  var intermediate = GoAI.levelConfig('intermediate');
+  var advanced = GoAI.levelConfig('advanced');
+  assert(novice.searchNodes < intermediate.searchNodes, '中级节点预算应高于初级');
+  assert(intermediate.searchNodes < advanced.searchNodes, '高级节点预算应高于中级');
+  assert(novice.noise > intermediate.noise && intermediate.noise > advanced.noise, '随机噪声应逐级下降');
+  assert(intermediate.oppTop >= novice.oppTop && advanced.oppTop >= intermediate.oppTop, '对手候选宽度应逐级加宽');
+  assert(advanced.depth > intermediate.depth, '高级应比中级多一层推演');
 });
 
 console.log('board');

@@ -339,7 +339,7 @@
     var line = rec.line;
     var g = {
       size: rec.size,
-      difficulty: rec.difficulty || 'beginner',
+      difficulty: rec.difficulty || 'novice',
       gid: rec.gid || ('g' + rec.at),
       setup: sanitizeSetupObj(rec.setup),
       baseLine: sanitizeMoveList(rec.baseLine),

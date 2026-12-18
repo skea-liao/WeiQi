@@ -231,7 +231,7 @@ async function main() {
     var rec = gs.records[0];
     assert.strictEqual(rec.reason, 'resign');
     assert.strictEqual(rec.result, 'loss');
-    assert.strictEqual(rec.difficulty, 'beginner');
+    assert.strictEqual(rec.difficulty, 'novice');
   });
 
   clickAct('game-again');
@@ -239,7 +239,7 @@ async function main() {
     var gs = readGameStore();
     assert.deepStrictEqual(gs.current.moves, []);
     assert.strictEqual(gs.current.size, 9);
-    assert.strictEqual(gs.current.difficulty, 'beginner');
+    assert.strictEqual(gs.current.difficulty, 'novice');
   });
 
   /* ---------- 场景四：损坏存档的归一化 ---------- */
@@ -394,7 +394,7 @@ async function main() {
       assert.strictEqual(restoredBlack, 2, '复盘还原的基础局面应保留固定摆子与原有黑子');
     });
 
-    await t('换一手推演使用 normal 档（非 easy）', async function () {
+    await t('换一手推演使用 intermediate 档', async function () {
       clickAct('tab-review');
       doc.querySelector('[data-act="record-open"]').click();
       await sleep(60);
@@ -406,7 +406,7 @@ async function main() {
         assert.ok(altBtn, '复盘页应出现「如果换一手」按钮');
         altBtn.click();
         await sleep(80);
-        assert.strictEqual(captured, 'normal', '换一手应使用 normal 档，实际 ' + captured);
+        assert.strictEqual(captured, 'intermediate', '换一手应使用 intermediate 档，实际 ' + captured);
       } finally {
         global.GoAI.chooseMove = orig;
       }
@@ -511,7 +511,7 @@ async function main() {
     var levels = Array.prototype.map.call(doc.querySelectorAll('[data-act="game-pick-level"]'), function (b) {
       return b.dataset.level;
     });
-    assert.deepStrictEqual(levels, ['beginner', 'novice', 'intermediate', 'advanced', 'master']);
+    assert.deepStrictEqual(levels, ['novice', 'intermediate', 'advanced']);
     assert.strictEqual($('[data-act="game-pick-level"][data-level="advanced"]').classList.contains('on'), true,
       '旧档 hard 读取应归一为高级（advanced 高亮）');
     var chipAdv = doc.querySelector('[data-act="game-pick-level"][data-level="advanced"]');

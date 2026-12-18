@@ -71,7 +71,7 @@ function startClassic(id) {
   var setupStones = g.setup.slice();
   game = {
     size: g.size,
-    difficulty: gameStore.settings.difficulty || 'beginner',
+    difficulty: gameStore.settings.difficulty || 'novice',
     gid: newGid(),
     setup: { stones: setupStones },
     classic: { id: g.id, setup: setupStones },

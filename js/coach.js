@@ -1157,7 +1157,7 @@
     return out;
   }
 
-  /* 双轨诊断：规则库优先（高可信），规则库未命中时用现有 AI 的 easy 档做参照兜底。
+  /* 双轨诊断：规则库优先（高可信），规则库未命中时用现有 AI 的 novice 档做参照兜底。
    * 失败返回 null，由调用方走旧事实描述兜底；推荐一律称「电脑推荐」，不含「正手」字样。
    * @param {Array<Array<number>>} board 落子前棋盘
    * @param {Array} move [x,y]
@@ -1185,7 +1185,7 @@
 
     var GoAI = global.GoAI;
     if (GoAI && typeof GoAI.chooseMove === 'function') {
-      var ref = GoAI.chooseMove(board, color, { difficulty: 'easy' });
+      var ref = GoAI.chooseMove(board, color, { difficulty: 'novice' });
       if (ref) {
         var dx = Math.abs(ref.x - x), dy = Math.abs(ref.y - y);
         var dist = Math.max(dx, dy);

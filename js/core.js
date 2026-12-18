@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.6.4';
+  var APP_VERSION = '3.7.0';
   var BLACK = 1, WHITE = 2;
   var ICONS = {
     back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -139,13 +139,15 @@
   var TRASH_KEY = 'weiqi-review-trash';
   var GAME_SIZES = [5, 7, 9, 13, 19];
   var GAME_LEVELS = [
-    { id: 'beginner', name: '入门', desc: '刚学棋，偶尔漏招' },
-    { id: 'novice', name: '初级', desc: '会吃子，会自救' },
-    { id: 'intermediate', name: '中级', desc: '战术清楚，少漏招' },
-    { id: 'advanced', name: '高级', desc: '会算一步，少犯错' },
-    { id: 'master', name: '挑战', desc: '对抗搜全开，大场全开' }
+    { id: 'novice', name: '初级', desc: '局部战术稳定，不送明显送死手' },
+    { id: 'intermediate', name: '中级', desc: '两层推演，会补强、连接和守根据地' },
+    { id: 'advanced', name: '高级', desc: '三层推演，零随机，战术优先并兼顾官子' }
   ];
-  var LEGACY_LEVEL = { easy: 'beginner', normal: 'novice', hard: 'advanced' };
+  var LEGACY_LEVEL = {
+    easy: 'novice', normal: 'intermediate', hard: 'advanced',
+    beginner: 'novice', novice: 'novice', intermediate: 'intermediate',
+    advanced: 'advanced', master: 'advanced'
+  };
   function normalizeLevel(diff) {
     if (GAME_LEVELS.some(function (l) { return l.id === diff; })) return diff;
     return LEGACY_LEVEL[diff] || 'intermediate';
@@ -154,7 +156,7 @@
     return {
       v: 1,
       settings: {
-        size: 9, difficulty: 'beginner', coachMode: 'auto',
+        size: 9, difficulty: 'novice', coachMode: 'auto',
         coachStrict: false, coachAutoReview: false
       },
       records: [], routes: [], notes: [], current: null
@@ -480,7 +482,7 @@
     if (cur.over) return null;
     var g = {
       size: cur.size,
-      difficulty: cur.difficulty || 'beginner',
+      difficulty: cur.difficulty || 'novice',
       setup: cur.setup || null,
       classic: cur.classic || null,
       baseLine: sanitizeMoveList(cur.baseLine),
