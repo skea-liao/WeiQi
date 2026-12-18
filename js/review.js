@@ -797,11 +797,12 @@
       ' data-act="' + rowAct + '" data-kind="' + it.kind + '" data-index="' + it.index + '"' +
       ' data-gid="' + esc(it.gid) + '" data-at="' + (it.at || 0) + '" data-moves="' + it.moves + '">' +
       check +
-      '<span class="rec-kind ' + it.kind + '">' + it.kindLabel + '</span>' +
+      '<span class="rec-main">' +
+      '<span class="rec-title-row"><span class="rec-kind ' + it.kind + '">' + it.kindLabel + '</span>' +
       '<span class="rec-badge ' + it.outcome + '">' + outcomeLabel + '</span>' +
-      '<span class="rec-info"><b>' + esc(it.title) + '</b>' +
-      '<small>' + esc(it.timeText) + ' · ' + it.moves + ' 手 · ' + esc(it.summary) + noteTag + '</small>' + memoHtml + '</span>' +
-      side + '</button>';
+      '<b>' + esc(it.title) + '</b>' + noteTag + '</span>' +
+      '<small>' + esc(it.timeText) + ' · ' + it.moves + ' 手 · ' + esc(it.summary) + '</small>' + memoHtml +
+      '</span>' + side + '</button>';
   }
 
   function reviewFilterOptionsHtml(key, options, value) {

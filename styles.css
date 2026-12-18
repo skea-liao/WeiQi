@@ -1124,9 +1124,9 @@ h1, h2, h3, p { margin: 0; }
 
 .record-list { display: grid; gap: 8px; }
 .record-row {
-  display: flex; align-items: center; gap: 11px;
+  display: flex; align-items: flex-start; gap: 8px;
   width: 100%;
-  padding: 10px 13px;
+  padding: 9px 11px;
   background: var(--card);
   border: 1px solid transparent;
   border-radius: 14px;
@@ -1141,19 +1141,19 @@ h1, h2, h3, p { margin: 0; }
 .record-row.disabled:active { transform: none; }
 .record-row.selected { background: #fff5f0; border-color: var(--accent); }
 .rec-badge {
-  width: 30px; height: 30px; border-radius: 9px;
-  display: grid; place-items: center;
-  font-weight: 900; font-size: 13px; flex: none;
+  flex: none; border-radius: 7px; padding: 1px 5px;
+  font-weight: 800; font-size: 11px; line-height: 1.5;
   background: var(--bg-2); color: var(--ink-2);
 }
 .rec-badge.win { background: var(--jade-soft); color: #256555; }
 .rec-badge.loss { background: var(--accent-soft); color: var(--accent-2); }
-.rec-info { flex: 1; min-width: 0; }
-.rec-info b { display: block; font-size: 13.5px; }
-.rec-info small { display: block; font-size: 11px; color: var(--ink-3); }
+.rec-main { flex: 1; min-width: 0; }
+.rec-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.rec-title-row b { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.rec-main small { display: block; margin-top: 1px; font-size: 11px; color: var(--ink-3); line-height: 1.45; overflow-wrap: anywhere; }
 .rec-notes {
-  display: inline-block; margin-left: 5px; padding: 1px 6px;
-  border-radius: 999px; font-size: 10px; font-weight: 700;
+  display: inline-block; padding: 0 6px;
+  border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 1.6;
   color: var(--jade-2, #256555); background: var(--jade-soft);
 }
 
@@ -1179,31 +1179,27 @@ h1, h2, h3, p { margin: 0; }
 .review-record-list { margin-top: 12px; }
 .review-record-row { gap: 8px; }
 .rec-kind {
-  flex: none; min-width: 30px; padding: 3px 5px; border-radius: 8px;
-  text-align: center; font-size: 10px; font-weight: 800; color: var(--ink-3); background: var(--bg-2);
+  flex: none; padding: 1px 6px; border-radius: 7px;
+  font-size: 10px; font-weight: 800; line-height: 1.5; color: var(--ink-3); background: var(--bg-2);
 }
 .rec-kind.classic { color: #256555; background: var(--jade-soft); }
-.review-record-row .rec-badge { width: 27px; height: 27px; border-radius: 8px; font-size: 12px; }
-.review-record-row .rec-info b { line-height: 1.4; overflow-wrap: anywhere; }
-.review-record-row .rec-info small { margin-top: 2px; line-height: 1.5; overflow-wrap: anywhere; }
-.review-record-row .rec-info { flex: 1; min-width: 0; }
 .rec-memo {
-  display: block; margin-top: 5px; font-size: 12.5px; font-weight: 600; line-height: 1.55;
+  display: block; margin-top: 3px; font-size: 12px; font-weight: 600; line-height: 1.45;
   color: var(--ink); overflow-wrap: anywhere;
 }
 .rec-check {
-  width: 23px; height: 23px; border: 1.5px solid var(--line); border-radius: 8px;
-  background: var(--card); flex: none; margin-top: 3px; display: grid; place-items: center;
-  color: #fff; font-size: 14px; font-weight: 800;
+  width: 21px; height: 21px; border: 1.5px solid var(--line); border-radius: 7px;
+  background: var(--card); flex: none; margin-top: 4px; display: grid; place-items: center;
+  color: #fff; font-size: 13px; font-weight: 800;
 }
 .rec-check.on { background: var(--accent); border-color: var(--accent); }
 .rec-memo-btn,
 .rec-restore {
-  flex: none; min-width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center;
-  font-size: 12px; font-weight: 700;
+  flex: none; min-width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center;
+  font-size: 11px; font-weight: 700; margin-top: 2px;
 }
-.rec-memo-btn { background: var(--bg-2); color: var(--ink-2); }
-.rec-restore { background: var(--jade-soft); color: #256555; padding: 0 12px; }
+.rec-memo-btn { background: transparent; color: var(--ink-3); }
+.rec-restore { background: var(--jade-soft); color: #256555; padding: 0 10px; }
 .review-mode-button { margin-left: auto; flex: none; min-height: 38px; padding: 0 13px; border-radius: 12px; font-size: 12.5px; white-space: nowrap; }
 .review-select-actions { display: flex; gap: 10px; margin-top: 14px; }
 .review-select-actions .btn { flex: 1; }
