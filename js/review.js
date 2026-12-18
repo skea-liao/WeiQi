@@ -365,20 +365,40 @@
       '</div>';
   }
 
+  function reviewScoreLastMove() {
+    var timeline = reviewState.timeline || [];
+    for (var i = timeline.length - 1; i >= 0; i--) {
+      if (timeline[i] && timeline[i].move) return timeline[i].move;
+    }
+    return null;
+  }
+
   function reviewScoreBoardHtml(d) {
     if (!d || !game) return '';
     var stones = collectStones(game.board);
-    return '<div class="result-board score-result-board">' +
-      boardHTML({
-        size: game.size,
-        black: stones.black,
-        white: stones.white,
-        dead: scoreDeadMap(d),
-        marks: scoreMarks(d),
-        animate: false
-      }) +
+    var lastMove = reviewScoreLastMove();
+    var originalBoard = boardHTML({
+      size: game.size,
+      black: stones.black,
+      white: stones.white,
+      lastMove: lastMove,
+      animate: false
+    });
+    var settledBoard = boardHTML({
+      size: game.size,
+      black: stones.black,
+      white: stones.white,
+      dead: scoreDeadMap(d),
+      marks: scoreMarks(d),
+      animate: false
+    });
+    return '<div class="score-board-stack">' +
+      '<div class="score-board-card"><div class="score-board-title">原始终局棋盘</div>' +
+      '<div class="result-board score-original-board">' + originalBoard + '</div></div>' +
+      '<div class="score-board-card"><div class="score-board-title">结算判定棋盘</div>' +
+      '<div class="result-board score-result-board">' + settledBoard + '</div></div>' +
       '</div>' + scoreLegendHtml() +
-      '<p class="sub-tip center">底色块表示围空；带叉号的半透明棋子是死子，结算时拿掉、不计分。</p>';
+      '<p class="sub-tip center">上盘保留最后一手后的原始棋子；下盘底色块表示围空，带叉号的半透明棋子是死子，结算时拿掉、不计分。</p>';
   }
 
   function reviewScoreDetailHtml(r, d) {

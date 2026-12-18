@@ -343,6 +343,8 @@ async function main() {
       ['活子', '死子', '围空', '中立空'].forEach(function (label) {
         assert.ok(detailText.indexOf(label) >= 0, '明细应包含：' + label);
       });
+      assert.ok($('.score-original-board'), '弹窗应先展示原始终局棋盘');
+      assert.ok($('.score-result-board'), '弹窗再展示结算判定棋盘');
       assert.ok($('.score-legend'), '结算棋盘应展示色块图例');
       assert.strictEqual(doc.querySelectorAll('.rv-pill').length, 3, '应有 3 手时间轴');
       assert.ok($('.tabbar [data-tab="review"]').classList.contains('on'), '复盘 tab 应保持高亮');
