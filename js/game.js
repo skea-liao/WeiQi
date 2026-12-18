@@ -174,6 +174,8 @@
       reason: game.result.reason,
       moves: game.moves.length,
       line: game.moves.slice(),   /* 存下棋谱，之后点记录可随时复盘 */
+      baseLine: sanitizeMoveList(game.baseLine),
+      startMoveNo: sanitizeStartMoveNo(game.startMoveNo),
       captures: { b: game.captures.b, w: game.captures.w }
     };
     if (game.result.reason === 'score') {
@@ -268,7 +270,7 @@
       return '回看 · 第 <b>' + v.viewNo + '</b> 手（当前第 ' + game.moves.length + ' 手）';
     }
     if (game.thinking) return '电脑正在想…';
-    var no = game.moves.length + 1;
+    var no = (game.startMoveNo || 1) + game.moves.length;
     if (v && v.turn === BLACK) return '轮到你落子 · 第 <b>' + no + '</b> 手';
     return '电脑回合 · 第 <b>' + no + '</b> 手';
   }
@@ -339,6 +341,8 @@
       difficulty: rec.difficulty || 'beginner',
       gid: rec.gid || ('g' + rec.at),
       setup: rec.setup || null,
+      baseLine: sanitizeMoveList(rec.baseLine),
+      startMoveNo: sanitizeStartMoveNo(rec.startMoveNo),
       moves: line.map(sanitizeMove),
       board: null,
       captures: { b: 0, w: 0 },
@@ -604,10 +608,12 @@
    * 避免每批全页重绘导致闪烁/滚动丢失/评价突然蹦出。 */
   function diagnoseAroundCurrent() {
     if (!reviewState.rev) return;
+    var baseMoveNo = reviewState.startMoveNo || 1;
+    var currentMoveNo = baseMoveNo + reviewState.index;
     var prevItems = (reviewState.diagnose && reviewState.diagnose.items) || [];
     var prevCurResult = null;
     for (var pi = 0; pi < prevItems.length; pi++) {
-      if (prevItems[pi].moveNo === reviewState.index + 1) { prevCurResult = prevItems[pi].result; break; }
+      if (prevItems[pi].moveNo === currentMoveNo) { prevCurResult = prevItems[pi].result; break; }
     }
     Coach.diagnoseTimeline(reviewState.rev, {
       index: reviewState.index,
@@ -616,7 +622,7 @@
         var items = state ? state.items : [];
         var curResult = null;
         for (var ci = 0; ci < items.length; ci++) {
-          if (items[ci].moveNo === reviewState.index + 1) { curResult = items[ci].result; break; }
+          if (items[ci].moveNo === currentMoveNo) { curResult = items[ci].result; break; }
         }
         reviewState.diagnose = { analyzing: !done, items: items };
         if (curResult !== prevCurResult || done) render();

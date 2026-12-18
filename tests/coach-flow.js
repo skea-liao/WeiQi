@@ -240,6 +240,12 @@ async function main() {
     assert.ok(rev2.summary.highlights.some(function (p) { return p.moveNo === 3; }), '你提子要记为你的好棋');
     assert.strictEqual(rev2.summary.mistakes.length, 0, '这盘不该有你的败着');
     assert.ok(rev2.summary.overall.indexOf('赢') >= 0, '赢棋的综合评价应提赢');
+
+    var rev3 = Coach.reviewGame(5, [[3, 3]], { baseLine: [[2, 2]], startMoveNo: 2 });
+    assert.strictEqual(rev3.timeline[0].moveNo, 2, '分支后手号应从原复盘承接');
+    assert.strictEqual(rev3.timeline[0].color, 2, '基础局面过后轮到白棋');
+    var beforeBlack = rev3.timeline[0].boardBefore.flat().filter(function (v) { return v === 1; }).length;
+    assert.strictEqual(beforeBlack, 1, '复盘基础局面应保留分支前已有黑子');
   });
 
   await t('F3：headline 去掉「——这手是」后缀，phase 保留在结构化字段', function () {

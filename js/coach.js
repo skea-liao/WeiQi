@@ -758,21 +758,32 @@
   function reviewGame(size, moves, opts) {
     opts = opts || {};
     var userColor = opts.userColor == null ? BLACK : opts.userColor;
+    var startMoveNo = Math.max(1, parseInt(opts.startMoveNo, 10) || 1);
+    var moveOffset = startMoveNo - 1;
+    var baseLine = Array.isArray(opts.baseLine) ? opts.baseLine : [];
     var board = createBoardWithSetup(size, opts.setup);
+    var baseKo = null;
+    for (var bi = 0; bi < baseLine.length; bi++) {
+      var bm = baseLine[bi];
+      if (!bm) { baseKo = null; continue; }
+      var br = Go.play(board, bm[0], bm[1], bi % 2 === 0 ? BLACK : WHITE, { koPoint: baseKo });
+      if (br.ok) { board = br.board; baseKo = br.ko || null; } else { baseKo = null; }
+    }
     var timeline = [];
     var i;
     for (i = 0; i < moves.length; i++) {
       var m = moves[i];
-      var color = i % 2 === 0 ? BLACK : WHITE;
+      var color = (baseLine.length + i) % 2 === 0 ? BLACK : WHITE;
+      var moveNo = moveOffset + i + 1;
       var entry = {
-        moveNo: i + 1, color: color,
+        moveNo: moveNo, color: color,
         actor: color === userColor ? 'user' : 'ai',
         move: m, boardBefore: board, boardAfter: board,
         note: null, captured: 0, verdict: 'neutral'
       };
       if (!m) { entry.pass = true; timeline.push(entry); continue; }
       var note = null;
-      try { note = buildMoveNote(board, m, color, { actor: entry.actor, moveNo: i + 1 }); } catch (e) { note = null; }
+      try { note = buildMoveNote(board, m, color, { actor: entry.actor, moveNo: moveNo }); } catch (e) { note = null; }
       var res = Go.play(board, m[0], m[1], color, {});
       if (!res.ok) { entry.illegal = true; timeline.push(entry); continue; }
       entry.note = note;

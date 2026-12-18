@@ -175,7 +175,8 @@
   /* 写记录弹层：kind=game 整盘；kind=move 当前手 */
   function openReviewNoteDialog(kind) {
     if (!reviewState.active || !reviewState.gid) { toast('这局还不能记笔记'); return; }
-    var moveNo = kind === 'move' ? (reviewState.index + 1) : 0;
+    var baseMoveNo = reviewState.startMoveNo || 1;
+    var moveNo = kind === 'move' ? (baseMoveNo + reviewState.index) : 0;
     if (kind === 'move' && !reviewState.timeline.length) { toast('还没有可记录的一手'); return; }
     var title = kind === 'move' ? '记第 ' + moveNo + ' 手' : '记整盘';
     showDialog(
@@ -228,14 +229,16 @@
           strict: gameStore.settings.coachStrict === true,
           margin: (g.result && typeof g.result.black === 'number' && typeof g.result.white === 'number')
             ? g.result.black - g.result.white : null,
-          setup: g.setup && Array.isArray(g.setup.stones) ? g.setup.stones : null
+          setup: g.setup && Array.isArray(g.setup.stones) ? g.setup.stones : null,
+          baseLine: g.baseLine || [],
+          startMoveNo: g.startMoveNo || 1
         });
       } catch (e) { toast('暂时无法复盘'); return; }
       closeDialog();
       if (fromRecord) liveGameBeforeReview = game;   /* 还原前先保住正在进行的那盘 */
       game = g;
       reviewReturnSource = reviewSource;
-      reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: 0, summary: rev.summary, keyPoint: null, alt: null, record: fromRecord, gid: g.gid || '', rev: rev, diagnose: { analyzing: true } };
+      reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: 0, summary: rev.summary, keyPoint: null, alt: null, record: fromRecord, gid: g.gid || '', rev: rev, startMoveNo: g.startMoveNo || 1, diagnose: { analyzing: true } };
       /* 复盘诊断：全量覆盖，优先当前手 ±2，之后每批 2 手；未算完显示「分析中…」 */
       diagnoseAroundCurrent();
       route.screen = reviewSource === 'review' ? 'review' : (reviewSource === 'classic' ? 'classic' : 'game');
@@ -284,15 +287,19 @@
 
     cancelAI();
     var source = game;
-    var moveNo = reviewState.index + 1;
+    var baseMoveNo = reviewState.startMoveNo || 1;
+    var moveNo = baseMoveNo + reviewState.index;
+    var sourceBaseLine = Array.isArray(source.baseLine) ? source.baseLine : [];
     var fresh = {
       size: source.size,
       difficulty: source.difficulty || gameStore.settings.difficulty || 'beginner',
       setup: source.setup || null,
       classic: null,
       classicGame: null,
+      baseLine: sourceBaseLine.concat(source.moves.slice(0, reviewState.index).map(sanitizeMove)),
+      startMoveNo: moveNo,
       gid: newGid(),
-      moves: source.moves.slice(0, reviewState.index).map(sanitizeMove),
+      moves: [],
       board: null,
       captures: { b: 0, w: 0 },
       lastMove: null,
@@ -816,7 +823,9 @@
   /* 单条记录行 HTML（本手区与全盘区共用） */
   function reviewNoteRowHtml(n) {
     var label = n.kind === 'move' ? ('第 ' + n.moveNo + ' 手') : '整盘';
-    var jump = n.kind === 'move' && n.moveNo > 0 && n.moveNo <= reviewState.timeline.length
+    var baseMoveNo = reviewState.startMoveNo || 1;
+    var maxMoveNo = baseMoveNo + reviewState.timeline.length - 1;
+    var jump = n.kind === 'move' && n.moveNo >= baseMoveNo && n.moveNo <= maxMoveNo
       ? ' data-act="review-note-jump" data-move="' + n.moveNo + '"'
       : '';
     return '<div class="rv-note">' +
@@ -833,7 +842,7 @@
   /* 当前手数的记录：导航按钮下方，无外框，左竖线标记 */
   function reviewMoveNotesHtml() {
     var rs = reviewState;
-    var moveNo = rs.index + 1;
+    var moveNo = (rs.startMoveNo || 1) + rs.index;
     var list = notesForGame(rs.gid).filter(function (n) {
       return n.kind === 'move' && n.moveNo === moveNo;
     });
@@ -849,7 +858,7 @@
   /* 全盘记录：整盘 + 其他手数，分隔线隔开；点单手条跳到那一手 */
   function reviewAllNotesHtml() {
     var rs = reviewState;
-    var moveNo = rs.index + 1;
+    var moveNo = (rs.startMoveNo || 1) + rs.index;
     var list = notesForGame(rs.gid).filter(function (n) {
       return !(n.kind === 'move' && n.moveNo === moveNo);
     });

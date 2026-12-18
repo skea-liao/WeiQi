@@ -1051,8 +1051,9 @@ resetRuntimeState();
       }
       case 'review-note-jump': {
         var jumpNo = Number(btn.dataset.move) || 0;
-        if (jumpNo > 0 && jumpNo <= reviewState.timeline.length) {
-          reviewState.index = jumpNo - 1;
+        var baseMoveNo = reviewState.startMoveNo || 1;
+        if (jumpNo >= baseMoveNo && jumpNo < baseMoveNo + reviewState.timeline.length) {
+          reviewState.index = jumpNo - baseMoveNo;
           reviewState.keyPoint = null;
           reviewState.alt = null;
           render();

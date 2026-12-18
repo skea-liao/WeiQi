@@ -365,14 +365,31 @@ async function main() {
       assert.ok($('.game-screen'), '应进入普通对局页');
       assert.strictEqual($('.review-screen'), null, '不应停在复盘页');
       var gs = readGameStore();
-      assert.deepStrictEqual(gs.current.moves, [[2, 2]], '新局应回到第 2 手之前，只保留前 1 手棋谱');
+      assert.deepStrictEqual(gs.current.baseLine, [[2, 2]], '新局应把分支前的第 1 手保存在基础局面中');
+      assert.deepStrictEqual(gs.current.moves, [], '新局暂不包含分支之后的新手');
       assert.strictEqual(gs.current.size, 5, '新局应继承棋盘大小');
       assert.strictEqual(gs.current.classic, null, '新开对局不应继承经典目标');
+      assert.strictEqual(gs.current.startMoveNo, 2, '新局手号应从原复盘第 2 手承接');
       assert.ok(gs.current.gid, '新局应有独立 gid');
       assert.strictEqual(gs.records.length, 1, '原复盘记录应保持不变');
       assert.strictEqual(global.game.turn, global.WHITE, '第 2 手轮到白棋');
-      assert.strictEqual(doc.querySelectorAll('#game-board-wrap .stone.b').length, 1, '新局棋盘应有一颗黑子');
+      assert.strictEqual(doc.querySelectorAll('#game-board-wrap .stone.b').length, 1, '新局棋盘应保留基础局面的黑子');
       assert.strictEqual(doc.querySelectorAll('#game-board-wrap .stone.w').length, 0, '新局棋盘不应已有白子');
+
+      var savedRec = {
+        size: 5,
+        line: [],
+        baseLine: [[2, 2]],
+        startMoveNo: 2,
+        reason: 'pass',
+        result: 'draw'
+      };
+      var restored = global.recordGame(savedRec);
+      assert.ok(restored, '基础局面仍应可复盘还原');
+      assert.deepStrictEqual(restored.baseLine, [[2, 2]], '还原记录应保留分支前基础局面棋谱');
+      assert.deepStrictEqual(restored.moves, [], '还原记录只包含分支之后的新手棋谱');
+      var restoredBlack = restored.board.flat().filter(function (v) { return v === global.BLACK; }).length;
+      assert.strictEqual(restoredBlack, 1, '复盘还原的基础局面应保留原有黑子');
     });
 
     await t('换一手推演使用 normal 档（非 easy）', async function () {

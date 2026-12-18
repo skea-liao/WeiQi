@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.5.0';
+  var APP_VERSION = '3.5.1';
   var BLACK = 1, WHITE = 2;
   var ICONS = {
     back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -203,6 +203,13 @@
     }
     return stones;
   }
+  function sanitizeStartMoveNo(value) {
+    return typeof value === 'number' && isFinite(value) && value >= 1 ? Math.floor(value) : null;
+  }
+  function sanitizeMoveList(list) {
+    if (!Array.isArray(list)) return [];
+    return list.map(sanitizeMove);
+  }
   function sanitizeSetupObj(setup) {
     if (!setup || typeof setup !== 'object' || !Array.isArray(setup.stones)) return null;
     var stones = cleanStones(setup.stones);
@@ -290,6 +297,8 @@
       moves: moves,
       setup: sanitizeSetupObj(cur.setup),
       classic: sanitizeClassic(cur.classic),
+      baseLine: sanitizeMoveList(cur.baseLine),
+      startMoveNo: sanitizeStartMoveNo(cur.startMoveNo),
       gid: typeof cur.gid === 'string' && cur.gid ? cur.gid : newGid()
     };
   }
@@ -297,7 +306,8 @@
     try { return fn(); } catch (e) { return fallback; }
   }
   function hasReviewableLine(rec) {
-    return !!(rec && Array.isArray(rec.line) && rec.line.length > 0);
+    return !!(rec && ((Array.isArray(rec.line) && rec.line.length > 0) ||
+      (Array.isArray(rec.baseLine) && rec.baseLine.length > 0)));
   }
   function countUnreviewableRecords(records) {
     if (!Array.isArray(records)) return 0;
@@ -393,9 +403,11 @@
   }
   function rebuildGame(g) {
     var board = baseBoardFromGame(g);
+    var baseLine = Array.isArray(g.baseLine) ? g.baseLine : [];
+    var sequence = baseLine.concat(g.moves || []);
     var caps = { b: 0, w: 0 }, ko = null, last = null;
-    for (var i = 0; i < g.moves.length; i++) {
-      var m = g.moves[i];
+    for (var i = 0; i < sequence.length; i++) {
+      var m = sequence[i];
       var color = i % 2 === 0 ? BLACK : WHITE;
       if (!m) { ko = null; continue; }
       var r = Go.play(board, m[0], m[1], color, { koPoint: ko });
@@ -412,7 +424,7 @@
     g.captures = caps;
     g.koPoint = ko;
     g.lastMove = last;
-    g.turn = g.moves.length % 2 === 0 ? BLACK : WHITE;
+    g.turn = sequence.length % 2 === 0 ? BLACK : WHITE;
     /* 从末尾连续 pass（null 占位）重建 passStreak，保证刷新后不会重复触发双方停手结算 */
     var ps = 0;
     for (var k = g.moves.length - 1; k >= 0; k--) {
@@ -432,11 +444,13 @@
         turn: game.turn, viewNo: total, historical: false
       };
     }
+    var baseLine = Array.isArray(game.baseLine) ? game.baseLine : [];
+    var sequence = baseLine.concat(game.moves.slice(0, n));
     var board = baseBoardFromGame(game);
     var ko = null, last = null;
     var caps = { b: 0, w: 0 };
-    for (var i = 0; i < n; i++) {
-      var m = game.moves[i];
+    for (var i = 0; i < sequence.length; i++) {
+      var m = sequence[i];
       if (!m) { ko = null; continue; }
       var color = i % 2 === 0 ? BLACK : WHITE;
       var r = Go.play(board, m[0], m[1], color, { koPoint: ko });
@@ -451,7 +465,7 @@
     }
     return {
       board: board, lastMove: last, captures: caps,
-      turn: n % 2 === 0 ? BLACK : WHITE, viewNo: n, historical: true
+      turn: sequence.length % 2 === 0 ? BLACK : WHITE, viewNo: n, historical: true
     };
   }
   function restoreGame(cur) {
@@ -462,6 +476,8 @@
       difficulty: cur.difficulty || 'beginner',
       setup: cur.setup || null,
       classic: cur.classic || null,
+      baseLine: sanitizeMoveList(cur.baseLine),
+      startMoveNo: sanitizeStartMoveNo(cur.startMoveNo),
       gid: cur.gid || newGid(),
       moves: cur.moves.slice(),
       board: null,
@@ -504,6 +520,8 @@
         difficulty: game.difficulty,
         setup: game.setup || null,
         classic: game.classic || null,
+        baseLine: sanitizeMoveList(game.baseLine),
+        startMoveNo: sanitizeStartMoveNo(game.startMoveNo),
         moves: game.moves,
         gid: game.gid || newGid()
       };
@@ -795,6 +813,8 @@ global.sanitizeNotes = sanitizeNotes;
 global.sanitizeMove = sanitizeMove;
 global.cleanStones = cleanStones;
 global.sanitizeSetupObj = sanitizeSetupObj;
+global.sanitizeMoveList = sanitizeMoveList;
+global.sanitizeStartMoveNo = sanitizeStartMoveNo;
 global.sanitizeClassic = sanitizeClassic;
 global.sanitizeRoutes = sanitizeRoutes;
 global.sanitizeCurrent = sanitizeCurrent;
