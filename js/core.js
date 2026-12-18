@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.5.4';
+  var APP_VERSION = '3.6.0';
   var BLACK = 1, WHITE = 2;
   var ICONS = {
     back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -215,6 +215,9 @@
     var stones = cleanStones(setup.stones);
     return stones && stones.length ? { stones: stones } : null;
   }
+  function sanitizeMemo(value) {
+    return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+  }
   function sanitizeScoreGroup(value) {
     var group = value && typeof value === 'object' ? value : {};
     return {
@@ -253,6 +256,8 @@
         gid: typeof r.gid === 'string' && r.gid ? r.gid : ('g' + (r.at || Date.now())),
         classicId: typeof r.classicId === 'string' ? r.classicId : '',
         size: typeof r.size === 'number' && r.size > 0 ? r.size : 13,
+        archived: r.archived === true,
+        memo: sanitizeMemo(r.memo),
         setup: stones,
         moves: moves,
         result: {
@@ -312,7 +317,7 @@
   function countUnreviewableRecords(records) {
     if (!Array.isArray(records)) return 0;
     return records.filter(function (r) {
-      return r && typeof r === 'object' && !hasReviewableLine(r);
+      return r && typeof r === 'object' && r.archived !== true && !hasReviewableLine(r);
     }).length;
   }
   var lastLoadDroppedUnreviewable = 0;
@@ -333,7 +338,7 @@
         var validObjects = Array.isArray(obj.records)
           ? obj.records.filter(function (r) { return r && typeof r === 'object'; }) : [];
         var candidates = options && options.dropUnreviewable
-          ? validObjects.filter(hasReviewableLine) : validObjects;
+          ? validObjects.filter(function (r) { return r.archived === true || hasReviewableLine(r); }) : validObjects;
         lastLoadDroppedUnreviewable = Math.max(0, validObjects.length - candidates.length);
         return candidates.slice(0, 50)
           .map(function (r, i) {
@@ -344,6 +349,8 @@
             if (typeof copy.gid !== 'string' || !copy.gid) {
               copy.gid = 'g' + (typeof copy.at === 'number' ? copy.at : ('idx' + i));
             }
+            copy.archived = r.archived === true;
+            copy.memo = sanitizeMemo(r.memo);
             return copy;
           });
       }, []);
@@ -601,7 +608,7 @@
   function defaultReviewFilters() {
     return {
       type: 'all', classicId: 'all', size: 'all', result: 'all',
-      category: 'all', notes: 'all', time: 'all', sort: 'time-desc'
+      category: 'all', notes: 'all', time: 'all', sort: 'time-desc', archive: 'active'
     };
   }
   var TAB_SCREENS = { home: 1, classic: 1, review: 1, game: 1, me: 1 };

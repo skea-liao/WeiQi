@@ -596,6 +596,7 @@ resetRuntimeState();
       default: html = viewHome();
     }
     $('#app').innerHTML = html;
+    if (route.screen === 'review' && !reviewState.active) restoreReviewSearchFocus();
 
     /* 经典对弈页：棋盘与教练形势条在视图渲染后补一次 */
     if (route.screen === 'classic-game') renderClassicBoard();
@@ -902,6 +903,37 @@ resetRuntimeState();
           reviewFilters.category = 'all';
         }
         render();
+        break;
+      }
+      case 'review-archive-tab':
+        reviewFilters.archive = btn.dataset.archive === 'archived' ? 'archived' : 'active';
+        render();
+        break;
+      case 'review-archive':
+        if (setReviewRecordArchived(btn.dataset.gid || '', true)) {
+          toast('已归档，复盘列表不再显示');
+          render();
+        }
+        break;
+      case 'review-restore':
+        if (setReviewRecordArchived(btn.dataset.gid || '', false)) {
+          toast('已恢复到复盘列表');
+          render();
+        }
+        break;
+      case 'review-memo-edit':
+        openReviewMemoDialog(btn.dataset.gid || '');
+        break;
+      case 'review-memo-save': {
+        var memoInput = $('#review-memo-input');
+        var memoGid = btn.dataset.gid || '';
+        if (!setReviewRecordMemo(memoGid, memoInput ? memoInput.value : '')) {
+          toast('保存失败，请重试');
+          break;
+        }
+        closeDialog();
+        render();
+        toast('备注已保存');
         break;
       }
       case 'review-filter-open':
@@ -1468,6 +1500,21 @@ resetRuntimeState();
         );
         break;
     }
+  });
+
+  document.addEventListener('focusin', function (e) {
+    var input = e.target && e.target.closest ? e.target.closest('.review-search') : null;
+    if (input) setReviewSearchFocused(true);
+  });
+  document.addEventListener('focusout', function (e) {
+    var input = e.target && e.target.closest ? e.target.closest('.review-search') : null;
+    if (input) setReviewSearchFocused(false);
+  });
+  document.addEventListener('input', function (e) {
+    var input = e.target && e.target.closest ? e.target.closest('.review-search') : null;
+    if (!input) return;
+    setReviewSearchQuery(input.value);
+    render();
   });
 
   document.addEventListener('keydown', function (e) {
