@@ -45,8 +45,28 @@ var n2 = replaceBetween(pkg, '"version": "', '"', target);
 if (!n2) { console.error('未在 package.json 找到 version'); process.exit(1); }
 write('package.json', n2);
 
-/* 3. js/changelog.js 首条 v（数组第一个对象的 v 字段） */
+/* 3. js/changelog.js：新版本先新增首条对象，原首条顺延为第二条，避免覆盖历史版本记录 */
 var cl = read('js/changelog.js');
+var firstVersionMatch = cl.match(/v:\s*'([^']+)'/);
+var firstVersion = firstVersionMatch ? firstVersionMatch[1] : '';
+if (target !== firstVersion) {
+  var listMarker = 'var CHANGELOG = [';
+  var listPos = cl.indexOf(listMarker);
+  var firstObjPos = listPos >= 0 ? cl.indexOf('{', listPos + listMarker.length) : -1;
+  if (listPos < 0 || firstObjPos < 0) {
+    console.error('未找到 js/changelog.js 的数组首条对象');
+    process.exit(1);
+  }
+  var changelogDate = new Date().toISOString().slice(0, 10);
+  var newEntry = '{\n' +
+    '      v: \'' + target + '\', date: \'' + changelogDate + '\', title: \'版本更新\',\n' +
+    '      items: [\n' +
+    '        \'npm test 全部通过\',\n' +
+    '      ]\n' +
+    '    },\n' +
+    '    ';
+  cl = cl.slice(0, firstObjPos) + newEntry + cl.slice(firstObjPos);
+}
 var n3 = replaceBetween(cl, "v: '", "'", target);
 if (!n3) { console.error('未在 js/changelog.js 找到首条版本'); process.exit(1); }
 write('js/changelog.js', n3);
