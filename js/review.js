@@ -412,7 +412,11 @@
     var d = reviewScoreDetailData();
     showDialog(
       '<div class="sheet score-sheet">' +
+      '<div class="score-sheet-head">' +
+      '<button class="score-close-top" data-act="review-score-close" aria-label="关闭结算弹窗">' + ICONS.back + '</button>' +
       '<h2>终局结算</h2>' +
+      '<span class="score-head-spacer" aria-hidden="true"></span>' +
+      '</div>' +
       reviewScoreDetailHtml(r, d) +
       '<div class="sheet-actions"><button class="btn ghost block" data-act="review-score-close">关闭</button></div>' +
       '</div>'

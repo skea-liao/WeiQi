@@ -332,6 +332,7 @@ async function main() {
       assert.ok($('.topbar .score-fab'), '结算按钮应并入复盘顶部标题栏');
       scoreBtn.click();
       await sleep(60);
+      assert.ok($('.score-close-top'), '结算弹窗顶部应有返回关闭按钮');
       var breakdown = $('.score-breakdown');
       assert.ok(breakdown, '结算弹窗应展示明细');
       var scoreText = breakdown.textContent;
