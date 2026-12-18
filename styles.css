@@ -1182,7 +1182,6 @@ h1, h2, h3, p { margin: 0; }
   flex: none; padding: 1px 6px; border-radius: 7px;
   font-size: 10px; font-weight: 800; line-height: 1.5; color: var(--ink-3); background: var(--bg-2);
 }
-.rec-kind.classic { color: #256555; background: var(--jade-soft); }
 .rec-memo {
   display: block; margin-top: 3px; font-size: 12px; font-weight: 600; line-height: 1.45;
   color: var(--ink); overflow-wrap: anywhere;
