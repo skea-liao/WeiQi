@@ -379,6 +379,7 @@ async function main() {
       var savedRec = {
         size: 5,
         line: [],
+        setup: { stones: [[global.BLACK, 1, 1]] },
         baseLine: [[2, 2]],
         startMoveNo: 2,
         reason: 'pass',
@@ -388,8 +389,9 @@ async function main() {
       assert.ok(restored, '基础局面仍应可复盘还原');
       assert.deepStrictEqual(restored.baseLine, [[2, 2]], '还原记录应保留分支前基础局面棋谱');
       assert.deepStrictEqual(restored.moves, [], '还原记录只包含分支之后的新手棋谱');
+      assert.ok(restored.setup && restored.setup.stones.length === 1, '还原记录应保留固定摆子局面');
       var restoredBlack = restored.board.flat().filter(function (v) { return v === global.BLACK; }).length;
-      assert.strictEqual(restoredBlack, 1, '复盘还原的基础局面应保留原有黑子');
+      assert.strictEqual(restoredBlack, 2, '复盘还原的基础局面应保留固定摆子与原有黑子');
     });
 
     await t('换一手推演使用 normal 档（非 easy）', async function () {

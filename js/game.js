@@ -174,6 +174,7 @@
       reason: game.result.reason,
       moves: game.moves.length,
       line: game.moves.slice(),   /* 存下棋谱，之后点记录可随时复盘 */
+      setup: sanitizeSetupObj(game.setup),
       baseLine: sanitizeMoveList(game.baseLine),
       startMoveNo: sanitizeStartMoveNo(game.startMoveNo),
       captures: { b: game.captures.b, w: game.captures.w }
@@ -340,7 +341,7 @@
       size: rec.size,
       difficulty: rec.difficulty || 'beginner',
       gid: rec.gid || ('g' + rec.at),
-      setup: rec.setup || null,
+      setup: sanitizeSetupObj(rec.setup),
       baseLine: sanitizeMoveList(rec.baseLine),
       startMoveNo: sanitizeStartMoveNo(rec.startMoveNo),
       moves: line.map(sanitizeMove),
