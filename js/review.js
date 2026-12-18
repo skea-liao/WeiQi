@@ -1287,14 +1287,15 @@
 
   function viewGameLobby() {
     var s = gameStore.settings;
-    var sizeChips = GAME_SIZES.map(function (n) {
-      return '<button class="chip' + (s.size === n ? ' on' : '') + '" data-act="game-pick-size" data-size="' + n + '">' +
-        n + ' 路' + (n === 5 || n === 7 ? '<small>推荐</small>' : '') + '</button>';
+    var lobbySizes = [9, 13, 19];
+    var sizeChips = lobbySizes.map(function (n) {
+      return '<button class="chip size' + (s.size === n ? ' on' : '') + '" data-act="game-pick-size" data-size="' + n + '">' +
+        n + ' 路</button>';
     }).join('');
 
     var diffChips = GAME_LEVELS.map(function (l) {
       return '<button class="chip diff' + (s.difficulty === l.id ? ' on' : '') + '" data-act="game-pick-level" data-level="' + l.id + '">' +
-        '<b>' + l.name + '</b><small>' + l.desc + '</small></button>';
+        l.name + '</button>';
     }).join('');
 
     var resume = gameStore.current
@@ -1310,14 +1311,14 @@
       '<p>你执黑先行。电脑会像初学者一样思考：先吃子、再自救，慢慢围空。</p>' +
       resume +
       '</div>' +
-      '<div class="section-title"><h2>棋盘大小</h2><span>建议从 5 路、7 路开始</span></div>' +
-      '<div class="chip-row">' + sizeChips + '</div>' +
-      '<div class="section-title"><h2>电脑水平</h2><span>入门最友好</span></div>' +
-      '<div class="chip-row">' + diffChips + '</div>' +
+      '<div class="section-title"><h2>棋盘大小</h2><span>从 9 路开始</span></div>' +
+      '<div class="chip-row lobby-chip-row">' + sizeChips + '</div>' +
+      '<div class="section-title"><h2>电脑水平</h2><span>五档可选</span></div>' +
+      '<div class="chip-row lobby-level-row">' + diffChips + '</div>' +
       '<div class="section-title"><h2>教练提示</h2><span>每手都能问老师</span></div>' +
-      '<div class="chip-row">' +
-      '<button class="chip' + (s.coachMode !== 'manual' ? ' on' : '') + '" data-act="game-coach-mode" data-mode="auto">明棋<small>每手都讲</small></button>' +
-      '<button class="chip' + (s.coachMode === 'manual' ? ' on' : '') + '" data-act="game-coach-mode" data-mode="manual">先想后看<small>点开才讲</small></button>' +
+      '<div class="chip-row lobby-chip-row">' +
+      '<button class="chip' + (s.coachMode !== 'manual' ? ' on' : '') + '" data-act="game-coach-mode" data-mode="auto">明棋</button>' +
+      '<button class="chip' + (s.coachMode === 'manual' ? ' on' : '') + '" data-act="game-coach-mode" data-mode="manual">先想后看</button>' +
       '</div>' +
       '<div class="setting-list">' +
       '<div class="setting-row"><div><b>复盘语言</b><small>默认说人话，严格模式会直接点出败着</small></div>' +
@@ -1325,7 +1326,7 @@
       '<div class="setting-row"><div><b>自动全盘复盘</b><small>对局结束自动进入复盘</small></div>' +
       '<button class="chip' + (s.coachAutoReview ? ' on' : '') + '" data-act="coach-auto-review" data-v="' + (s.coachAutoReview ? 0 : 1) + '">' + (s.coachAutoReview ? '开' : '关') + '</button></div>' +
       '</div>' +
-      '<button class="btn primary block" style="margin-top:20px" data-act="game-start">开始对局</button>' +
+      '<button class="btn primary block lobby-start" data-act="game-start">开始对局</button>' +
       '<p class="fade-note">对局记录和设置保存在本机，不影响学习进度；历史对局请在底部「复盘」查看。</p>' +
       '</div>';
   }

@@ -115,7 +115,7 @@ async function main() {
       last: { screen: 'home' }
     },
     [GAME_KEY]: {
-      v: 1, settings: { size: 5, difficulty: 'easy' }, records: [],
+      v: 1, settings: { size: 9, difficulty: 'easy' }, records: [],
       current: { size: 5, difficulty: 'easy', moves: deadEndMoves() }
     }
   });
@@ -174,10 +174,10 @@ async function main() {
   await t('重新开局：写入空的当前对局存档', function () {
     var gs = readGameStore();
     assert.deepStrictEqual(gs.current.moves, []);
-    assert.strictEqual(gs.settings.size, 5);
+    assert.strictEqual(gs.settings.size, 9);
   });
 
-  tap(boardEl(), 2, 2, 5);
+  tap(boardEl(), 2, 2, 9);
   await t('点击交叉点落子：存档一手且轮到电脑', function () {
     var gs = readGameStore();
     assert.deepStrictEqual(gs.current.moves, [[2, 2]]);
@@ -190,7 +190,7 @@ async function main() {
     var gs = readGameStore();
     assert.strictEqual(gs.current.moves.length, 2, '应轮到玩家（共 2 手）');
     var w = gs.current.moves[1];
-    assert.ok(w && w[0] >= 0 && w[0] < 5 && w[1] >= 0 && w[1] < 5, '电脑着手应在棋盘内');
+    assert.ok(w && w[0] >= 0 && w[0] < 9 && w[1] >= 0 && w[1] < 9, '电脑着手应在棋盘内');
     assert.ok($('#game-status-text').innerHTML.indexOf('轮到你落子') >= 0);
   });
 
@@ -238,7 +238,7 @@ async function main() {
   await t('再来一局：用同一设置重开', function () {
     var gs = readGameStore();
     assert.deepStrictEqual(gs.current.moves, []);
-    assert.strictEqual(gs.current.size, 5);
+    assert.strictEqual(gs.current.size, 9);
     assert.strictEqual(gs.current.difficulty, 'beginner');
   });
 
@@ -268,12 +268,12 @@ async function main() {
     await t('损坏存档：棋盘尺寸越界时丢弃当前对局并回落默认设置', function () {
       var gs = readGameStore();
       assert.strictEqual(gs.current, null, '应丢弃越界对局');
-      assert.strictEqual(gs.settings.size, 5, '应回落默认棋盘');
+      assert.strictEqual(gs.settings.size, 9, '应回落默认棋盘');
     });
 
     await bootWith(
       JSON.stringify({ v: 2, name: '坏档', last: { screen: 'home' } }),
-      JSON.stringify({ v: 1, settings: { size: 5 }, records: [], current: { size: 5, moves: [5, 'ab', null, [0, 0], [99, 99]] } }));
+      JSON.stringify({ v: 1, settings: { size: 9 }, records: [], current: { size: 5, moves: [5, 'ab', null, [0, 0], [99, 99]] } }));
     await t('损坏存档：非法着手被清洗为停一手，合法着手保留', function () {
       assert.deepStrictEqual(readGameStore().current.moves, [null, null, null, [0, 0], null]);
     });
@@ -301,7 +301,7 @@ async function main() {
     await bootWith(
       JSON.stringify({ v: 2, name: '记录棋', lessons: {}, levels: {}, stats: { moves: 0, captures: 0 }, last: { screen: 'home' } }),
       JSON.stringify({
-        v: 1, settings: { size: 5, difficulty: 'easy' }, current: null,
+        v: 1, settings: { size: 9, difficulty: 'easy' }, current: null,
         records: [{
           at: Date.now(), size: 5, difficulty: 'easy', result: 'win', reason: 'score',
           moves: 3, line: [[2, 2], [1, 1], [0, 0]], black: 12, white: 6, komi: 0
@@ -422,7 +422,7 @@ async function main() {
     await bootWith(
       JSON.stringify({ v: 2, name: '旧记录棋', lessons: {}, levels: {}, stats: { moves: 0, captures: 0 }, last: { screen: 'home' } }),
       JSON.stringify({
-        v: 1, settings: { size: 5, difficulty: 'easy' }, current: null,
+        v: 1, settings: { size: 9, difficulty: 'easy' }, current: null,
         records: [{ at: Date.now(), size: 5, difficulty: 'easy', result: 'loss', reason: 'resign', moves: 9 }]
       })
     );
@@ -451,7 +451,7 @@ async function main() {
     await bootWith(
       JSON.stringify({ v: 2, name: '讲评棋', lessons: {}, levels: {}, stats: { moves: 0, captures: 0 }, last: { screen: 'home' } }),
       JSON.stringify({
-        v: 1, settings: { size: 5, difficulty: 'easy' }, current: null,
+        v: 1, settings: { size: 9, difficulty: 'easy' }, current: null,
         records: [{
           at: Date.now(), size: 5, difficulty: 'easy', result: 'loss', reason: 'score',
           moves: 7, line: [[3, 3], [0, 1], [4, 4], [2, 1], [0, 4], [1, 0], [1, 1]],
@@ -504,7 +504,7 @@ async function main() {
         lessons: {}, levels: {}, stats: { moves: 0, captures: 0 },
         last: { screen: 'home' }
       },
-      [GAME_KEY]: { v: 1, settings: { size: 5, difficulty: 'hard', coachMode: 'auto' }, records: [], current: null }
+      [GAME_KEY]: { v: 1, settings: { size: 9, difficulty: 'hard', coachMode: 'auto' }, records: [], current: null }
     });
     clickAct('tab-game');
     await sleep(120);

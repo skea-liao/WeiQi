@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.6.3';
+  var APP_VERSION = '3.6.4';
   var BLACK = 1, WHITE = 2;
   var ICONS = {
     back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -154,7 +154,7 @@
     return {
       v: 1,
       settings: {
-        size: 5, difficulty: 'beginner', coachMode: 'auto',
+        size: 9, difficulty: 'beginner', coachMode: 'auto',
         coachStrict: false, coachAutoReview: false
       },
       records: [], routes: [], notes: [], current: null
@@ -328,7 +328,7 @@
       if (!obj || typeof obj !== 'object') return defaultGameStore();
       var out = defaultGameStore();
       var st = obj.settings && typeof obj.settings === 'object' ? obj.settings : {};
-      out.settings.size = GAME_SIZES.indexOf(st.size) >= 0 ? st.size : 5;
+      out.settings.size = (st.size === 9 || st.size === 13 || st.size === 19) ? st.size : 9;
       out.settings.difficulty = normalizeLevel(typeof st.difficulty === 'string' ? st.difficulty : 'intermediate');
       out.settings.coachMode = st.coachMode === 'manual' ? 'manual' : 'auto';
       out.settings.coachStrict = st.coachStrict === true;

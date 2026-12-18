@@ -108,7 +108,7 @@ function baseState(coachMode) {
 function baseStore(coachMode) {
   return {
     v: 1,
-    settings: { size: 5, difficulty: 'easy', coachMode: coachMode || 'auto', coachStrict: false, coachAutoReview: false },
+    settings: { size: 9, difficulty: 'easy', coachMode: coachMode || 'auto', coachStrict: false, coachAutoReview: false },
     records: [], current: null
   };
 }
@@ -158,7 +158,7 @@ async function main() {
     var b = doc.querySelector('#game-board-wrap .board[data-play]');
     if (!b) break;
     /* 找第一个空点下 */
-    var size = 5, done = false;
+    var size = Number(b.dataset.size) || 9, done = false;
     for (var y = 0; y < size && !done; y++) for (var x = 0; x < size; x++) {
       if (!doc.querySelector('.stone.b[data-x="' + x + '"][data-y="' + y + '"]') &&
           !doc.querySelector('.stone.w[data-x="' + x + '"][data-y="' + y + '"]')) {
@@ -266,7 +266,7 @@ async function main() {
   for (var j = 0; j < 10 && !revealed; j++) {
     var b2 = doc.querySelector('#game-board-wrap .board[data-play]');
     if (!b2) break;
-    var sz = 5, done2 = false;
+    var sz = Number(b2.dataset.size) || 9, done2 = false;
     for (var y2 = 0; y2 < sz && !done2; y2++) for (var x2 = 0; x2 < sz; x2++) {
       if (!doc.querySelector('.stone.b[data-x="' + x2 + '"][data-y="' + y2 + '"]') &&
           !doc.querySelector('.stone.w[data-x="' + x2 + '"][data-y="' + y2 + '"]')) {
@@ -300,7 +300,7 @@ async function main() {
   await startGame();
   var b3 = doc.querySelector('#game-board-wrap .board[data-play]');
   var mBeforeTap = readGameStore().current ? readGameStore().current.moves.length : 0;
-  tap(b3, 0, 0, 5);
+  tap(b3, 0, 0, Number(b3.dataset.size) || 9);
   await waitFor(function () {
     var c = readGameStore().current;
     return c && c.moves.length >= mBeforeTap + 2;   /* 用户一手 + 电脑一手 */
@@ -334,11 +334,12 @@ async function main() {
   /* 依次尝试各点，落进空点即返回（测试不假设 DOM 上有坐标标记） */
   function playAny() {
     var cur = readGameStore().current;
-    for (var y = 0; y < 5; y++) for (var x = 0; x < 5; x++) {
+    var b = doc.querySelector('#game-board-wrap .board[data-play]');
+    if (!b) return false;
+    var size = Number(b.dataset.size) || 9;
+    for (var y = 0; y < size; y++) for (var x = 0; x < size; x++) {
       var before = cur ? cur.moves.length : 0;
-      var b = doc.querySelector('#game-board-wrap .board[data-play]');
-      if (!b) return false;
-      tap(b, x, y, 5);
+      tap(b, x, y, size);
       var after = readGameStore().current ? readGameStore().current.moves.length : 0;
       if (after > before) return true;
     }

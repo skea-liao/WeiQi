@@ -143,9 +143,9 @@ h1, h2, h3, p { margin: 0; }
   display: flex;
   align-items: baseline;
   gap: 8px;
-  margin: 22px 2px 12px;
+  margin: 15px 2px 8px;
 }
-.section-title h2 { font-size: 17px; font-weight: 800; }
+.section-title h2 { font-size: 16px; font-weight: 800; }
 .section-title span { font-size: 12px; color: var(--ink-3); }
 
 .pill {
@@ -990,18 +990,19 @@ h1, h2, h3, p { margin: 0; }
 .game-entry .ge-arrow { margin-left: auto; font-size: 22px; color: var(--jade); font-weight: 800; }
 
 .game-hero {
-  padding: 18px;
-  border-radius: 22px;
+  padding: 14px 16px;
+  border-radius: 20px;
   background: linear-gradient(150deg, #3a3128, #241d16);
   color: #f9f2e4;
   box-shadow: 0 16px 34px rgba(52, 38, 24, 0.26);
-  margin-bottom: 6px;
+  margin-bottom: 10px;
 }
-.game-hero h2 { font-size: 19px; font-weight: 800; }
-.game-hero p { font-size: 12.5px; color: rgba(249, 242, 228, 0.68); margin-top: 5px; line-height: 1.65; }
-.game-hero .game-resume { margin-top: 14px; min-height: 46px; }
+.game-hero h2 { font-size: 18px; font-weight: 800; }
+.game-hero p { font-size: 12.5px; color: rgba(249, 242, 228, 0.68); margin-top: 4px; line-height: 1.55; }
+.game-hero .game-resume { margin-top: 10px; min-height: 42px; }
 
 .chip-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.lobby-chip-row { gap: 7px; }
 .chip {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-height: 48px; padding: 6px 12px;
@@ -1015,9 +1016,10 @@ h1, h2, h3, p { margin: 0; }
 .chip:active { transform: scale(0.96); }
 .chip small { font-size: 10px; font-weight: 600; color: var(--ink-3); margin-top: 1px; }
 .chip.on { border-color: var(--accent); background: #fff7f1; color: var(--accent-2); }
-.chip.diff { align-items: flex-start; flex: 1; min-width: 104px; padding: 9px 12px; }
-.chip.diff b { font-size: 14px; }
-.chip.diff small { font-size: 10.5px; }
+.chip.size { min-height: 38px; padding: 0 10px; font-size: 12.5px; }
+.lobby-level-row { flex-wrap: nowrap; }
+.chip.diff { flex: 1; min-width: 0; min-height: 38px; padding: 0 8px; flex-direction: row; font-size: 12.5px; }
+.lobby-start { margin-top: 14px; }
 
 .game-players { display: flex; gap: 10px; margin-bottom: 12px; }
 .gp {
@@ -1340,8 +1342,8 @@ h1, h2, h3, p { margin: 0; }
 .coach-head { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: var(--ink-3); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .coach-x { padding: 2px 6px; line-height: 1; }
 .coach-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-.setting-list { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
-.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 13px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.setting-list { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .setting-row b { display: block; font-size: 13px; font-weight: 700; }
 .setting-row small { display: block; font-size: 11px; color: var(--ink-3); margin-top: 2px; }
 .coach-line { font-size: 15px; font-weight: 800; margin-top: 3px; }
