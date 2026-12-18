@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.4.11';
+  var APP_VERSION = '3.4.12';
   var BLACK = 1, WHITE = 2;
   var ICONS = {
     back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -685,7 +685,7 @@
     s += '</svg>';
     return s;
   }
-  var MARK_FACTOR = { ring: 0.68, dot: 0.2, num: 0.38, cross: 0.52, letter: 0.52, target: 1.06 };
+  var MARK_FACTOR = { ring: 0.68, dot: 0.2, num: 0.38, cross: 0.52, letter: 0.52, target: 1.06, 'area-b': 0.88, 'area-w': 0.88, 'area-n': 0.88, 'dead-x': 0.72 };
   function boardHTML(opts) {
     opts = opts || {};
     var size = opts.size || 9;

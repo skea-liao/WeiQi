@@ -326,10 +326,24 @@
 
   function scoreMarks(d) {
     var marks = [];
-    (d.territory.b || []).forEach(function (p) { marks.push({ x: p[0], y: p[1], kind: 'terr-b' }); });
-    (d.territory.w || []).forEach(function (p) { marks.push({ x: p[0], y: p[1], kind: 'terr-w' }); });
-    (d.neutral || []).forEach(function (p) { marks.push({ x: p[0], y: p[1], kind: 'neutral' }); });
+    (d.territory.b || []).forEach(function (p) { marks.push({ x: p[0], y: p[1], kind: 'area-b' }); });
+    (d.territory.w || []).forEach(function (p) { marks.push({ x: p[0], y: p[1], kind: 'area-w' }); });
+    (d.neutral || []).forEach(function (p) { marks.push({ x: p[0], y: p[1], kind: 'area-n' }); });
+    (d.dead.b || []).concat(d.dead.w || []).forEach(function (p) {
+      marks.push({ x: p[0], y: p[1], kind: 'dead-x', label: '×' });
+    });
     return marks;
+  }
+
+  function scoreLegendHtml() {
+    return '<div class="score-legend">' +
+      '<span><i class="swatch live-b"></i>黑活子</span>' +
+      '<span><i class="swatch live-w"></i>白活子</span>' +
+      '<span><i class="swatch dead"></i>死子·不计分</span>' +
+      '<span><i class="swatch area-b"></i>黑围空</span>' +
+      '<span><i class="swatch area-w"></i>白围空</span>' +
+      '<span><i class="swatch area-n"></i>中立空</span>' +
+      '</div>';
   }
 
   function reviewScoreRowsHtml(d) {
@@ -363,7 +377,8 @@
         marks: scoreMarks(d),
         animate: false
       }) +
-      '</div><p class="sub-tip center">半透明为死子；深色点为黑围空，浅色圈为白围空，叉号为中立空</p>';
+      '</div>' + scoreLegendHtml() +
+      '<p class="sub-tip center">底色块表示围空；带叉号的半透明棋子是死子，结算时拿掉、不计分。</p>';
   }
 
   function reviewScoreDetailHtml(r, d) {
