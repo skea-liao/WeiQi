@@ -350,7 +350,35 @@ async function main() {
       assert.ok($('.tabbar [data-tab="review"]').classList.contains('on'), '复盘 tab 应保持高亮');
     });
 
+    await t('从复盘第 2 手重开：回到该手之前的局面并进入普通对局', async function () {
+      var pills = doc.querySelectorAll('.rv-pill');
+      assert.strictEqual(pills.length, 3, '复盘应有 3 手');
+      pills[1].click();
+      await sleep(60);
+
+      var restartBtn = $('[data-act="review-restart"]');
+      assert.ok(restartBtn, '复盘页应有重开当前局面的按钮');
+      assert.ok(restartBtn.textContent.indexOf('第 2 手') >= 0, '按钮应标明当前手数');
+      restartBtn.click();
+      await sleep(60);
+
+      assert.ok($('.game-screen'), '应进入普通对局页');
+      assert.strictEqual($('.review-screen'), null, '不应停在复盘页');
+      var gs = readGameStore();
+      assert.deepStrictEqual(gs.current.moves, [[2, 2]], '新局应回到第 2 手之前，只保留前 1 手棋谱');
+      assert.strictEqual(gs.current.size, 5, '新局应继承棋盘大小');
+      assert.strictEqual(gs.current.classic, null, '新开对局不应继承经典目标');
+      assert.ok(gs.current.gid, '新局应有独立 gid');
+      assert.strictEqual(gs.records.length, 1, '原复盘记录应保持不变');
+      assert.strictEqual(global.game.turn, global.WHITE, '第 2 手轮到白棋');
+      assert.strictEqual(doc.querySelectorAll('#game-board-wrap .stone.b').length, 1, '新局棋盘应有一颗黑子');
+      assert.strictEqual(doc.querySelectorAll('#game-board-wrap .stone.w').length, 0, '新局棋盘不应已有白子');
+    });
+
     await t('换一手推演使用 normal 档（非 easy）', async function () {
+      clickAct('tab-review');
+      doc.querySelector('[data-act="record-open"]').click();
+      await sleep(60);
       var orig = global.GoAI.chooseMove;
       var captured = null;
       global.GoAI.chooseMove = function (b, c, o) { captured = o && o.difficulty; return orig.call(this, b, c, o); };

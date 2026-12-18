@@ -995,6 +995,9 @@ resetRuntimeState();
       case 'review-note-move':
         openReviewNoteDialog('move');
         break;
+      case 'review-restart':
+        restartReviewGameFromHere();
+        break;
       case 'review-note-cancel':
         closeDialog();
         break;

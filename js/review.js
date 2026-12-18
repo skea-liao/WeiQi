@@ -276,6 +276,63 @@
     else if (game && game.turn === WHITE) maybeAIMove();
   }
 
+  /* 回到当前手之前的局面另开一盘普通对局：保留此前棋谱、提子、劫点和轮次，便于重下这一手。 */
+  function restartReviewGameFromHere() {
+    if (!reviewState.active || !game) { toast('当前没有可新开的复盘局面'); return false; }
+    var entry = reviewState.timeline[reviewState.index];
+    if (!entry || entry.illegal) { toast('这一手不能作为新局起点'); return false; }
+
+    cancelAI();
+    var source = game;
+    var moveNo = reviewState.index + 1;
+    var fresh = {
+      size: source.size,
+      difficulty: source.difficulty || gameStore.settings.difficulty || 'beginner',
+      setup: source.setup || null,
+      classic: null,
+      classicGame: null,
+      gid: newGid(),
+      moves: source.moves.slice(0, reviewState.index).map(sanitizeMove),
+      board: null,
+      captures: { b: 0, w: 0 },
+      lastMove: null,
+      koPoint: null,
+      turn: BLACK,
+      over: false,
+      thinking: false,
+      passStreak: 0,
+      deadSet: {}
+    };
+    rebuildGame(fresh);
+
+    reviewState.active = false;
+    reviewState.record = null;
+    reviewState.rev = null;
+    reviewState.alt = null;
+    reviewState.keyPoint = null;
+    reviewState.diagnose = null;
+    liveGameBeforeReview = null;
+    reviewReturnSource = null;
+    reviewReturnScroll = 0;
+    if (typeof Coach !== 'undefined' && Coach.clearDiagSessions) Coach.clearDiagSessions();
+
+    coachState.viewNo = fresh.moves.length;
+    coachState.latestNo = fresh.moves.length;
+    coachState.open = false;
+    coachState.ask = false;
+    coachState.stuck = false;
+    coachState.collapsed = false;
+    lastScoreMoves = null;
+
+    game = fresh;
+    persistGame();
+    closeDialog();
+    go('game');
+    maybeAIMove();
+    toast('已从第 ' + moveNo + ' 手局面新开一局');
+    return true;
+  }
+
   /* ---------------- 复盘中心：两类记录统一视图模型 ---------------- */
 
   function reviewTimeAt(value) {
@@ -853,6 +910,7 @@
       noteHtml = '<div class="note-card">这一手没有特别要讲的，可以继续翻看。</div>';
     }
     var canAlt = !!(entry && entry.boardBefore && entry.move && !entry.illegal);
+    var canRestart = !!(entry && !entry.illegal);
     var altHtml = '';
     if (rs.alt) {
       var an = rs.alt.note;
@@ -947,6 +1005,7 @@
       '<button class="btn ghost" data-act="review-prev"' + (rs.index <= 0 ? ' disabled' : '') + '>上一手</button>' +
       '<button class="btn ghost" data-act="review-note-game">记整盘</button>' +
       '<button class="btn ghost" data-act="review-note-move"' + (entry ? '' : ' disabled') + '>记 ' + (rs.index + 1) + ' 手</button>' +
+      '<button class="btn ghost" data-act="review-restart"' + (canRestart ? '' : ' disabled') + '>从第 ' + (rs.index + 1) + ' 手重开</button>' +
       '<button class="btn ghost" data-act="review-next"' + (rs.index >= total - 1 ? ' disabled' : '') + '>下一手</button>' +
       (game && !game.over ? '<button class="btn ghost" data-act="review-close">返回实战</button>' : '') +
       '</div>' +
@@ -1151,6 +1210,7 @@
 
   global.startReview = startReview;
   global.closeReview = closeReview;
+  global.restartReviewGameFromHere = restartReviewGameFromHere;
   global.reviewTimeAt = reviewTimeAt;
   global.reviewOutcome = reviewOutcome;
   global.reviewMoveCount = reviewMoveCount;
