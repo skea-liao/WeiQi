@@ -86,6 +86,8 @@ function startClassic(id) {
     thinking: false,
     passStreak: 0,
     deadSet: {},
+    /* 经典对局固定电脑执白，不参与真人/电脑切换 */
+    whiteControl: 'ai',
     moveActors: []
   };
   game.board = baseBoardFromGame(game);

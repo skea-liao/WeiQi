@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.8.1';
+  var APP_VERSION = '3.8.2';
   var BLACK = 1, WHITE = 2;
   var ICONS = {
     back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -316,8 +316,9 @@
       classic: sanitizeClassic(cur.classic),
       baseLine: sanitizeMoveList(cur.baseLine),
       startMoveNo: sanitizeStartMoveNo(cur.startMoveNo),
-      /* 白棋归属：'ai' 电脑执白（默认），'human' 真人执白；旧档无字段归一为 ai */
-      whiteControl: cur.whiteControl === 'human' ? 'human' : 'ai',
+      /* 白棋归属：'ai' 电脑执白（默认），'human' 真人执白；旧档无字段归一化为 ai。
+         经典对局固定电脑执白，不读取/保留 human 归属。 */
+      whiteControl: cur.classic ? 'ai' : (cur.whiteControl === 'human' ? 'human' : 'ai'),
       moveActors: sanitizeActorList(cur.moveActors, moves.length),
       gid: typeof cur.gid === 'string' && cur.gid ? cur.gid : newGid()
     };
@@ -502,8 +503,8 @@
       startMoveNo: sanitizeStartMoveNo(cur.startMoveNo),
       gid: cur.gid || newGid(),
       moves: cur.moves.slice(),
-      /* 白棋归属：旧档无字段默认电脑执白 */
-      whiteControl: cur.whiteControl === 'human' ? 'human' : 'ai',
+      /* 白棋归属：旧档无字段默认电脑执白；经典对局固定电脑执白，忽略存档中的 human */
+      whiteControl: cur.classic ? 'ai' : (cur.whiteControl === 'human' ? 'human' : 'ai'),
       moveActors: sanitizeActorList(cur.moveActors, cur.moves.length),
       board: null,
       captures: { b: 0, w: 0 },
@@ -516,9 +517,11 @@
       deadSet: {}
     };
     rebuildGame(g);
-    /* 经典对局：凭存档里的 classic.id 找回题目定义（anchor/目标等） */
-    if (g.classic && typeof Classic !== 'undefined') {
-      g.classicGame = Classic.getById(g.classic.id) || null;
+    /* 经典对局：凭存档里的 classic.id 找回题目定义；定义缺失（脚本未加载等）时
+       仍以 classic 存档作为经典局标记，避免续局被当成普通对局显示切换按钮。 */
+    if (g.classic) {
+      var def = (typeof Classic !== 'undefined' && Classic.getById) ? Classic.getById(g.classic.id) : null;
+      g.classicGame = def || g.classic;
     }
     /* 经典对局续盘：重放 moves 重建目标状态机（开局 initGoal + 逐手 updateGoal），
        用独立棋盘重放，不污染 rebuildGame 已算好的 g.board */
@@ -547,7 +550,9 @@
         classic: game.classic || null,
         baseLine: sanitizeMoveList(game.baseLine),
         startMoveNo: sanitizeStartMoveNo(game.startMoveNo),
-        whiteControl: game.whiteControl === 'human' ? 'human' : 'ai',
+        /* 经典对局固定电脑执白，存档不写入 human 归属 */
+        whiteControl: (game.classicGame || game.classic) ? 'ai'
+          : (game.whiteControl === 'human' ? 'human' : 'ai'),
         moveActors: sanitizeActorList(game.moveActors, game.moves.length),
         moves: game.moves,
         gid: game.gid || newGid()

@@ -243,9 +243,9 @@
     toast('已悔棋，重新落子吧');
   }
 
-  /* 切换白棋归属：AI 执白 ↔ 真人执白。黑棋始终真人手动，不提供切换。 */
+  /* 切换白棋归属：AI 执白 ↔ 真人执白。黑棋始终真人手动，不提供切换；经典对局固定电脑执白，不响应切换。 */
   function toggleWhiteControl() {
-    if (!game || game.over) return;
+    if (!game || game.over || game.classicGame) return;
     cancelAI();
     game.whiteControl = game.whiteControl === 'human' ? 'ai' : 'human';
     game.thinking = false;

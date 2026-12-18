@@ -710,19 +710,17 @@ resetRuntimeState();
         break;
       case 'game-resume':
         if (!game) game = restoreGame(gameStore.current);
-        go('game');
+        go(game && game.classicGame ? 'classic-game' : 'game');
         break;
       case 'game-back':
         closeDialog();
-        gameStore.current = game && !game.over
-          ? { size: game.size, difficulty: game.difficulty, moves: game.moves } : null;
-        saveGameStore();
+        persistGame();
         cancelAI();
         go('game', { lobby: true });
         break;
       case 'game-undo': undoGame(); break;
       case 'game-white-control':
-        if (game && !game.over) { toggleWhiteControl(); render(); }
+        if (game && !game.over && !game.classicGame) { toggleWhiteControl(); render(); }
         break;
       case 'game-pass':
         if (game && !game.over && game.turn === BLACK && !game.thinking) gameApplyPass(false);
