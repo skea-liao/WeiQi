@@ -615,6 +615,24 @@ var SUITE = [
     assert.strictEqual(st.ls.getItem(TOKEN_KEY), null, '退出应清除 token');
   }],
 
+  ['云端恢复缺 createdAt：保留本地合法开始时间', async function () {
+    var localCreatedAt = 1700000000000;
+    var st = bootApp({ name: '本地棋', createdAt: localCreatedAt });
+    st.ls.setItem(TOKEN_KEY, 'tok-keep-created');
+    st.ls.setItem(META_KEY, JSON.stringify({ login: 'tester', localUpdatedAt: 1000 }));
+
+    var cloudResp = seedCloud(9000, '云端棋');
+    var payload = JSON.parse(Buffer.from(cloudResp.content, 'base64').toString('utf8'));
+    delete payload.study.createdAt;
+    cloudResp.content = b64(JSON.stringify(payload));
+    mockFetch({ [CONTENTS]: function () { return jsonRes(cloudResp); } });
+
+    var r = await CloudSync.pull();
+    assert.strictEqual(r.adopted, true, '云端更新应被采纳');
+    var saved = JSON.parse(st.ls.getItem('weiqi-first-step:v1'));
+    assert.strictEqual(saved.createdAt, localCreatedAt, '云端缺少开始时间时应保留本地合法 createdAt');
+  }],
+
   ['「我的」页：同步失败提示具体原因，不弹成功文案', async function () {
     mockFetch({
       [CONTENTS]: function () { return errRes(403); }

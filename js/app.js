@@ -403,7 +403,13 @@ resetRuntimeState();
     var nextGame = loadGameStore(payload.game, { dropUnreviewable: true });
     var loadedHasGame = saveHasReviewData({ game: nextGame });
     if (cloudHasGame && !loadedHasGame) return;
-    state = loadState(payload.study);
+    var cloudStudy = (payload && payload.study) || {};
+    var validCreated = function (v) { return typeof v === 'number' && isFinite(v) && v > 0; };
+    var localCreatedAt = state && state.createdAt;
+    var keepLocalCreatedAt = validCreated(localCreatedAt) && !validCreated(cloudStudy.createdAt);
+    state = loadState(cloudStudy);
+    /* 云端 study 缺开始时间或时间非法时保留本地已有合法 createdAt，避免开始日期被重置为今天 */
+    if (keepLocalCreatedAt) state.createdAt = localCreatedAt;
     gameStore = nextGame;
     armEmptyPushAfterCleanup(lastLoadDroppedUnreviewable);
     saveState();

@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.8.3';
+  var APP_VERSION = '3.8.4';
   var BLACK = 1, WHITE = 2;
   var ICONS = {
     back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -68,7 +68,9 @@
 
       var out = defaultState();
       out.name = typeof obj.name === 'string' ? obj.name : '';
-      out.createdAt = obj.createdAt || Date.now();
+      var createdAt = obj.createdAt;
+      out.createdAt = (typeof createdAt === 'number' && isFinite(createdAt) && createdAt > 0)
+        ? createdAt : Date.now();
       out.stats = {
         moves: obj.stats && typeof obj.stats.moves === 'number' ? obj.stats.moves : 0,
         captures: obj.stats && typeof obj.stats.captures === 'number' ? obj.stats.captures : 0

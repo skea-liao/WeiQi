@@ -29,19 +29,25 @@
   function buildExport(study, game) {
     study = study || {};
     game = game || {};
+    var created = study.createdAt;
+    var studyOut = {
+      v: 2,
+      name: typeof study.name === 'string' ? study.name : '',
+      lessons: study.lessons && typeof study.lessons === 'object' ? study.lessons : {},
+      levels: study.levels && typeof study.levels === 'object' ? study.levels : {},
+      stats: study.stats && typeof study.stats === 'object' ? study.stats : {},
+      weakness: study.weakness && typeof study.weakness === 'object' && !Array.isArray(study.weakness) ? study.weakness : {},
+      mistakes: Array.isArray(study.mistakes) ? study.mistakes : []
+    };
+    /* 合法数值开始时间原样导出；非法或缺省时不带字段，由 loadState 兜底 */
+    if (typeof created === 'number' && isFinite(created) && created > 0) {
+      studyOut.createdAt = created;
+    }
     return {
       app: SAVE_APP,
       pkgVersion: PKG_VERSION,
       exportedAt: Date.now(),
-      study: {
-        v: 2,
-        name: typeof study.name === 'string' ? study.name : '',
-        lessons: study.lessons && typeof study.lessons === 'object' ? study.lessons : {},
-        levels: study.levels && typeof study.levels === 'object' ? study.levels : {},
-        stats: study.stats && typeof study.stats === 'object' ? study.stats : {},
-        weakness: study.weakness && typeof study.weakness === 'object' && !Array.isArray(study.weakness) ? study.weakness : {},
-        mistakes: Array.isArray(study.mistakes) ? study.mistakes : []
-      },
+      study: studyOut,
       game: {
         records: Array.isArray(game.records) ? game.records : [],
         routes: Array.isArray(game.routes) ? game.routes : [],

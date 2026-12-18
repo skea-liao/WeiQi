@@ -118,6 +118,29 @@ var SUITE = [
     assert.strictEqual(Store.validateImport({ app: 'weiqi-first-step', pkgVersion: 1, study: {}, game: {} }).ok, true);
   }],
 
+  ['导出与恢复：合法 createdAt 原样保留，非法或缺失时兜底', function () {
+    boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: { records: [], settings: {}, current: null } });
+    var createdAt = 1700000000000;
+    var study = {
+      name: 'A', createdAt: createdAt, lessons: {}, levels: {},
+      stats: { moves: 3 }, weakness: {}, mistakes: []
+    };
+    var p = Store.buildExport(study, { records: [], settings: {} });
+    assert.strictEqual(p.study.createdAt, createdAt, '合法数值开始时间应被导出');
+    var loaded = global.loadState(p.study);
+    assert.strictEqual(loaded.createdAt, createdAt, '导出后恢复应保留开始时间');
+
+    var badExport = Store.buildExport(
+      { name: 'B', createdAt: '1700000000000', stats: {}, weakness: {}, mistakes: [] }, {}
+    );
+    assert.ok(!('createdAt' in badExport.study), '非法时间戳不应进入导出存档');
+    var fallback = global.loadState({ name: 'B', stats: {}, weakness: {}, mistakes: [] });
+    assert.ok(typeof fallback.createdAt === 'number' && isFinite(fallback.createdAt) && fallback.createdAt > 0,
+      '缺失时间戳应兜底为合法数值');
+    var invalid = global.loadState({ name: 'B', createdAt: -1, stats: {}, weakness: {}, mistakes: [] });
+    assert.ok(invalid.createdAt > 0 && invalid.createdAt !== -1, '非法时间戳应被兜底替换');
+  }],
+
   ['「我的」页常用入口齐全，低频入口在底部组', function () {
     boot({ [STATE_KEY]: baseSeed(), [GAME_KEY]: {
       records: [{ id: 'g1', gid: 'g1', result: 'win', line: [[2, 2]] }], settings: {}, current: null
