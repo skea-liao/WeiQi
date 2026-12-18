@@ -887,10 +887,13 @@
     var rs = reviewState;
     var total = rs.timeline.length;
     var entry = total ? rs.timeline[rs.index] : null;
+    var baseMoveNo = rs.startMoveNo || 1;
+    var currentMoveNo = baseMoveNo + rs.index;
     var pills = '';
     for (var i = 0; i < total; i++) {
+      var pillMoveNo = rs.timeline[i].moveNo || (baseMoveNo + i);
       pills += '<button class="rv-pill' + (i === rs.index ? ' on' : '') +
-        (rs.timeline[i].illegal ? ' bad' : '') + '" data-act="review-goto" data-i="' + i + '">' + (i + 1) + '</button>';
+        (rs.timeline[i].illegal ? ' bad' : '') + '" data-act="review-goto" data-i="' + i + '">' + pillMoveNo + '</button>';
     }
     if (!pills) pills = '<span class="rv-empty">还没有落子</span>';
     /* 先算当前手诊断结果：诊断就绪时只显示诊断卡，不重复显示单手笔记 */
@@ -898,7 +901,7 @@
     if (entry && !entry.illegal && entry.move && reviewState.diagnose) {
       var ditems0 = reviewState.diagnose.items || [];
       for (var di0 = 0; di0 < ditems0.length; di0++) {
-        if (ditems0[di0].moveNo === rs.index + 1) { diagResult = ditems0[di0].result; break; }
+        if (ditems0[di0].moveNo === currentMoveNo) { diagResult = ditems0[di0].result; break; }
       }
     }
     var noteHtml;
@@ -910,7 +913,7 @@
       var n = entry.note;
       var cls = n.tone === 'bad' ? 'bad' : (n.tone === 'good' ? 'good' : '');
       noteHtml = '<div class="coach-card rv-hint ' + cls + '">' +
-        '<div class="coach-head">第 ' + (rs.index + 1) + ' 手 · ' + (entry.color === BLACK ? '黑' : '白') + ' · ' + (entry.actor === 'user' ? '你下的' : '电脑下的') + '</div>' +
+        '<div class="coach-head">第 ' + currentMoveNo + ' 手 · ' + (entry.color === BLACK ? '黑' : '白') + ' · ' + (entry.actor === 'user' ? '你下的' : '电脑下的') + '</div>' +
         '<div class="coach-line">' + esc(n.headline) + '</div>' +
         '<div class="coach-detail">' + esc(n.detail) + '</div>' +
         (n.keyPoint ? '<button class="btn ghost coach-key" data-act="review-key">看要点</button>' : '') +
@@ -924,7 +927,7 @@
     if (rs.alt) {
       var an = rs.alt.note;
       altHtml = '<div class="coach-card good rv-hint alt">' +
-        '<div class="coach-head">换一手 · 第 ' + (rs.index + 1) + ' 手改下</div>' +
+        '<div class="coach-head">换一手 · 第 ' + currentMoveNo + ' 手改下</div>' +
         '<div class="coach-line">' + (an ? esc(an.headline) : '换一条下法试试') + '</div>' +
         '<div class="coach-detail">' + (an ? esc(an.detail) : '电脑在同样局面给出的另一手，对比结果。') + '</div>' +
         '</div>';
@@ -934,13 +937,13 @@
     if (diagResult) {
       var dcls = (diagResult.verdict === 'mistake' || diagResult.verdict === 'slow' || diagResult.verdict === 'blunder') ? 'bad' : (diagResult.verdict === 'good' ? 'good' : '');
       diagHtml = '<div class="coach-card rv-hint ' + dcls + ' diag-card">' +
-        '<div class="coach-head">诊断 · 第 ' + (rs.index + 1) + ' 手</div>' +
+        '<div class="coach-head">诊断 · 第 ' + currentMoveNo + ' 手</div>' +
         '<div class="coach-line">' + esc(diagResult.reason) + '</div>' +
         (diagResult.fix ? '<div class="coach-detail">建议改在' + Coach.coordName(rs.size, Array.isArray(diagResult.fix) ? diagResult.fix[0] : diagResult.fix.x, Array.isArray(diagResult.fix) ? diagResult.fix[1] : diagResult.fix.y) + '。</div>' : '') +
         '</div>';
     } else if (reviewState.diagnose && reviewState.diagnose.analyzing && entry && !entry.illegal && entry.move) {
       diagHtml = '<div class="coach-card rv-hint diag-card analyzing">' +
-        '<div class="coach-head">诊断 · 第 ' + (rs.index + 1) + ' 手</div>' +
+        '<div class="coach-head">诊断 · 第 ' + currentMoveNo + ' 手</div>' +
         '<div class="coach-line rs-analyzing">正在分析这一手与周围的走法，稍后给出评价。</div>' +
         '</div>';
     }
@@ -1005,7 +1008,7 @@
       '<div class="topbar">' +
       '<button class="icon-btn" data-act="review-close" aria-label="返回">' + ICONS.back + '</button>' +
       '<div class="topbar-title">复盘</div>' +
-      '<span class="pill">共 ' + total + ' 手</span>' +
+      '<span class="pill">' + (baseMoveNo > 1 ? '第 ' + baseMoveNo + '–' + (baseMoveNo + total - 1) + ' 手' : '共 ' + total + ' 手') + '</span>' +
       scoreButtonHtml +
       '</div>' +
       '<div class="board-wrap review-board">' + reviewStoneHtml(entry) + '</div>' +
@@ -1013,8 +1016,8 @@
       '<div class="review-nav">' +
       '<button class="btn ghost" data-act="review-prev"' + (rs.index <= 0 ? ' disabled' : '') + '>上一手</button>' +
       '<button class="btn ghost" data-act="review-note-game">记整盘</button>' +
-      '<button class="btn ghost" data-act="review-note-move"' + (entry ? '' : ' disabled') + '>记 ' + (rs.index + 1) + ' 手</button>' +
-      '<button class="btn ghost" data-act="review-restart"' + (canRestart ? '' : ' disabled') + '>从第 ' + (rs.index + 1) + ' 手重开</button>' +
+      '<button class="btn ghost" data-act="review-note-move"' + (entry ? '' : ' disabled') + '>记 ' + currentMoveNo + ' 手</button>' +
+      '<button class="btn ghost" data-act="review-restart"' + (canRestart ? '' : ' disabled') + '>从第 ' + currentMoveNo + ' 手重开</button>' +
       '<button class="btn ghost" data-act="review-next"' + (rs.index >= total - 1 ? ' disabled' : '') + '>下一手</button>' +
       (game && !game.over ? '<button class="btn ghost" data-act="review-close">返回实战</button>' : '') +
       '</div>' +
