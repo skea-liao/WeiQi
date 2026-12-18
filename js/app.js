@@ -630,7 +630,7 @@ resetRuntimeState();
       }
     }
 
-    if ((route.screen === 'game' || route.screen === 'classic-game') && !route.lobby && !reviewState.active && game && !game.over && game.turn === WHITE && !game.thinking) {
+    if ((route.screen === 'game' || route.screen === 'classic-game') && !route.lobby && !reviewState.active && game && !game.over && game.turn === WHITE && !game.thinking && game.whiteControl !== 'human') {
       setTimeout(function () { maybeAIMove(); }, 140);
     }
   }
@@ -721,6 +721,9 @@ resetRuntimeState();
         go('game', { lobby: true });
         break;
       case 'game-undo': undoGame(); break;
+      case 'game-white-control':
+        if (game && !game.over) { toggleWhiteControl(); render(); }
+        break;
       case 'game-pass':
         if (game && !game.over && game.turn === BLACK && !game.thinking) gameApplyPass(false);
         break;

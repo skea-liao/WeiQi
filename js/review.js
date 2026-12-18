@@ -357,7 +357,8 @@
             ? g.result.black - g.result.white : null,
           setup: g.setup && Array.isArray(g.setup.stones) ? g.setup.stones : null,
           baseLine: g.baseLine || [],
-          startMoveNo: g.startMoveNo || 1
+          startMoveNo: g.startMoveNo || 1,
+          whiteControl: g.whiteControl || 'ai'
         });
       } catch (e) { toast('暂时无法复盘'); return; }
       closeDialog();
@@ -434,7 +435,8 @@
       over: false,
       thinking: false,
       passStreak: 0,
-      deadSet: {}
+      deadSet: {},
+      whiteControl: source.whiteControl === 'human' ? 'human' : 'ai'
     };
     rebuildGame(fresh);
 
@@ -664,6 +666,7 @@
         moves: moves, noteCount: noteCountForGame(rec.gid || ''),
         classicId: '', classicName: '', category: '',
         archived: rec.archived === true, memo: memoText(rec),
+        whiteControl: rec.whiteControl === 'human' ? 'human' : 'ai',
         title: (rec.size || '?') + ' 路 · ' + levelMeta(rec.difficulty).name,
         timeText: at ? fmtDateTime(at) : '时间未知',
         summary: gameScoreSummary(rec, false),
@@ -783,6 +786,8 @@
     var rowAct = selecting ? 'review-select-row' : openAct;
     var outcomeLabel = it.outcome === 'win' ? '胜' : (it.outcome === 'loss' ? '负' : '和');
     var noteTag = it.noteCount ? '<span class="rec-notes">记录 ' + it.noteCount + '</span>' : '';
+    var controlTag = it.kind === 'game' && it.whiteControl === 'human'
+      ? '<span class="rec-badge human">真人执白</span>' : '';
     var memoHtml = it.memo ? '<span class="rec-memo">' + esc(it.memo) + '</span>' : '';
     var check = selecting ? '<span class="rec-check' + (selected ? ' on' : '') + '" aria-hidden="true">✓</span>' : '';
     var side;
@@ -799,7 +804,7 @@
       check +
       '<span class="rec-main">' +
       '<span class="rec-title-row"><span class="rec-kind ' + it.kind + '">' + it.kindLabel + '</span>' +
-      '<span class="rec-badge ' + it.outcome + '">' + outcomeLabel + '</span>' +
+      '<span class="rec-badge ' + it.outcome + '">' + outcomeLabel + '</span>' + controlTag +
       '<b>' + esc(it.title) + '</b>' + noteTag + '</span>' +
       '<small>' + esc(it.timeText) + ' · ' + it.moves + ' 手 · ' + esc(it.summary) + '</small>' + memoHtml +
       '</span>' + side + '</button>';
@@ -1217,9 +1222,11 @@
   function handleGameTap(e) {
     if (!game || game.over) return;
     var asking = coachState.ask && coachAskTarget(currentCoachNote());
+    /* 真人执白：白棋回合也允许手动落子；经典对局不使用此开关 */
+    var whiteHuman = game.whiteControl === 'human' && !game.classicGame;
     if (!asking) {
       if (game.thinking) { toast('等电脑应一手'); return; }
-      if (game.turn !== BLACK) return;
+      if (game.turn !== BLACK && !(whiteHuman && game.turn === WHITE)) return;
     }
     var b = e.target.closest ? e.target.closest('.board[data-play]') : null;
     if (!b) return;
@@ -1228,7 +1235,8 @@
     var hit = BoardHit.hitPoint(rect, size, e.clientX, e.clientY, { margin: Number(b.dataset.margin) || 0 });
     if (!hit.valid) return;
     if (asking) { coachGuess(hit.x, hit.y); return; }
-    gameApplyMove(hit.x, hit.y, BLACK);
+    var color = (whiteHuman && game.turn === WHITE) ? WHITE : BLACK;
+    gameApplyMove(hit.x, hit.y, color);
   }
 
   function coachGuess(x, y) {
@@ -1260,7 +1268,7 @@
       '</div>' +
       '<div class="game-players">' +
       '<div class="gp' + (v.turn === WHITE ? ' active' : '') + '">' +
-      '<span class="gp-stone w"></span><div><b>电脑</b><small>白棋 · 提 <span id="game-cap-w">' + v.captures.w + '</span> 子</small></div></div>' +
+      '<span class="gp-stone w"></span><div><b>' + (game.whiteControl === 'human' ? '真人' : '电脑') + '</b><small>白棋 · 提 <span id="game-cap-w">' + v.captures.w + '</span> 子</small></div></div>' +
       '<div class="gp' + (v.turn === BLACK ? ' active' : '') + '">' +
       '<span class="gp-stone b"></span><div><b>' + esc(state.name || '你') + '</b><small>黑棋 · 提 <span id="game-cap-b">' + v.captures.b + '</span> 子</small></div></div>' +
       '</div>' +
@@ -1280,6 +1288,7 @@
       '<button class="btn ghost" data-act="game-restart">重开</button>' +
       '<button class="btn ghost" data-act="game-review">复盘</button>' +
       '<button class="btn ghost" data-act="game-coach-log">提示</button>' +
+      '<button class="btn ghost" data-act="game-white-control">' + (game.whiteControl === 'human' ? 'AI 执白' : '真人执白') + '</button>' +
       '</div>' +
       '<p class="fade-note">你执黑先行，点交叉点落子。' + (size >= 13 ? '棋盘较大，落子前可以放大屏幕。' : '') + '</p>' +
       '</div>';

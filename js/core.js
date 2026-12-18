@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.7.0';
+  var APP_VERSION = '3.8.0';
   var BLACK = 1, WHITE = 2;
   var ICONS = {
     back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -306,6 +306,8 @@
       classic: sanitizeClassic(cur.classic),
       baseLine: sanitizeMoveList(cur.baseLine),
       startMoveNo: sanitizeStartMoveNo(cur.startMoveNo),
+      /* 白棋归属：'ai' 电脑执白（默认），'human' 真人执白；旧档无字段归一为 ai */
+      whiteControl: cur.whiteControl === 'human' ? 'human' : 'ai',
       gid: typeof cur.gid === 'string' && cur.gid ? cur.gid : newGid()
     };
   }
@@ -489,6 +491,8 @@
       startMoveNo: sanitizeStartMoveNo(cur.startMoveNo),
       gid: cur.gid || newGid(),
       moves: cur.moves.slice(),
+      /* 白棋归属：旧档无字段默认电脑执白 */
+      whiteControl: cur.whiteControl === 'human' ? 'human' : 'ai',
       board: null,
       captures: { b: 0, w: 0 },
       lastMove: null,
@@ -531,6 +535,7 @@
         classic: game.classic || null,
         baseLine: sanitizeMoveList(game.baseLine),
         startMoveNo: sanitizeStartMoveNo(game.startMoveNo),
+        whiteControl: game.whiteControl === 'human' ? 'human' : 'ai',
         moves: game.moves,
         gid: game.gid || newGid()
       };

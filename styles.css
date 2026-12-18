@@ -1149,6 +1149,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .rec-badge.win { background: var(--jade-soft); color: #256555; }
 .rec-badge.loss { background: var(--accent-soft); color: var(--accent-2); }
+.rec-badge.human { background: #eef1f5; color: var(--ink-2); }
 .rec-main { flex: 1; min-width: 0; }
 .rec-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .rec-title-row b { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }

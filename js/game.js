@@ -16,7 +16,9 @@
       over: false,
       thinking: false,
       passStreak: 0,
-      deadSet: {}
+      deadSet: {},
+      /* 白棋归属：'ai' 电脑执白（默认），'human' 真人执白；黑棋始终真人手动 */
+      whiteControl: 'ai'
     };
     coachState.viewNo = 0;
     coachState.latestNo = 0;
@@ -35,6 +37,8 @@
 
   function maybeAIMove() {
     if (!game || game.over || game.paused || reviewState.active || game.turn !== WHITE) return;
+    /* 真人执白：轮到白棋等待玩家手动落子，不自动调用 GoAI；经典对局不受此开关影响 */
+    if (game.whiteControl === 'human' && !game.classicGame) return;
     var token = ++aiToken;
     game.thinking = true;
     renderGameBoard();
@@ -58,11 +62,13 @@
 
   function gameApplyMove(x, y, color) {
     if (!game || game.over) return false;
+    /* 手动落子方：黑棋始终真人；白棋仅在真人执白时为手动 */
+    var manual = color === BLACK || (color === WHITE && game.whiteControl === 'human');
     /* 玩家落子前退出历史回看，回到当前手，避免在旧局面上继续操作 */
-    if (color === BLACK) exitHintHistory();
+    if (manual) exitHintHistory();
     var res = Go.play(game.board, x, y, color, { koPoint: game.koPoint });
     if (!res.ok) {
-      if (color === BLACK) {
+      if (manual) {
         var bEl = $('#game-board-wrap .board');
         if (bEl) {
           bEl.classList.remove('shake');
@@ -101,9 +107,10 @@
     if (captured > 0) {
       vibrate([15, 45, 15]);
       floatScoreOn('#game-board-wrap', game.size, x, y, captured);
+      var whiteHuman = color === WHITE && game.whiteControl === 'human';
       toast(color === BLACK
         ? '提子成功！吃掉 ' + captured + ' 颗白棋'
-        : '电脑提走了你 ' + captured + ' 颗子');
+        : (whiteHuman ? '白棋提走了黑棋 ' + captured + ' 颗子' : '电脑提走了你 ' + captured + ' 颗子'));
     }
 
     if (color === BLACK) maybeAIMove();
@@ -177,7 +184,8 @@
       setup: sanitizeSetupObj(game.setup),
       baseLine: sanitizeMoveList(game.baseLine),
       startMoveNo: sanitizeStartMoveNo(game.startMoveNo),
-      captures: { b: game.captures.b, w: game.captures.w }
+      captures: { b: game.captures.b, w: game.captures.w },
+      whiteControl: game.whiteControl === 'human' ? 'human' : 'ai'
     };
     if (game.result.reason === 'score') {
       rec.black = game.result.black;
@@ -219,6 +227,19 @@
     renderGameBoard();
     if (game.classicGame) renderClassicBoard();
     toast('已悔棋，重新落子吧');
+  }
+
+  /* 切换白棋归属：AI 执白 ↔ 真人执白。黑棋始终真人手动，不提供切换。 */
+  function toggleWhiteControl() {
+    if (!game || game.over) return;
+    cancelAI();
+    game.whiteControl = game.whiteControl === 'human' ? 'ai' : 'human';
+    game.thinking = false;
+    persistGame();
+    /* 切回 AI：当前轮到白棋则立即触发电脑应手；真人执白时等待玩家手动落子 */
+    if (game.whiteControl === 'ai' && game.turn === WHITE) maybeAIMove();
+    renderGameBoard();
+    toast(game.whiteControl === 'human' ? '已切换为真人执白，轮到白棋请手动落子' : '已切换为电脑执白');
   }
 
   /* 渲染对局棋盘。view 需含 black/white/lastMove/historical：
@@ -273,6 +294,7 @@
     if (game.thinking) return '电脑正在想…';
     var no = (game.startMoveNo || 1) + game.moves.length;
     if (v && v.turn === BLACK) return '轮到你落子 · 第 <b>' + no + '</b> 手';
+    if (game.whiteControl === 'human') return '轮到白棋落子 · 第 <b>' + no + '</b> 手';
     return '电脑回合 · 第 <b>' + no + '</b> 手';
   }
 
@@ -345,6 +367,8 @@
       baseLine: sanitizeMoveList(rec.baseLine),
       startMoveNo: sanitizeStartMoveNo(rec.startMoveNo),
       moves: line.map(sanitizeMove),
+      /* 复盘记录的白棋归属：旧记录无字段默认电脑执白 */
+      whiteControl: rec.whiteControl === 'human' ? 'human' : 'ai',
       board: null,
       captures: { b: 0, w: 0 },
       lastMove: null,
@@ -390,9 +414,10 @@
   function computeMoveNote(beforeBoard, afterBoard, move, color, moveNo) {
     if (typeof Coach === 'undefined' || !Coach.buildMoveNote) return null;
     var note = null;
+    var whiteHuman = color === WHITE && game && game.whiteControl === 'human';
     try {
       note = Coach.buildMoveNote(beforeBoard, move, color, {
-        actor: color === BLACK ? 'user' : 'ai', moveNo: moveNo
+        actor: color === BLACK || whiteHuman ? 'user' : 'ai', moveNo: moveNo
       });
     } catch (e) { note = null; }
     if (!note && afterBoard && color === WHITE && Coach.buildSituationNote) {
@@ -568,9 +593,10 @@
     Coach.later(function () {
       var notes = ensureCoachNotes(game, game.moves.length);
       var rows = '', i, nn, color;
+      var whiteHuman = game && game.whiteControl === 'human';
       for (i = 0; i < notes.length; i++) {
         nn = notes[i];
-        color = i % 2 === 0 ? '黑' : '白';
+        color = i % 2 === 0 ? '黑' : (whiteHuman ? '白·真人' : '白·电脑');
         rows += '<button class="log-row ' + (nn ? (nn.tone || '') : 'none') + '" data-act="log-goto" data-i="' + i + '">' +
           '<span class="log-no">' + (i + 1) + '</span>' +
           '<span class="log-c">' + color + '</span>' +
@@ -634,6 +660,7 @@
 
   global.startGame = startGame;
   global.maybeAIMove = maybeAIMove;
+  global.toggleWhiteControl = toggleWhiteControl;
   global.gameApplyMove = gameApplyMove;
   global.gameApplyPass = gameApplyPass;
   global.endGameByScore = endGameByScore;

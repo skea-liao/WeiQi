@@ -758,6 +758,8 @@
   function reviewGame(size, moves, opts) {
     opts = opts || {};
     var userColor = opts.userColor == null ? BLACK : opts.userColor;
+    /* 真人执白：白棋各手同样记为 user，复盘标签显示「你下的」 */
+    var whiteHuman = opts.whiteControl === 'human';
     var startMoveNo = Math.max(1, parseInt(opts.startMoveNo, 10) || 1);
     var moveOffset = startMoveNo - 1;
     var baseLine = Array.isArray(opts.baseLine) ? opts.baseLine : [];
@@ -777,7 +779,7 @@
       var moveNo = moveOffset + i + 1;
       var entry = {
         moveNo: moveNo, color: color,
-        actor: color === userColor ? 'user' : 'ai',
+        actor: color === userColor ? 'user' : (color === WHITE && whiteHuman ? 'user' : 'ai'),
         move: m, boardBefore: board, boardAfter: board,
         note: null, captured: 0, verdict: 'neutral'
       };

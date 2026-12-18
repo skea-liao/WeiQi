@@ -526,6 +526,60 @@ async function main() {
     clickAct('tab-game');
   })();
 
+  /* ---------- 场景八：白棋归属切换（AI 执白 ↔ 真人执白） ---------- */
+  await (async function () {
+    await boot({
+      [STATE_KEY]: {
+        v: 2, name: '归属棋', createdAt: Date.now(),
+        lessons: {}, levels: {}, stats: { moves: 0, captures: 0 },
+        last: { screen: 'home' }
+      },
+      [GAME_KEY]: { v: 1, settings: { size: 9, difficulty: 'novice' }, records: [], current: null }
+    });
+    clickAct('tab-game');
+    clickAct('game-start');
+    await t('新对局默认电脑执白，存档 current 带 whiteControl=ai', function () {
+      var gs = readGameStore();
+      assert.strictEqual(gs.current.whiteControl, 'ai');
+      assert.ok($('[data-act="game-white-control"]'), '对局页应有白棋归属切换按钮');
+    });
+
+    clickAct('game-white-control');
+    await t('切换为真人执白：存档记 human，轮到白棋不自动调用 AI', async function () {
+      var gs = readGameStore();
+      assert.strictEqual(gs.current.whiteControl, 'human');
+      tap(boardEl(), 2, 2, 9);
+      await sleep(400);
+      gs = readGameStore();
+      assert.deepStrictEqual(gs.current.moves, [[2, 2]], '真人执白时黑棋落子后白棋不应自动应手');
+      assert.ok($('#game-status-text').innerHTML.indexOf('轮到白棋落子') >= 0,
+        '真人执白回合状态应为「轮到白棋落子」，实际 ' + $('#game-status-text').innerHTML);
+    });
+
+    await t('真人白棋手动落子：白棋点击生效，轮次回到黑棋', function () {
+      tap(boardEl(), 4, 4, 9);
+      var gs = readGameStore();
+      assert.strictEqual(gs.current.moves.length, 2, '白棋手动落子后应有两手');
+      assert.deepStrictEqual(gs.current.moves[1], [4, 4]);
+      assert.strictEqual(global.game.turn, global.BLACK, '白棋落子后轮到黑棋');
+    });
+
+    clickAct('game-white-control');
+    await t('切回电脑执白：存档恢复 ai', function () {
+      var gs = readGameStore();
+      assert.strictEqual(gs.current.whiteControl, 'ai');
+    });
+
+    await t('复盘记录：旧记录无 whiteControl 默认 ai，human 记录原样保留', function () {
+      var oldRec = { size: 9, line: [[2, 2]], reason: 'score', result: 'draw' };
+      var restoredOld = global.recordGame(oldRec);
+      assert.strictEqual(restoredOld.whiteControl, 'ai');
+      var humanRec = { size: 9, line: [[2, 2], [4, 4]], reason: 'score', result: 'draw', whiteControl: 'human' };
+      var restoredHuman = global.recordGame(humanRec);
+      assert.strictEqual(restoredHuman.whiteControl, 'human');
+    });
+  })();
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }
