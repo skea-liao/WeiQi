@@ -614,7 +614,7 @@
     return GAME_LEVELS[0];
   }
 
-  function komiFor(size) { return size >= 9 ? 6.5 : 0.5; }
+  function komiFor(size) { return size >= 9 ? 7.5 : 0.5; }
 
   global.sessionPayload = sessionPayload;
   global.collectStones = collectStones;

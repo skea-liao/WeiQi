@@ -768,6 +768,7 @@
       }
     }
 
+    var neutralShare = neutral.length / 2;
     return {
       komi: komi || 0,
       live: live,
@@ -778,8 +779,9 @@
       territoryCount: { b: territory.b.length, w: territory.w.length },
       deadCount: { b: dead.b.length, w: dead.w.length },
       neutralCount: neutral.length,
-      black: live.b.length + territory.b.length,
-      white: live.w.length + territory.w.length + (komi || 0)
+      neutralShare: neutralShare,
+      black: live.b.length + territory.b.length + neutralShare,
+      white: live.w.length + territory.w.length + neutralShare + (komi || 0)
     };
   }
 

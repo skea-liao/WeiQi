@@ -166,10 +166,11 @@ t('t-endgame-gain 帧 1：封角 (3,2) 增益 >= 5 目', function () {
   var b = Go.createBoard(9);
   f.board.black.forEach(function (p) { b[p[1]][p[0]] = Go.BLACK; });
   f.board.white.forEach(function (p) { b[p[1]][p[0]] = Go.WHITE; });
-  var base = Go.estimateScore(b, 0).black;
+  var ownedArea = function (sc) { return sc.stones.b + sc.territory.b; };
+  var base = ownedArea(Go.estimateScore(b, 0));
   var r = Go.play(b, 3, 2, Go.BLACK);
   assert.ok(r.ok, 'black (3,2) legal');
-  var after = Go.estimateScore(r.board, 0).black;
+  var after = ownedArea(Go.estimateScore(r.board, 0));
   assert.ok(after - base >= 5, 'gain >= 5, actual ' + (after - base));
 });
 

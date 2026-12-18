@@ -114,6 +114,21 @@ t('estimateScore：死子被移除并计入对方', function () {
   assert.strictEqual(sc.details.dead.w.length, sc.dead.w);
 });
 
+t('scoreDetails：双方接触的中立空点各半计入双方', function () {
+  var black = [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [0, 3], [1, 3], [0, 4], [1, 4], [2, 4]];
+  var white = [[3, 0], [4, 0], [3, 1], [4, 1], [3, 2], [4, 2], [3, 3], [4, 3], [3, 4], [4, 4]];
+  var b = board(5, black, white);
+  assert.strictEqual(Go.groupStatus(b, 0, 0), 'seki');
+  assert.strictEqual(Go.groupStatus(b, 3, 0), 'seki');
+  var d = Go.scoreDetails(b, 0);
+  assert.strictEqual(d.live.b.length, 13);
+  assert.strictEqual(d.live.w.length, 10);
+  assert.strictEqual(d.neutralCount, 2);
+  assert.strictEqual(d.neutralShare, 1);
+  assert.strictEqual(d.black, 14);
+  assert.strictEqual(d.white, 11);
+});
+
 t('legalMoves：空棋盘 9 路有 81 个合法点', function () {
   var b = Go.createBoard(9);
   assert.strictEqual(Go.legalMoves(b, Go.BLACK).length, 81);
@@ -220,11 +235,12 @@ console.log('engine · 官子关卡');
 t('官子：黑 (3,2) 封角增益 >= 5 目', function () {
   var black = [[1, 0], [2, 0], [3, 0], [0, 1], [0, 2], [0, 3], [3, 1], [1, 3], [2, 3], [3, 3]];
   var white = [[5, 1], [5, 2], [5, 3], [6, 2], [4, 4], [5, 4], [6, 4], [7, 2], [7, 3], [7, 4], [4, 2]];
+  var ownedArea = function (sc) { return sc.stones.b + sc.territory.b; };
   var b = board(9, black, white);
-  var base = Go.estimateScore(b, 0).black;
+  var base = ownedArea(Go.estimateScore(b, 0));
   var r = Go.play(b, 3, 2, Go.BLACK);
   assert.strictEqual(r.ok, true);
-  var after = Go.estimateScore(r.board, 0).black;
+  var after = ownedArea(Go.estimateScore(r.board, 0));
   assert.ok(after - base >= 5, '增益应 >= 5 目，实际 ' + (after - base));
 });
 

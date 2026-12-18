@@ -150,7 +150,8 @@
       komi: komi,
       stones: { b: sc.stones.b, w: sc.stones.w },
       territory: { b: sc.territory.b, w: sc.territory.w },
-      dead: sc.dead
+      dead: sc.dead,
+      neutral: sc.neutral
     };
     finishGame();
   }
@@ -358,16 +359,18 @@
       komi: typeof rec.komi === 'number' ? rec.komi : null,
       stones: rec.stones ? scoreSideGroup(rec.stones) : null,
       territory: rec.territory ? scoreSideGroup(rec.territory) : null,
-      dead: rec.dead ? scoreSideGroup(rec.dead) : null
+      dead: rec.dead ? scoreSideGroup(rec.dead) : null,
+      neutral: typeof rec.neutral === 'number' ? rec.neutral : null
     };
     /* 旧存档未保存明细时，按重放后的终局棋盘补算活子、围空、死子，复盘仍能展示完整结算。 */
-    if (g.result.reason === 'score' && (!g.result.stones || !g.result.territory || !g.result.dead)) {
+    if (g.result.reason === 'score' && (!g.result.stones || !g.result.territory || !g.result.dead || g.result.neutral === null)) {
       var komi = typeof g.result.komi === 'number' ? g.result.komi : komiFor(g.size);
       g.deadSet = computeDeadSet(g.board);
       var sc = GoAI.estimate(g.board, komi, g.deadSet);
       g.result.stones = sc.stones;
       g.result.territory = sc.territory;
       g.result.dead = sc.dead;
+      g.result.neutral = sc.neutral;
     }
     return g;
   }

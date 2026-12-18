@@ -100,6 +100,7 @@
    * level.gainTarget = 目标增益（目）。
    */
   function gainCheck(target) {
+    var ownedArea = function (sc) { return sc.stones.b + sc.territory.b; };
     return function (ctx) {
       var lv = ctx.level || {};
       var key = lv.id || 'anon';
@@ -108,9 +109,9 @@
         var b = Go.createBoard(size);
         (lv.black || []).forEach(function (p) { b[p[1]][p[0]] = B; });
         (lv.white || []).forEach(function (p) { b[p[1]][p[0]] = W; });
-        BASE_SCORE_CACHE[key] = Go.estimateScore(b, 0).black;
+        BASE_SCORE_CACHE[key] = ownedArea(Go.estimateScore(b, 0));
       }
-      var now = Go.estimateScore(ctx.board, 0).black;
+      var now = ownedArea(Go.estimateScore(ctx.board, 0));
       return now - BASE_SCORE_CACHE[key] >= target ? 'win' : null;
     };
   }

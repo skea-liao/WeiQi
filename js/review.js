@@ -352,7 +352,7 @@
       '<div><span>活子</span><b>黑 ' + d.stones.b + ' · 白 ' + d.stones.w + '</b></div>' +
       '<div><span>围空</span><b>黑 ' + d.territoryCount.b + ' · 白 ' + d.territoryCount.w + '</b></div>' +
       '<div><span>死子（不计分）</span><b>黑 ' + d.deadCount.b + ' · 白 ' + d.deadCount.w + '</b></div>' +
-      '<div><span>中立空（不计分）</span><b>' + d.neutralCount + ' 处</b></div>' +
+      '<div><span>中立空（双方各半）</span><b>' + d.neutralCount + ' 处</b></div>' +
       '<div><span>贴目（白）</span><b>白 + ' + d.komi + '</b></div>' +
       '</div>';
   }
@@ -406,7 +406,7 @@
     var scoreLine = '黑棋地盘 ' + r.black + '，白棋地盘 ' + r.white +
       (typeof r.komi === 'number' ? '（白含贴目 ' + r.komi + '）' : '') + '。';
     var rows = reviewScoreRowsHtml(d);
-    var formula = '数子口径：黑地盘 = 黑活子 + 黑围空；白地盘 = 白活子 + 白围空 + 贴目。死子结算时拿掉，不计入双方地盘。';
+    var formula = '数子口径：黑地盘 = 黑活子 + 黑围空 + 中立空半数；白地盘 = 白活子 + 白围空 + 中立空半数 + 贴目。死子结算时拿掉，不计入双方地盘。';
     var groups = d ? (
       reviewScoreGroupHtml('黑活子', '棋盘上仍保留、计入黑方地盘的黑子。', d.live.b, 'black') +
       reviewScoreGroupHtml('白活子', '棋盘上仍保留、计入白方地盘的白子。', d.live.w, 'white') +
@@ -414,7 +414,7 @@
       reviewScoreGroupHtml('白死子', '终局判定已死、结算时拿掉，不计分的白子。', d.dead.w, 'white dead') +
       reviewScoreGroupHtml('黑围空', '被黑子围住、计入黑方地盘的空点。', d.territory.b, 'black') +
       reviewScoreGroupHtml('白围空', '被白子围住、计入白方地盘的空点。', d.territory.w, 'white') +
-      reviewScoreGroupHtml('中立空', '双方都未围住的空点，不计入任一方。', d.neutral, 'neutral')
+      reviewScoreGroupHtml('中立空', '双方都未围住的空点，结算时由双方各占一半。', d.neutral, 'neutral')
     ) : '';
     return '<p class="sheet-detail score-summary-line">' + esc(scoreLine) + '</p>' +
       '<p class="sub-tip score-formula">' + esc(formula) + '</p>' + rows +
@@ -1101,12 +1101,13 @@
     }
     var breakdown = '';
     if (r.reason === 'score') {
-      detail += '<br><span class="sub-tip">数子估算：活子 + 围空；死子结算时拿掉，不计入双方地盘。</span>';
+      detail += '<br><span class="sub-tip">数子估算：活子 + 围空 + 中立空半数；死子结算时拿掉，不计入双方地盘。</span>';
       /* 明细：活子 / 围空 / 死子 / 贴目 */
       breakdown += '<div class="score-breakdown">' +
         '<div><span>活子</span><b>黑 ' + r.stones.b + ' · 白 ' + r.stones.w + '</b></div>' +
         '<div><span>围空</span><b>黑 ' + r.territory.b + ' · 白 ' + r.territory.w + '</b></div>' +
         '<div><span>死子（不计分）</span><b>黑 ' + r.dead.b + ' · 白 ' + r.dead.w + '</b></div>' +
+        '<div><span>中立空（双方各半）</span><b>' + (typeof r.neutral === 'number' ? r.neutral + ' 处' : '—') + '</b></div>' +
         '<div><span>贴目（白）</span><b>白 + ' + r.komi + '</b></div>' +
         '</div>';
       /* 可选死子高亮：半透明显示被判死的棋子（估算） */

@@ -124,7 +124,8 @@ function pushClassicRoute() {
             komi: game.result.komi,
             stones: game.result.stones,
             territory: game.result.territory,
-            dead: game.result.dead
+            dead: game.result.dead,
+            neutral: game.result.neutral
           }
         : null
     },
@@ -155,7 +156,7 @@ function mapGoalResult(goalState) {
 }
 
 /* 结束本盘：reason = score（围棋规则结束：认输 / 双方连续 pass）/ manual（手动结束）。
-   结算口径统一数子（中国规则：活子 + 围空 + 贴目），与普通对局 endGameByScore 同口径；
+   结算口径统一数子（中国规则：活子 + 围空 + 中立空半数 + 贴目），与普通对局 endGameByScore 同口径；
    死子由 findDeadStones 标记，局部死活判断复用 analyzeLife。
    opts.forceLoss：认输等强制负场景，直接记 loss，不依赖数子结果；opts.endKind 记录结束类型（resign/pass/manual）。 */
 function classicSettle(reason, opts) {
@@ -185,7 +186,8 @@ function classicSettle(reason, opts) {
     komi: komi,
     stones: { b: sc.stones.b, w: sc.stones.w },
     territory: { b: sc.territory.b, w: sc.territory.w },
-    dead: sc.dead
+    dead: sc.dead,
+    neutral: sc.neutral
   };
   pushClassicRoute();
   gameStore.current = null;
@@ -474,7 +476,8 @@ function openClassicRoute(idx, source) {
     komi: score ? score.komi : null,
     stones: score ? score.stones : null,
     territory: score ? score.territory : null,
-    dead: score ? score.dead : null
+    dead: score ? score.dead : null,
+    neutral: score ? score.neutral : null
   };
   /* 经典路线允许 0 着手（例如立即认输），固定局面本身就是合法复盘内容。
      给 recordGame 一个明确的 classic 来源，不改变普通记录非空 line 标准。 */
