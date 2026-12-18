@@ -329,6 +329,7 @@ async function main() {
       var scoreBtn = $('.score-fab');
       assert.ok(scoreBtn, '棋盘外上方应有结算按钮');
       assert.strictEqual($('.review-board .score-fab'), null, '结算按钮不应压在棋盘上');
+      assert.ok($('.topbar .score-fab'), '结算按钮应并入复盘顶部标题栏');
       scoreBtn.click();
       await sleep(60);
       var breakdown = $('.score-breakdown');

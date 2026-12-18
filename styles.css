@@ -1402,15 +1402,11 @@ h1, h2, h3, p { margin: 0; }
 .log-empty { font-size: 13px; color: var(--ink-3); padding: 18px 0; }
 
 /* ---------- 复盘 ---------- */
-.review-score-bar {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 10px; margin: 0 2px 10px;
-}
-.review-score-bar span { font-size: 13px; color: var(--ink-3); font-weight: 700; }
 .review-board { margin-top: 0; }
 .score-fab {
+  margin-left: auto;
   border: 1px solid var(--line); background: var(--card); color: var(--ink);
-  border-radius: 12px; padding: 8px 12px; font-size: 13px; font-weight: 700;
+  border-radius: 10px; padding: 7px 10px; font-size: 12px; font-weight: 700;
   box-shadow: var(--shadow-sm);
 }
 .score-fab:active { transform: scale(0.95); }

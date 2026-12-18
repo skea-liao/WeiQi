@@ -900,8 +900,8 @@
       '<button class="icon-btn" data-act="review-close" aria-label="返回">' + ICONS.back + '</button>' +
       '<div class="topbar-title">复盘</div>' +
       '<span class="pill">共 ' + total + ' 手</span>' +
+      scoreButtonHtml +
       '</div>' +
-      '<div class="review-score-bar"><span>终局盘面</span>' + scoreButtonHtml + '</div>' +
       '<div class="board-wrap review-board">' + reviewStoneHtml(entry) + '</div>' +
       '<div class="rv-timeline">' + pills + '</div>' +
       '<div class="review-nav">' +
