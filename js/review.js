@@ -14,6 +14,9 @@
 
   var reviewSearchQuery = '';
   var reviewSearchFocused = false;
+  var reviewArchiveMode = false;
+  var reviewSelectedGids = [];
+  var reviewHubItems = [];
 
   function memoText(rec) {
     return rec && typeof rec.memo === 'string' ? rec.memo.replace(/\s+/g, ' ').trim().slice(0, 160) : '';
@@ -34,12 +37,57 @@
     return null;
   }
 
-  function setReviewRecordArchived(gid, archived) {
+  function setReviewRecordArchived(gid, archived, skipSave) {
     var target = findReviewRecord(gid);
     if (!target) return false;
     target.rec.archived = archived === true;
-    saveGameStore();
+    if (!skipSave) saveGameStore();
     return true;
+  }
+
+  function reviewSelectedIndex(gid) {
+    return reviewSelectedGids.indexOf(gid);
+  }
+
+  function isReviewSelected(gid) {
+    return reviewSelectedIndex(gid) >= 0;
+  }
+
+  function enterReviewArchiveMode() {
+    reviewArchiveMode = true;
+  }
+
+  function exitReviewArchiveMode() {
+    reviewArchiveMode = false;
+    reviewSelectedGids = [];
+  }
+
+  function toggleReviewSelected(gid) {
+    var idx = reviewSelectedIndex(gid);
+    if (idx >= 0) reviewSelectedGids.splice(idx, 1);
+    else reviewSelectedGids.push(gid);
+  }
+
+  function setReviewSelectedGids(gids) {
+    reviewSelectedGids = (gids || []).filter(function (gid) { return !!gid; });
+  }
+
+  function archiveSelectedReviewRecords() {
+    var count = 0;
+    reviewSelectedGids.forEach(function (gid) {
+      if (setReviewRecordArchived(gid, true, true)) count++;
+    });
+    if (count > 0) saveGameStore();
+    exitReviewArchiveMode();
+    return count;
+  }
+
+  function getReviewHubItems() {
+    return reviewHubItems;
+  }
+
+  function getReviewSelectedGids() {
+    return reviewSelectedGids.slice();
   }
 
   function setReviewRecordMemo(gid, text) {
@@ -726,26 +774,34 @@
     return group ? (key === 'type' ? '类型：' + group[value] : group[value]) : value;
   }
 
-  function reviewRecordRowHtml(it) {
-    var act = it.kind === 'game' ? 'record-open' : 'classic-route';
+  function reviewRecordRowHtml(it, opts) {
+    opts = opts || {};
+    var selecting = opts.selecting === true;
+    var selected = opts.selected === true;
+    var archivedView = opts.archived === true;
+    var openAct = it.kind === 'game' ? 'record-open' : 'classic-route';
+    var rowAct = selecting ? 'review-select-row' : openAct;
     var outcomeLabel = it.outcome === 'win' ? '胜' : (it.outcome === 'loss' ? '负' : '和');
     var noteTag = it.noteCount ? '<span class="rec-notes">记录 ' + it.noteCount + '</span>' : '';
     var memoHtml = it.memo ? '<span class="rec-memo">' + esc(it.memo) + '</span>' : '';
-    var archiveAct = it.archived ? 'review-restore' : 'review-archive';
-    var archiveLabel = it.archived ? '恢复' : '归档';
-    var actions = '<span class="rec-actions">' +
-      '<span class="rec-action" role="button" data-act="' + archiveAct + '" data-gid="' + esc(it.gid) + '">' + archiveLabel + '</span>' +
-      '<span class="rec-action" role="button" data-act="review-memo-edit" data-gid="' + esc(it.gid) + '">备注</span>' +
-      '</span>';
-    var go = it.canReview ? '<span class="rec-go">' + (it.kind === 'game' ? '复盘' : '回放') + '</span>' : '';
-    return '<button class="record-row review-record-row' + (it.canReview ? '' : ' disabled') + '"' +
-      ' data-act="' + act + '" data-kind="' + it.kind + '" data-index="' + it.index + '"' +
+    var check = selecting ? '<span class="rec-check' + (selected ? ' on' : '') + '" aria-hidden="true">✓</span>' : '';
+    var side;
+    if (selecting) {
+      side = '';
+    } else if (archivedView) {
+      side = '<span class="rec-restore" role="button" data-act="review-restore" data-gid="' + esc(it.gid) + '">恢复</span>';
+    } else {
+      side = '<span class="rec-memo-btn" role="button" data-act="review-memo-edit" data-gid="' + esc(it.gid) + '">✎</span>';
+    }
+    return '<button class="record-row review-record-row' + (it.canReview ? '' : ' disabled') + (selected ? ' selected' : '') + '"' +
+      ' data-act="' + rowAct + '" data-kind="' + it.kind + '" data-index="' + it.index + '"' +
       ' data-gid="' + esc(it.gid) + '" data-at="' + (it.at || 0) + '" data-moves="' + it.moves + '">' +
+      check +
       '<span class="rec-kind ' + it.kind + '">' + it.kindLabel + '</span>' +
       '<span class="rec-badge ' + it.outcome + '">' + outcomeLabel + '</span>' +
       '<span class="rec-info"><b>' + esc(it.title) + '</b>' +
       '<small>' + esc(it.timeText) + ' · ' + it.moves + ' 手 · ' + esc(it.summary) + noteTag + '</small>' + memoHtml + '</span>' +
-      actions + go + '</button>';
+      side + '</button>';
   }
 
   function reviewFilterOptionsHtml(key, options, value) {
@@ -851,9 +907,13 @@
     if (removed > 0) toast('已删除 ' + removed + ' 条无棋谱记录');
   }
 
-  function viewReviewHub() {
+  function viewReviewHub(archivedViewParam) {
+    var archivedView = archivedViewParam === true;
+    if (archivedView) exitReviewArchiveMode();
     var allItems = buildReviewItems();
-    var filtered = sortReviewItems(filterReviewItems(allItems, reviewFilters), reviewFilters.sort);
+    var viewFilter = Object.assign({}, reviewFilters, { archive: archivedView ? 'archived' : 'active' });
+    var filtered = sortReviewItems(filterReviewItems(allItems, viewFilter), reviewFilters.sort);
+    reviewHubItems = filtered;
     var activeKeys = activeReviewFilterKeys(reviewFilters);
     var activeCount = activeKeys.length;
     var tags = activeKeys.map(function (key) {
@@ -861,53 +921,65 @@
         esc(reviewFilterTagLabel(key, reviewFilters[key], allItems)) + '<span aria-hidden="true">×</span></button>';
     }).join('');
     var openCount = 0, archivedCount = 0;
-    var archiveItems = allItems.filter(function (it) {
-      if (it.archived) archivedCount++; else openCount++;
-      return reviewFilters.archive === 'archived' ? it.archived : !it.archived;
-    });
-    var typeCounts = { all: archiveItems.length, game: 0, classic: 0 };
-    archiveItems.forEach(function (it) { typeCounts[it.kind]++; });
-    var archiveChips = ['active', 'archived'].map(function (archive) {
-      var label = archive === 'active' ? '进行中' : '归档';
-      var count = archive === 'active' ? openCount : archivedCount;
-      return '<button class="chip review-type-chip' + (reviewFilters.archive === archive ? ' on' : '') +
-        '" data-act="review-archive-tab" data-archive="' + archive + '">' + label + ' · ' + count + '</button>';
-    }).join('');
+    allItems.forEach(function (it) { if (it.archived) archivedCount++; else openCount++; });
+    var typeCounts = { all: filtered.length, game: 0, classic: 0 };
+    filtered.forEach(function (it) { typeCounts[it.kind]++; });
     var typeChips = ['all', 'game', 'classic'].map(function (type) {
       var label = type === 'all' ? '全部' : (type === 'game' ? '对局' : '经典');
       return '<button class="chip review-type-chip' + (reviewFilters.type === type ? ' on' : '') +
         '" data-act="review-type" data-type="' + type + '">' + label + ' · ' + typeCounts[type] + '</button>';
     }).join('');
+    var entryButton;
+    if (archivedView) {
+      entryButton = '<button class="btn ghost review-mode-button" data-act="tab-me">返回我的</button>';
+    } else if (reviewArchiveMode) {
+      entryButton = '<button class="btn ghost review-mode-button" data-act="review-archive-mode-cancel">取消</button>';
+    } else {
+      entryButton = '<button class="btn ghost review-mode-button" data-act="review-archive-mode">归档</button>';
+    }
 
     var listHtml;
-    var isArchiveTab = reviewFilters.archive === 'archived';
     if (!allItems.length) {
       listHtml = '<div class="note-card review-empty"><h3>还没有对局或经典尝试</h3>' +
         '<p>去对局下一盘，或到经典棋局试一试，结束后就能在这里逐手复盘。</p>' +
         '<div class="review-empty-actions"><button class="btn primary" data-act="tab-game">去对局</button>' +
         '<button class="btn ghost" data-act="tab-classic">去经典</button></div></div>';
     } else if (!filtered.length) {
-      listHtml = '<div class="note-card review-empty"><h3>' + (isArchiveTab ? '归档记录为空' : '没有符合条件的复盘记录') + '</h3>' +
+      listHtml = '<div class="note-card review-empty"><h3>' + (archivedView ? '归档记录为空' : '没有符合条件的复盘记录') + '</h3>' +
         '<p>试试放宽类型、时间或笔记条数条件。</p>' +
         '<button class="btn primary" data-act="review-filter-reset-empty">重置筛选</button></div>';
     } else {
-      listHtml = '<div class="record-list review-record-list">' + filtered.map(reviewRecordRowHtml).join('') + '</div>';
+      listHtml = '<div class="record-list review-record-list">' + filtered.map(function (it) {
+        return reviewRecordRowHtml(it, {
+          archived: archivedView,
+          selecting: reviewArchiveMode && !archivedView,
+          selected: isReviewSelected(it.gid)
+        });
+      }).join('');
     }
+
+    var selectedCount = 0;
+    filtered.forEach(function (it) { if (isReviewSelected(it.gid)) selectedCount++; });
+    var allSelected = filtered.length > 0 && selectedCount === filtered.length;
+    var selectActions = (!archivedView && reviewArchiveMode) ?
+      '<div class="review-select-actions">' +
+      '<button class="btn ghost" data-act="review-select-all">' + (allSelected ? '取消全选' : '全选') + '</button>' +
+      '<button class="btn primary" data-act="review-archive-selected"' + (selectedCount ? '' : ' disabled') + '>归档所选（' + selectedCount + '）</button>' +
+      '</div>' : '';
 
     return '' +
       '<div class="screen has-tabbar review-hub-screen">' +
-      '<div class="topbar"><div class="topbar-title">复盘</div>' +
+      '<div class="topbar"><div class="topbar-title">' + (archivedView ? '归档' : '复盘') + '</div>' +
       '<div class="topbar-sub">共 ' + filtered.length + ' 局' +
       (filtered.length !== allItems.length ? ' · 全部 ' + allItems.length + ' 局' : '') + '</div></div>' +
       '<div class="review-toolbar">' +
-      '<div class="chip-row review-archive-row">' + archiveChips + '</div>' +
       '<input class="review-search" type="search" placeholder="搜索标题、备注、比分" value="' + esc(reviewSearchQuery) + '">' +
       '<button class="btn ghost review-filter-button" data-act="review-filter-open">' +
       '筛选' + (activeCount ? '<span class="review-filter-count">' + activeCount + '</span>' : '') + '</button>' +
       '</div>' +
-      '<div class="chip-row review-type-row">' + typeChips + '</div>' +
+      '<div class="chip-row review-type-row">' + typeChips + entryButton + '</div>' +
       (tags ? '<div class="review-active-filters">' + tags + '</div>' : '') +
-      listHtml +
+      listHtml + selectActions +
       '<p class="fade-note">复盘记录保存在本机；删除无棋谱老记录不会删除对应笔记。</p>' +
       '</div>';
   }
@@ -1358,6 +1430,13 @@
   global.maybePromptReviewCleanup = maybePromptReviewCleanup;
   global.purgeUnreviewableRecords = purgeUnreviewableRecords;
   global.viewReviewHub = viewReviewHub;
+  global.enterReviewArchiveMode = enterReviewArchiveMode;
+  global.exitReviewArchiveMode = exitReviewArchiveMode;
+  global.toggleReviewSelected = toggleReviewSelected;
+  global.setReviewSelectedGids = setReviewSelectedGids;
+  global.archiveSelectedReviewRecords = archiveSelectedReviewRecords;
+  global.getReviewHubItems = getReviewHubItems;
+  global.getReviewSelectedGids = getReviewSelectedGids;
   global.reviewStoneHtml = reviewStoneHtml;
   global.reviewNoteRowHtml = reviewNoteRowHtml;
   global.reviewMoveNotesHtml = reviewMoveNotesHtml;

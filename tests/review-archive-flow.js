@@ -79,9 +79,10 @@ function clickAct(act) {
   el.click();
   return el;
 }
-function clickArchiveTab(archive) {
-  var el = doc.querySelector('[data-act="review-archive-tab"][data-archive="' + archive + '"]');
-  if (!el) throw new Error('找不到归档页签 ' + archive);
+function clickArchiveList() {
+  clickAct('tab-me');
+  var el = doc.querySelector('[data-act="me-records-archive"]');
+  if (!el) throw new Error('找不到「复盘归档」入口');
   el.click();
 }
 function clickGid(act, gid) {
@@ -118,7 +119,7 @@ async function main() {
     setReviewSearchQuery('旧棋待以后回看');
     clickAct('tab-review');
     assert.ok(!rowFor(ARCHIVE_GID), '默认列表的搜索不应命中归档记录');
-    clickArchiveTab('archived');
+    clickArchiveList();
     var archivedRow = rowFor(ARCHIVE_GID);
     assert.ok(archivedRow, '归档页应显示已归档记录');
     assert.ok(archivedRow.textContent.indexOf('旧棋待以后回看') >= 0, '归档卡片应显示备注');
@@ -127,7 +128,7 @@ async function main() {
 
   await t('归档后可从归档页恢复回默认列表', function () {
     clickGid('review-restore', ARCHIVE_GID);
-    clickArchiveTab('active');
+    clickAct('tab-review');
     assert.ok(rowFor(ARCHIVE_GID), '恢复后记录应回到默认列表');
     var data = readGameStore();
     var restored = data.records.filter(function (r) { return r.gid === ARCHIVE_GID; })[0];
@@ -147,10 +148,14 @@ async function main() {
     assert.ok(rowFor(ARCHIVE_GID).textContent.indexOf('边角连接需要补棋') >= 0, '卡片应显示新备注');
   });
 
-  await t('未归档记录可手动归档，归档页出现后默认列表隐藏', function () {
-    clickGid('review-archive', OPEN_GID);
+  await t('勾选模式可批量归档，归档页出现后默认列表隐藏', function () {
+    clickAct('review-archive-mode');
+    var selectRow = doc.querySelector('[data-act="review-select-row"][data-gid="' + OPEN_GID + '"]');
+    assert.ok(selectRow, '勾选模式应显示可勾选的未归档记录');
+    selectRow.click();
+    clickAct('review-archive-selected');
     assert.ok(!rowFor(OPEN_GID), '归档后默认列表应隐藏该记录');
-    clickArchiveTab('archived');
+    clickArchiveList();
     assert.ok(rowFor(OPEN_GID), '归档页应显示刚归档的记录');
     var data = readGameStore();
     var archived = data.records.filter(function (r) { return r.gid === OPEN_GID; })[0];

@@ -319,7 +319,7 @@ async function main() {
       assert.ok(row, '复盘中心应有可点击的记录行');
       assert.strictEqual(row.dataset.index, '0', '首条原数组下标应为 0');
       assert.strictEqual(row.dataset.kind, 'game');
-      assert.ok(row.querySelector('.rec-go'), '应有复盘标识');
+      assert.ok(row.classList.contains('review-record-row'), '复盘中心应有可点击的记录行');
     });
 
     await t('点击记录进入复盘，时间轴手数正确', async function () {
@@ -434,7 +434,7 @@ async function main() {
       clickAct('review-purge-invalid-no');
       var row = doc.querySelector('[data-act="record-open"]');
       assert.ok(row, '取消后老记录行仍应渲染');
-      assert.strictEqual(row.querySelector('.rec-go'), null, '无棋谱不应有复盘标识');
+      assert.ok(row.classList.contains('disabled'), '无棋谱不应可复盘');
       row.click();
       assert.ok($('#toast').textContent.indexOf('没有保存棋谱') >= 0, '应提示无法复盘');
       clickAct('tab-home');

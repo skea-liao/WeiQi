@@ -422,6 +422,7 @@ resetRuntimeState();
     state = defaultState();
     gameStore = defaultGameStore();
     cancelAI();
+    if (typeof exitReviewArchiveMode === 'function') exitReviewArchiveMode();
     game = null;
     pendingImport = null;
     closeDialog();
@@ -539,6 +540,9 @@ resetRuntimeState();
       '<div class="me-group">' +
       row('me-records', '复盘记录', gameStore.records.length + ' 局对局 · ' +
         gameStore.routes.filter(function (r) { return r.classicId; }).length + ' 次经典') +
+      row('me-records-archive', '复盘归档',
+        gameStore.records.filter(function (r) { return r.archived === true; }).length +
+        gameStore.routes.filter(function (r) { return r.archived === true; }).length + ' 局') +
       row('me-records-trash', '回收站', reviewNoteIdsInTrash().length + ' 条') +
       row('me-export', '导出存档') +
       row('me-import', '导入存档') +
@@ -589,7 +593,7 @@ resetRuntimeState();
       case 'lesson': html = viewLesson(); break;
       case 'play': html = viewPlay(); break;
       case 'game': html = reviewState.active ? viewReview() : viewGame(); break;
-      case 'review': html = reviewState.active ? viewReview() : viewReviewHub(); break;
+      case 'review': html = reviewState.active ? viewReview() : viewReviewHub(route.archiveList === true); break;
       case 'classic': html = reviewState.active ? viewReview() : viewClassic(); break;
       case 'classic-game': html = viewClassicGame(); break;
       case 'me': html = viewMe(); break;
@@ -905,15 +909,37 @@ resetRuntimeState();
         render();
         break;
       }
-      case 'review-archive-tab':
-        reviewFilters.archive = btn.dataset.archive === 'archived' ? 'archived' : 'active';
+      case 'review-archive-mode':
+        enterReviewArchiveMode();
         render();
         break;
-      case 'review-archive':
-        if (setReviewRecordArchived(btn.dataset.gid || '', true)) {
-          toast('已归档，复盘列表不再显示');
-          render();
-        }
+      case 'review-archive-mode-cancel':
+        exitReviewArchiveMode();
+        render();
+        break;
+      case 'review-select-row':
+        toggleReviewSelected(btn.dataset.gid || '');
+        render();
+        break;
+      case 'review-select-all': {
+        var hubGids = getReviewHubItems().map(function (it) { return it.gid; });
+        var currentSelected = getReviewSelectedGids();
+        var allSelected = hubGids.length > 0 && hubGids.every(function (gid) {
+          return currentSelected.indexOf(gid) >= 0;
+        });
+        setReviewSelectedGids(allSelected ? [] : hubGids);
+        render();
+        break;
+      }
+      case 'review-archive-selected': {
+        var archivedCount = archiveSelectedReviewRecords();
+        if (archivedCount > 0) toast('已归档 ' + archivedCount + ' 局，复盘列表不再显示');
+        render();
+        break;
+      }
+      case 'me-records-archive':
+        closeDialog();
+        go('review', { archiveList: true });
         break;
       case 'review-restore':
         if (setReviewRecordArchived(btn.dataset.gid || '', false)) {
