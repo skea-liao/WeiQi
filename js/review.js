@@ -367,6 +367,23 @@
       game = g;
       reviewReturnSource = reviewSource;
       reviewState = { active: true, size: rev.size, timeline: rev.timeline, index: 0, summary: rev.summary, keyPoint: null, alt: null, record: fromRecord, gid: g.gid || '', rev: rev, startMoveNo: g.startMoveNo || 1, diagnose: { analyzing: true } };
+      /* 复盘失分点进入本地错题本：按类型分组，供复习列表重练同类局面（不做遗忘算法） */
+      if (typeof ReviewBook !== 'undefined' && global.state) {
+        var mistakeEntries = (rev.summary.topLosses || []).map(function (t) {
+          return {
+            levelId: '',
+            pattern: t.pattern || 'captured',
+            label: typeof Coach.mistakePatternLabel === 'function' ? Coach.mistakePatternLabel(t.pattern) : '',
+            zone: t.zone || '',
+            moveNo: t.moveNo || 0,
+            text: t.text || '',
+            coords: Array.isArray(t.coords) ? t.coords : null,
+            at: Date.now()
+          };
+        });
+        global.state.mistakes = ReviewBook.mergeMistakes(global.state.mistakes || [], mistakeEntries);
+        saveState();
+      }
       /* 复盘诊断：全量覆盖，优先当前手 ±2，之后每批 2 手；未算完显示「分析中…」 */
       diagnoseAroundCurrent();
       route.screen = reviewSource === 'review' ? 'review' : (reviewSource === 'classic' ? 'classic' : 'game');
@@ -1336,6 +1353,8 @@
       '<button class="chip' + (s.coachStrict ? ' on' : '') + '" data-act="coach-strict" data-v="' + (s.coachStrict ? 0 : 1) + '">' + (s.coachStrict ? '严格' : '宽松') + '</button></div>' +
       '<div class="setting-row"><div><b>自动全盘复盘</b><small>对局结束自动进入复盘</small></div>' +
       '<button class="chip' + (s.coachAutoReview ? ' on' : '') + '" data-act="coach-auto-review" data-v="' + (s.coachAutoReview ? 0 : 1) + '">' + (s.coachAutoReview ? '开' : '关') + '</button></div>' +
+      '<div class="setting-row"><div><b>落子危险预警</b><small>送吃、被打吃等明显危险时提醒，可关闭</small></div>' +
+      '<button class="chip' + (s.dangerWarning !== false ? ' on' : '') + '" data-act="danger-warning" data-v="' + (s.dangerWarning !== false ? 0 : 1) + '">' + (s.dangerWarning !== false ? '开' : '关') + '</button></div>' +
       '</div>' +
       '<button class="btn primary block lobby-start" data-act="game-start">开始对局</button>' +
       '<p class="fade-note">对局记录和设置保存在本机，不影响学习进度；历史对局请在底部「复盘」查看。</p>' +
@@ -1420,6 +1439,46 @@
   global.openReviewNoteEditDialog = openReviewNoteEditDialog;
   global.openReviewNoteDialog = openReviewNoteDialog;
   global.openReviewScoreDialog = openReviewScoreDialog;
+
+  /* 错题复习列表：按类型分组，每组关联同类练习关卡；纯展示，交互走 app.js 动作 */
+  function viewMistakes() {
+    var st = global.state || {};
+    var list = Array.isArray(st.mistakes) ? st.mistakes : [];
+    var groups = (typeof ReviewBook !== 'undefined' && ReviewBook.groupMistakes)
+      ? ReviewBook.groupMistakes(list) : [];
+
+    function levelTitle(id) {
+      var lv = (global.LEVEL_MAP || {})[id];
+      return lv ? (lv.title || id) : id;
+    }
+
+    var body;
+    if (!groups.length) {
+      body = '<div class="mistakes-empty"><p>还没有记录错题。</p>' +
+        '<small>对局复盘后，失分点会按类型分组放在这里，方便重练同类局面。</small></div>';
+    } else {
+      body = groups.map(function (g) {
+        var ids = (typeof ReviewBook !== 'undefined' && ReviewBook.relatedLevelIds)
+          ? ReviewBook.relatedLevelIds(g.key) : [];
+        var levelBtns = ids.map(function (id) {
+          return '<button class="chip" data-act="mistakes-replay" data-id="' + esc(id) + '">' + esc(levelTitle(id)) + '</button>';
+        }).join('');
+        var items = g.items.map(function (m) {
+          var meta = [m.zone, m.moveNo ? ('第 ' + m.moveNo + ' 手') : ''].filter(Boolean).join(' · ');
+          return '<div class="mistake-item"><div class="mistake-text">' + esc(m.text || g.label) + '</div>' +
+            (meta ? '<small class="mistake-meta">' + esc(meta) + '</small>' : '') + '</div>';
+        }).join('');
+        return '<div class="mistake-group"><div class="mistake-head"><b>' + esc(g.label) + '</b><span>' + g.count + ' 条</span></div>' +
+          items + (levelBtns ? '<div class="chip-row">' + levelBtns + '</div>' : '') + '</div>';
+      }).join('');
+    }
+
+    return '<div class="screen has-tabbar">' +
+      '<div class="topbar sticky"><button class="icon-btn" data-act="mistakes-back" aria-label="返回">' + ICONS.back + '</button>' +
+      '<div class="topbar-title">错题复习</div><div class="topbar-sub">' + list.length + ' 条</div></div>' +
+      '<div class="mistakes-list">' + body + '</div></div>';
+  }
+  global.viewMistakes = viewMistakes;
 
   global.startReview = startReview;
   global.closeReview = closeReview;

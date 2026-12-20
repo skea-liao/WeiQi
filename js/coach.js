@@ -150,6 +150,48 @@
   }
 
   /**
+   * 落子前危险预判：只报高可信、初学者一眼能懂的三类——
+   * 自杀（禁着点）、送吃（连上原本只剩 1 气的块后仍 1 气）、被打吃（落子后己方块只剩 1 气）。
+   * 返回 null 表示安全；否则 { kind, text, lib, stones }。仅预警提示，不拦截落子。
+   */
+  function analyzeDanger(board, x, y, color, opts) {
+    opts = opts || {};
+    if (!Go.inBounds(board, x, y) || board[y][x]) return null;
+    var res = Go.play(board, x, y, color, { koPoint: opts.koPoint || null });
+    if (!res.ok) {
+      if (res.reason === 'suicide') {
+        return { kind: 'suicide', text: '这个点落子后没有气，是禁着点，换个有气的位置', lib: null, stones: 0 };
+      }
+      return null;
+    }
+    var own = Go.groupAt(res.board, x, y);
+    if (!own.color) return null;
+    if (own.liberties.length === 1) {
+      var before = adjacentGroups(board, x, y, color);
+      var joinedAtRisk = before.some(function (b) { return b.group.liberties.length === 1; });
+      var kind = joinedAtRisk ? 'sacrifice' : 'atari';
+      var text = kind === 'sacrifice'
+        ? '这手把只剩 1 气的棋连在一起，对方下一手就能提掉，先别送吃'
+        : '落子后这块棋只剩 1 口气，对方马上可以打吃，先想好怎么逃';
+      return { kind: kind, text: text, lib: own.liberties[0] || null, stones: own.stones.length };
+    }
+    return null;
+  }
+
+  var PHASE_LABELS = {
+    escape: '救出被打吃的棋', attack: '进攻对方的弱棋',
+    defense: '补强自己的棋', develop: '在开阔处展开'
+  };
+
+  /* 分步提示层级：direction=方向（区域），shape=形状/思路，coord=坐标落点（最底层，默认隐藏）。 */
+  function hintLayers(note) {
+    if (!note) return { direction: '', shape: '', coord: null };
+    var direction = note.zone || '';
+    var shape = (note.phase && PHASE_LABELS[note.phase]) || note.headline || '';
+    return { direction: direction, shape: shape, coord: note.keyPoint || null };
+  }
+
+  /**
    * 更严的真眼判定（只给讲稿用，不动 engine，避免影响死活与终局数子）。
    * engine 的 eyeAt 只看单点四邻，单颗子也会被算出「眼」；这里改为按空点连通区域判定：
    * 一个眼位区域的正交边界必须全是本色（或界外），对角按贴边 / 角放宽。
@@ -1324,6 +1366,8 @@
     detectPattern: detectPattern,
     diagnoseMove: diagnoseMove,
     diagnoseTimeline: diagnoseTimeline,
+    analyzeDanger: analyzeDanger,
+    hintLayers: hintLayers,
     clearDiagSessions: function () { diagSessions.clear(); }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -170,6 +170,12 @@
       return;
     }
 
+    /* 落子前危险预警（可开关，仅提示不拦截）：送吃 / 被打吃 / 自杀由引擎拦截的禁着点 */
+    if (gameStore.settings.dangerWarning !== false && typeof Coach !== 'undefined' && Coach.analyzeDanger) {
+      var danger = Coach.analyzeDanger(playSession.board, x, y, BLACK, { koPoint: playSession.koPoint });
+      if (danger) toast(danger.text, 2800);
+    }
+
     playSession.board = res.board;
     playSession.moves += 1;
     playSession.capturedTotal += res.captured.length;
@@ -524,6 +530,10 @@
     if (level.type !== 'quiz') rec.bestMoves = Math.min(rec.bestMoves || 99, moves);
     rec.at = Date.now();
     state.levels[level.id] = rec;
+    /* 同类错题重练通过：清除记录在该关名下的错题 */
+    if (typeof ReviewBook !== 'undefined' && state) {
+      state.mistakes = ReviewBook.removeLevelMistakes(state.mistakes || [], level.id);
+    }
     markLast({ screen: 'path' });
     saveState();
 
@@ -563,10 +573,24 @@
     );
   }
 
+  function recordLevelMistake(level) {
+    if (typeof ReviewBook === 'undefined' || !state) return;
+    state.mistakes = ReviewBook.mergeMistakes(state.mistakes || [], [{
+      levelId: level.id,
+      pattern: 'tag:' + level.tag,
+      label: level.tag,
+      moveNo: playSession ? (playSession.moves || 0) : 0,
+      text: level.goal || '',
+      at: Date.now()
+    }]);
+    saveState();
+  }
+
   function failLevel(level) {
     if (!playSession || playSession.result) return;
     playSession.result = 'fail';
     playSession.done = true;
+    recordLevelMistake(level);
     vibrate(80);
     showDialog(
       '<div class="sheet">' +
@@ -581,15 +605,7 @@
     );
   }
 
-  function showHint() {
-    var level = LEVEL_MAP[route.levelId];
-    if (playSession && playSession.kind === 'drill') { drillHint(level); return; }
-    if (!level || level.type === 'quiz') return;
-    var hints = level.hints || (level.hint ? [level.hint] : []);
-    if (!hints.length) return;
-    var idx = Math.min(playSession.moves, hints.length - 1);
-    var h = hints[idx];
-    var size = level.size || 9;
+  function placeHintRing(h, size) {
     var board = $('.board[data-play]');
     if (!board) return;
     var old = board.querySelector('.mark.ring');
@@ -601,10 +617,32 @@
     ring.style.width = cellPct(size, MARK_FACTOR.ring);
     ring.style.height = cellPct(size, MARK_FACTOR.ring);
     board.appendChild(ring);
-    toast(level.tip, 2600);
-    setTimeout(function () {
-      if (ring.parentNode) ring.parentNode.removeChild(ring);
-    }, 3200);
+    setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 3200);
+  }
+
+  function showHint() {
+    var level = LEVEL_MAP[route.levelId];
+    if (playSession && playSession.kind === 'drill') { drillHint(level); return; }
+    if (!level || level.type === 'quiz') return;
+    var hints = level.hints || (level.hint ? [level.hint] : []);
+    if (!hints.length) return;
+    var idx = Math.min(playSession.moves, hints.length - 1);
+    var h = hints[idx];
+    var size = level.size || 9;
+    /* 分步提示：方向 → 形状 → 坐标；前两层只给文字，最底层才在棋盘上标出落点 */
+    if (playSession.hintTier == null) playSession.hintTier = 0;
+    if (playSession.hintTier === 0) {
+      playSession.hintTier = 1;
+      toast('方向：先看目标——' + (level.goal || level.tip), 2600);
+      return;
+    }
+    if (playSession.hintTier === 1) {
+      playSession.hintTier = 2;
+      toast('形状：找与目标棋子相邻、能堵住气的点', 2600);
+      return;
+    }
+    placeHintRing(h, size);
+    toast('坐标：看棋盘上的标记点', 2600);
   }
 
   function levelMeta(id) {

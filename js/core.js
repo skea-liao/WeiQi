@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.8.4';
+  var APP_VERSION = '3.9.0';
   var BLACK = 1, WHITE = 2;
   var ICONS = {
     back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -61,6 +61,32 @@
       at: rec.at || Date.now()
     };
   }
+  function sanitizeMistakeEntry(m) {
+    if (!m || typeof m !== 'object') return null;
+    var coords = Array.isArray(m.coords) && m.coords.length === 2 &&
+      typeof m.coords[0] === 'number' && typeof m.coords[1] === 'number'
+      ? [m.coords[0], m.coords[1]] : null;
+    var levelId = typeof m.levelId === 'string' && m.levelId ? String(m.levelId).slice(0, 40) : '';
+    var pattern = typeof m.pattern === 'string' && m.pattern ? String(m.pattern).slice(0, 40) : '';
+    var label = typeof m.label === 'string' ? m.label.slice(0, 40) : '';
+    var zone = typeof m.zone === 'string' ? m.zone.slice(0, 20) : '';
+    var text = typeof m.text === 'string' ? m.text.slice(0, 120) : '';
+    var entry = {
+      id: typeof m.id === 'string' && m.id ? m.id : ('m' + Math.random().toString(36).slice(2, 8)),
+      levelId: levelId,
+      pattern: pattern,
+      label: label,
+      zone: zone,
+      moveNo: typeof m.moveNo === 'number' && isFinite(m.moveNo) ? Math.max(0, Math.floor(m.moveNo)) : 0,
+      text: text,
+      coords: coords,
+      reviewCount: typeof m.reviewCount === 'number' && m.reviewCount >= 0 ? Math.floor(m.reviewCount) : 0,
+      solved: m.solved === true,
+      at: typeof m.at === 'number' && isFinite(m.at) && m.at > 0 ? m.at : Date.now()
+    };
+    if (!entry.levelId && !entry.pattern && !entry.text) return null;
+    return entry;
+  }
   function loadState(obj) {
     try {
       if (obj === undefined) obj = Store.read(STORAGE_KEY, null);
@@ -77,7 +103,7 @@
       };
       out.weakness = obj.weakness && typeof obj.weakness === 'object' && !Array.isArray(obj.weakness) ? obj.weakness : {};
       out.mistakes = Array.isArray(obj.mistakes)
-        ? obj.mistakes.filter(function (m) { return m && typeof m === 'object'; }).slice(0, 100)
+        ? obj.mistakes.map(sanitizeMistakeEntry).filter(Boolean).slice(0, 100)
         : [];
 
       var lessons = {};
@@ -159,7 +185,8 @@
       v: 1,
       settings: {
         size: 9, difficulty: 'novice', coachMode: 'auto',
-        coachStrict: false, coachAutoReview: false
+        coachStrict: false, coachAutoReview: false,
+        dangerWarning: true, hintCoordHidden: true
       },
       records: [], routes: [], notes: [], current: null
     };
@@ -351,6 +378,8 @@
       out.settings.coachMode = st.coachMode === 'manual' ? 'manual' : 'auto';
       out.settings.coachStrict = st.coachStrict === true;
       out.settings.coachAutoReview = st.coachAutoReview === true;
+      out.settings.dangerWarning = st.dangerWarning !== false;
+      out.settings.hintCoordHidden = st.hintCoordHidden !== false;
       /* 分字段容错：任一字段清洗失败只丢该字段，绝不清空其它字段 */
       out.records = safeField(function () {
         var validObjects = Array.isArray(obj.records)
@@ -783,7 +812,7 @@
     html += '</div>';
     return html;
   }
-  var coachState = { viewNo: 0, latestNo: 0, open: false, ask: false, stuck: false, collapsed: false, wantOpen: false };
+  var coachState = { viewNo: 0, latestNo: 0, open: false, ask: false, stuck: false, collapsed: false, wantOpen: false, hintTier: 0 };
   var reviewState = { active: false, size: 5, timeline: [], index: 0, summary: null, keyPoint: null, alt: null, record: null, gid: '', rev: null, diagnose: null };
 
   /* ---- 全局暴露：定义从 app.js 的闭包迁出为全局共享，供功能域模块与 app.js 读取 ---- */

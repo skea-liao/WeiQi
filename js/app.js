@@ -550,6 +550,7 @@ resetRuntimeState();
         gameStore.records.filter(function (r) { return r.archived === true; }).length +
         gameStore.routes.filter(function (r) { return r.archived === true; }).length + ' 局') +
       row('me-records-trash', '回收站', reviewNoteIdsInTrash().length + ' 条') +
+      row('open-mistakes', '错题复习', (state.mistakes || []).length + ' 条待练') +
       row('me-export', '导出存档') +
       row('me-import', '导入存档') +
       '</div>' +
@@ -603,6 +604,7 @@ resetRuntimeState();
       case 'classic': html = reviewState.active ? viewReview() : viewClassic(); break;
       case 'classic-game': html = viewClassicGame(); break;
       case 'me': html = viewMe(); break;
+      case 'mistakes': html = global.viewMistakes(); break;
       default: html = viewHome();
     }
     $('#app').innerHTML = html;
@@ -708,6 +710,11 @@ resetRuntimeState();
         break;
       case 'coach-auto-review':
         gameStore.settings.coachAutoReview = btn.dataset.v === '1';
+        saveGameStore();
+        render();
+        break;
+      case 'danger-warning':
+        gameStore.settings.dangerWarning = btn.dataset.v === '1';
         saveGameStore();
         render();
         break;
@@ -1229,6 +1236,9 @@ resetRuntimeState();
         break;
 
       case 'open-level': openLevel(btn.dataset.id); break;
+      case 'open-mistakes': go('mistakes'); break;
+      case 'mistakes-back': go('me'); break;
+      case 'mistakes-replay': openLevel(btn.dataset.id); break;
       case 'replay-level': replayLevel(btn.dataset.id); break;
       case 'play-back':
         closeDialog();
@@ -1343,6 +1353,7 @@ resetRuntimeState();
         break;
       case 'coach-ask':
         coachState.ask = true;
+        coachState.hintTier = 0;
         coachState.open = false;
         renderCoachPanel();
         break;
@@ -1352,14 +1363,31 @@ resetRuntimeState();
       case 'coach-reveal':
         coachState.ask = false;
         coachState.open = true;
+        coachState.hintTier = 0;
         renderCoachPanel();
         var rv = coachAskTarget(currentCoachNote());
         if (rv) showKeyPoint(rv);
         break;
-      case 'coach-key':
+      case 'coach-key': {
         var ck = currentCoachNote();
-        if (ck && ck.keyPoint) showKeyPoint(ck.keyPoint);
+        if (!ck) break;
+        var layers = (typeof Coach !== 'undefined' && Coach.hintLayers)
+          ? Coach.hintLayers(ck)
+          : { direction: '', shape: '', coord: ck.keyPoint || null };
+        if (coachState.hintTier == null) coachState.hintTier = 0;
+        var coordAllowed = gameStore.settings.hintCoordHidden === false;
+        if (coachState.hintTier === 0) {
+          coachState.hintTier = 1;
+          toast('方向：' + (layers.direction || '先看局面要点'), 2400);
+        } else if (coachState.hintTier === 1) {
+          coachState.hintTier = 2;
+          toast('思路：' + (layers.shape || '找相邻的弱棋'), 2400);
+        } else if (layers.coord) {
+          if (coordAllowed) showKeyPoint(layers.coord);
+          else toast('坐标落点已隐藏；想直接看落点可在大厅设置打开坐标提示', 2400);
+        }
         break;
+      }
 
       case 'edit-name': {
         showDialog(

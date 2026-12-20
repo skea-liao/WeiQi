@@ -93,6 +93,11 @@
     }
 
     var captured = res.captured.length;
+    /* 手动方落子前危险预警（可开关，仅提示不拦截）：送吃 / 被打吃；自杀由引擎拦截 */
+    if (manual && gameStore.settings.dangerWarning !== false && typeof Coach !== 'undefined' && Coach.analyzeDanger) {
+      var danger = Coach.analyzeDanger(game.board, x, y, color, { koPoint: game.koPoint });
+      if (danger) toast(danger.text, 2800);
+    }
     var beforeBoard = game.board;
     game.board = res.board;
     game.moves.push([x, y]);
