@@ -718,6 +718,11 @@ resetRuntimeState();
         saveGameStore();
         render();
         break;
+      case 'hint-coord':
+        gameStore.settings.hintCoordHidden = btn.dataset.v !== '1';
+        saveGameStore();
+        render();
+        break;
       case 'game-start':
         startGame(gameStore.settings.size, gameStore.settings.difficulty);
         break;

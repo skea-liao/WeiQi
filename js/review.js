@@ -1355,6 +1355,8 @@
       '<button class="chip' + (s.coachAutoReview ? ' on' : '') + '" data-act="coach-auto-review" data-v="' + (s.coachAutoReview ? 0 : 1) + '">' + (s.coachAutoReview ? '开' : '关') + '</button></div>' +
       '<div class="setting-row"><div><b>落子危险预警</b><small>送吃、被打吃等明显危险时提醒，可关闭</small></div>' +
       '<button class="chip' + (s.dangerWarning !== false ? ' on' : '') + '" data-act="danger-warning" data-v="' + (s.dangerWarning !== false ? 0 : 1) + '">' + (s.dangerWarning !== false ? '开' : '关') + '</button></div>' +
+      '<div class="setting-row"><div><b>坐标落点提示</b><small>关闭后教练只给方向和思路，不直接标出落点</small></div>' +
+      '<button class="chip' + (s.hintCoordHidden === false ? ' on' : '') + '" data-act="hint-coord" data-v="' + (s.hintCoordHidden === false ? 1 : 0) + '">' + (s.hintCoordHidden === false ? '开' : '关') + '</button></div>' +
       '</div>' +
       '<button class="btn primary block lobby-start" data-act="game-start">开始对局</button>' +
       '<p class="fade-note">对局记录和设置保存在本机，不影响学习进度；历史对局请在底部「复盘」查看。</p>' +

@@ -552,6 +552,11 @@
     var latest = coachState.latestNo;
     var notes = (game && game._coachNotes) ? game._coachNotes : [];
     var n = (no > 0 && no <= notes.length) ? notes[no - 1] : null;
+    /* 切换讲稿（上一手/下一手/回到当前/记录跳转）时重置提示层级 */
+    if (coachState.tierNoteNo !== no) {
+      coachState.tierNoteNo = no;
+      coachState.hintTier = 0;
+    }
     var isAuto = gameStore.settings.coachMode === 'auto';
     var askPt = n ? coachAskTarget(n) : null;
 
