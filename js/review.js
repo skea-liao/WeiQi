@@ -809,14 +809,13 @@
       ? '<span class="rec-badge human">真人执白</span>' : '';
     var memoHtml = it.memo ? '<span class="rec-memo">' + esc(it.memo) + '</span>' : '';
     var check = selecting ? '<span class="rec-check' + (selected ? ' on' : '') + '" aria-hidden="true">✓</span>' : '';
-    var sgfBtn = '<span class="rec-sgf-btn" role="button" data-act="review-export-sgf" data-kind="' + it.kind + '" data-gid="' + esc(it.gid) + '">SGF</span>';
     var side;
     if (selecting) {
       side = '';
     } else if (archivedView) {
-      side = '<span class="rec-restore" role="button" data-act="review-restore" data-gid="' + esc(it.gid) + '">恢复</span>' + sgfBtn;
+      side = '<span class="rec-restore" role="button" data-act="review-restore" data-gid="' + esc(it.gid) + '">恢复</span>';
     } else {
-      side = '<span class="rec-memo-btn" role="button" data-act="review-memo-edit" data-gid="' + esc(it.gid) + '">✎</span>' + sgfBtn;
+      side = '<span class="rec-memo-btn" role="button" data-act="review-memo-edit" data-gid="' + esc(it.gid) + '">✎</span>';
     }
     return '<button class="record-row review-record-row' + (it.canReview ? '' : ' disabled') + (selected ? ' selected' : '') + '"' +
       ' data-act="' + rowAct + '" data-kind="' + it.kind + '" data-index="' + it.index + '"' +
