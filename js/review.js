@@ -390,6 +390,7 @@
             pattern: t.pattern || 'captured',
             label: typeof Coach.mistakePatternLabel === 'function' ? Coach.mistakePatternLabel(t.pattern) : '',
             zone: t.zone || '',
+            severity: t.severity === 'slow' ? 'slow' : 'mistake',
             moveNo: t.moveNo || 0,
             text: t.text || '',
             coords: Array.isArray(t.coords) ? t.coords : null,
@@ -1491,10 +1492,32 @@
       }).join('');
     }
 
+    var trendHtml = '';
+    if (typeof MistakeTrend !== 'undefined' && list.length) {
+      var trend = MistakeTrend.summarize(list, { batch: 10 });
+      if (trend.recentTotal > 0) {
+        var rows = trend.types.map(function (t) {
+          var arrow = t.trend === 'down' ? '↓' : (t.trend === 'up' ? '↑' : '—');
+          var prev = t.previous > 0 ? ' · 上批 ' + t.previous : '';
+          var sevParts = [];
+          if (t.clear) sevParts.push('明显失误 ' + t.clear);
+          if (t.slow) sevParts.push('可改进 ' + t.slow);
+          return '<div class="trend-row">' +
+            '<span class="trend-label">' + esc(t.label) + '</span>' +
+            '<span class="trend-count">' + arrow + ' 近期 ' + t.recent + prev + '</span>' +
+            (sevParts.length ? '<span class="trend-sev">' + sevParts.map(esc).join(' · ') + '</span>' : '') +
+            '</div>';
+        }).join('');
+        trendHtml = '<div class="mistake-trend">' +
+          '<div class="trend-head">失误趋势<small>近期 ' + trend.recentTotal + ' 条 · 明显失误 ' + trend.clearTotal +
+          ' · 可改进 ' + trend.slowTotal + '</small></div>' + rows + '</div>';
+      }
+    }
+
     return '<div class="screen has-tabbar">' +
       '<div class="topbar sticky"><button class="icon-btn" data-act="mistakes-back" aria-label="返回">' + ICONS.back + '</button>' +
       '<div class="topbar-title">错题复习</div><div class="topbar-sub">' + list.length + ' 条</div></div>' +
-      '<div class="mistakes-list">' + body + '</div></div>';
+      '<div class="mistakes-list">' + trendHtml + body + '</div></div>';
   }
   global.viewMistakes = viewMistakes;
 

@@ -37,6 +37,7 @@
       pattern: pattern,
       label: typeof e.label === 'string' ? e.label.slice(0, 40) : '',
       zone: typeof e.zone === 'string' ? e.zone.slice(0, 20) : '',
+      severity: e.severity === 'slow' ? 'slow' : (e.severity === 'mistake' ? 'mistake' : ''),
       moveNo: typeof e.moveNo === 'number' && isFinite(e.moveNo) ? Math.max(0, Math.floor(e.moveNo)) : 0,
       text: typeof e.text === 'string' ? e.text.slice(0, 120) : '',
       coords: coords,
@@ -69,6 +70,7 @@
         out[dup].at = e.at;
         if (e.text) out[dup].text = e.text;
         if (e.label) out[dup].label = e.label;
+        if (e.severity) out[dup].severity = e.severity;
       } else {
         e.reviewCount = (e.reviewCount || 0) + 1;
         out.push(e);

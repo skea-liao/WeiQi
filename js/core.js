@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'weiqi-first-step:v1';
-  var APP_VERSION = '3.11.0';
+  var APP_VERSION = '3.12.0';
   var BLACK = 1, WHITE = 2;
   var ICONS = {
     back: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -70,6 +70,7 @@
     var pattern = typeof m.pattern === 'string' && m.pattern ? String(m.pattern).slice(0, 40) : '';
     var label = typeof m.label === 'string' ? m.label.slice(0, 40) : '';
     var zone = typeof m.zone === 'string' ? m.zone.slice(0, 20) : '';
+    var severity = m.severity === 'slow' ? 'slow' : (m.severity === 'mistake' ? 'mistake' : '');
     var text = typeof m.text === 'string' ? m.text.slice(0, 120) : '';
     var entry = {
       id: typeof m.id === 'string' && m.id ? m.id : ('m' + Math.random().toString(36).slice(2, 8)),
@@ -77,6 +78,7 @@
       pattern: pattern,
       label: label,
       zone: zone,
+      severity: severity,
       moveNo: typeof m.moveNo === 'number' && isFinite(m.moveNo) ? Math.max(0, Math.floor(m.moveNo)) : 0,
       text: text,
       coords: coords,

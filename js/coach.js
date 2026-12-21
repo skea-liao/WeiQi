@@ -1363,6 +1363,7 @@
     zoneName: zoneName,
     coordName: coordName,
     patternLabel: patternLabel,
+    mistakePatternLabel: mistakePatternLabel,
     detectPattern: detectPattern,
     diagnoseMove: diagnoseMove,
     diagnoseTimeline: diagnoseTimeline,
