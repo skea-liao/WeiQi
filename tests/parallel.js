@@ -9,7 +9,7 @@ var cp = require('child_process');
 var path = require('path');
 
 var root = path.join(__dirname, '..');
-var SCRIPTS = ['run', 'app-flow', 'coach-flow', 'diagnose-flow', 'save-flow', 'cloudsync-flow', 'tree-flow', 'classic-flow', 'review-note-flow', 'review-archive-flow', 'review-book-flow', 'mistake-trend-flow', 'sgf-flow', 'sgf-batch-flow'];
+var SCRIPTS = ['run', 'app-flow', 'coach-flow', 'diagnose-flow', 'save-flow', 'cloudsync-flow', 'tree-flow', 'classic-flow', 'review-note-flow', 'review-archive-flow', 'review-book-flow', 'mistakes-flow', 'mistake-trend-flow', 'sgf-flow', 'sgf-batch-flow'];
 
 function runOne(name) {
   return new Promise(function (resolve) {

@@ -604,7 +604,7 @@ resetRuntimeState();
       case 'classic': html = reviewState.active ? viewReview() : viewClassic(); break;
       case 'classic-game': html = viewClassicGame(); break;
       case 'me': html = viewMe(); break;
-      case 'mistakes': html = global.viewMistakes(); break;
+      case 'mistakes': html = typeof window.viewMistakes === 'function' ? window.viewMistakes() : ''; break;
       default: html = viewHome();
     }
     $('#app').innerHTML = html;
