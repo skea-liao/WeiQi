@@ -344,7 +344,7 @@ resetRuntimeState();
     downloadSave(blob, name);
   }
 
-  function downloadSave(blob, name) {
+  function downloadSave(blob, name, label) {
     var ok = false;
     try {
       if (blob && typeof URL !== 'undefined' && URL.createObjectURL) {
@@ -359,7 +359,7 @@ resetRuntimeState();
         ok = true;
       }
     } catch (e) { ok = false; }
-    toast(ok ? '已导出存档 JSON' : '已生成存档文本');
+    toast(ok ? ('已导出' + (label || '存档 JSON')) : '已生成存档文本');
   }
 
   function importText(text) {
@@ -969,6 +969,27 @@ resetRuntimeState();
       case 'review-memo-edit':
         openReviewMemoDialog(btn.dataset.gid || '');
         break;
+      case 'review-export-sgf': {
+        var sgfGid = btn.dataset.gid || '';
+        var sgfRec = null;
+        for (var ri = 0; ri < gameStore.records.length; ri++) {
+          if (gameStore.records[ri] && gameStore.records[ri].gid === sgfGid) { sgfRec = gameStore.records[ri]; break; }
+        }
+        if (!sgfRec) {
+          for (var ui = 0; ui < gameStore.routes.length; ui++) {
+            if (gameStore.routes[ui] && gameStore.routes[ui].gid === sgfGid) { sgfRec = gameStore.routes[ui]; break; }
+          }
+        }
+        if (!sgfRec) { toast('未找到该记录'); break; }
+        if (typeof SGF === 'undefined' || !SGF.encode) { toast('SGF 导出暂不可用'); break; }
+        var sgfNotes = typeof notesForGame === 'function' ? notesForGame(sgfGid) : [];
+        var sgfText = SGF.encode(sgfRec, sgfNotes);
+        try { window.__weiqiSgfText = sgfText; } catch (e) {}
+        var sgfBlob = null;
+        try { sgfBlob = new Blob([sgfText], { type: 'application/x-go-sgf' }); } catch (e) {}
+        downloadSave(sgfBlob, (sgfGid || 'game') + '.sgf', ' SGF 棋谱');
+        break;
+      }
       case 'review-memo-save': {
         var memoInput = $('#review-memo-input');
         var memoGid = btn.dataset.gid || '';
