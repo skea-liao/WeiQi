@@ -82,6 +82,17 @@ t('字符转义：反斜杠与右括号在评论中被转义', function () {
   assert.ok(sgf.indexOf('C[a\\]b\\\\c]') >= 0);
 });
 
+t('合集编码：多条记录拼成多个 GameTree，顺序与表头保留', function () {
+  var many = SGF.encodeMany([{ rec: gameRec, notes: gameNotes }, { rec: routeRec, notes: [] }]);
+  var trees = many.match(/\(/g) || [];
+  assert.strictEqual(trees.length, 2, '合集应包含两个 GameTree');
+  assert.ok(many.indexOf('SZ[9]') >= 0 && many.indexOf('SZ[13]') >= 0, '两条记录的棋盘尺寸都应保留');
+  assert.ok(many.indexOf(';B[ee]') >= 0, '首局手坐标应保留');
+  assert.ok(many.indexOf(';B[dd]') >= 0, '次局手坐标应保留');
+  assert.strictEqual(SGF.encodeMany([]), '', '空选择应返回空文本');
+  assert.strictEqual(SGF.encodeMany([null]), '', '空条目应被跳过');
+});
+
 t('JSON 存档往返：记录字段完整保留，导入校验通过', function () {
   var payload = Store.buildExport(
     { name: '测试棋', lessons: {}, levels: {}, stats: {}, mistakes: [] },

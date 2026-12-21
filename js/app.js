@@ -344,7 +344,7 @@ resetRuntimeState();
     downloadSave(blob, name);
   }
 
-  function downloadSave(blob, name) {
+  function downloadSave(blob, name, label) {
     var ok = false;
     try {
       if (blob && typeof URL !== 'undefined' && URL.createObjectURL) {
@@ -359,7 +359,7 @@ resetRuntimeState();
         ok = true;
       }
     } catch (e) { ok = false; }
-    toast(ok ? '已导出存档 JSON' : '已生成存档文本');
+    toast(ok ? ('已导出' + (label || '存档 JSON')) : '已生成存档文本');
   }
 
   function importText(text) {
@@ -954,6 +954,18 @@ resetRuntimeState();
         var archivedCount = archiveSelectedReviewRecords();
         if (archivedCount > 0) toast('已归档 ' + archivedCount + ' 局，复盘列表不再显示');
         render();
+        break;
+      }
+      case 'review-export-sgf-selected': {
+        var bundle = typeof selectedSgfCollection === 'function'
+          ? selectedSgfCollection() : { text: '', count: 0, missing: [] };
+        if (!bundle.count) { toast('请先勾选要导出的复盘记录'); break; }
+        var sgfText = bundle.text;
+        try { window.__weiqiSgfText = sgfText; } catch (e2) {}
+        var sgfName = 'weiqi-review-' + new Date().toISOString().slice(0, 10) + '-' + bundle.count + '.sgf';
+        var sgfBlob = null;
+        try { if (typeof Blob !== 'undefined') sgfBlob = new Blob([sgfText], { type: 'application/x-go-sgf' }); } catch (e) {}
+        downloadSave(sgfBlob, sgfName, 'SGF 棋谱合集');
         break;
       }
       case 'me-records-archive':

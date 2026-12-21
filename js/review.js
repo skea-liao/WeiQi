@@ -90,6 +90,21 @@
     return reviewSelectedGids.slice();
   }
 
+  /* 批量勾选导出：把选中记录编码为多 GameTree 的 SGF 合集；找不到的 gid 计入 missing 跳过 */
+  function selectedSgfCollection() {
+    var gids = getReviewSelectedGids();
+    var entries = [];
+    var missing = [];
+    gids.forEach(function (gid) {
+      var target = findReviewRecord(gid);
+      if (!target) { missing.push(gid); return; }
+      entries.push({ rec: target.rec, notes: notesForGame(gid) });
+    });
+    var text = entries.length && typeof SGF !== 'undefined' && SGF.encodeMany
+      ? SGF.encodeMany(entries) : '';
+    return { text: text, count: entries.length, missing: missing };
+  }
+
   function setReviewRecordMemo(gid, text) {
     var target = findReviewRecord(gid);
     if (!target) return false;
@@ -989,6 +1004,7 @@
     var selectActions = (!archivedView && reviewArchiveMode) ?
       '<div class="review-select-actions">' +
       '<button class="btn ghost" data-act="review-select-all">' + (allSelected ? '取消全选' : '全选') + '</button>' +
+      '<button class="btn ghost" data-act="review-export-sgf-selected"' + (selectedCount ? '' : ' disabled') + '>导出 SGF（' + selectedCount + '）</button>' +
       '<button class="btn primary" data-act="review-archive-selected"' + (selectedCount ? '' : ' disabled') + '>归档所选（' + selectedCount + '）</button>' +
       '</div>' : '';
 
@@ -1511,6 +1527,7 @@
   global.archiveSelectedReviewRecords = archiveSelectedReviewRecords;
   global.getReviewHubItems = getReviewHubItems;
   global.getReviewSelectedGids = getReviewSelectedGids;
+  global.selectedSgfCollection = selectedSgfCollection;
   global.reviewStoneHtml = reviewStoneHtml;
   global.reviewNoteRowHtml = reviewNoteRowHtml;
   global.reviewMoveNotesHtml = reviewMoveNotesHtml;

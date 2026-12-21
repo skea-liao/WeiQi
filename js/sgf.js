@@ -122,5 +122,14 @@
     return '(' + props.join(' ') + nodes.join('') + ')';
   }
 
-  global.SGF = { encode: encode, coord: coord, escapeText: escapeText };
+  /* entries: [{ rec, notes }]；多条记录拼成标准 SGF 合集（多个 GameTree 顺序串联） */
+  function encodeMany(entries) {
+    var trees = (entries || []).map(function (entry) {
+      if (!entry) return '';
+      return encode(entry.rec, entry.notes);
+    }).filter(Boolean);
+    return trees.join('\n');
+  }
+
+  global.SGF = { encode: encode, encodeMany: encodeMany, coord: coord, escapeText: escapeText };
 })(typeof window !== 'undefined' ? window : globalThis);
