@@ -52,6 +52,7 @@
         records: Array.isArray(game.records) ? game.records : [],
         routes: Array.isArray(game.routes) ? game.routes : [],
         notes: Array.isArray(game.notes) ? game.notes : [],
+        templates: Array.isArray(game.templates) ? game.templates : [],
         settings: game.settings && typeof game.settings === 'object' ? game.settings : {},
         current: game.current || null
       }

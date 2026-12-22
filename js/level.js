@@ -530,9 +530,10 @@
     if (level.type !== 'quiz') rec.bestMoves = Math.min(rec.bestMoves || 99, moves);
     rec.at = Date.now();
     state.levels[level.id] = rec;
-    /* 同类错题重练通过：清除记录在该关名下的错题 */
+    /* 同类错题重练通过：按关卡与类型自动清除未掌握条目；手动已掌握条目保留 */
     if (typeof ReviewBook !== 'undefined' && state) {
-      state.mistakes = ReviewBook.removeLevelMistakes(state.mistakes || [], level.id);
+      var clearPattern = level.tag ? 'tag:' + level.tag : '';
+      state.mistakes = ReviewBook.clearPassedMistakes(state.mistakes || [], level.id, clearPattern);
     }
     markLast({ screen: 'path' });
     saveState();

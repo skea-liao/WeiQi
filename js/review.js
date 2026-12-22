@@ -1462,7 +1462,9 @@
   /* 错题复习列表：按类型分组，每组关联同类练习关卡；纯展示，交互走 app.js 动作 */
   function viewMistakes() {
     var st = global.state || {};
-    var list = Array.isArray(st.mistakes) ? st.mistakes : [];
+    var all = Array.isArray(st.mistakes) ? st.mistakes : [];
+    var list = all.filter(function (m) { return !m.solved; });
+    var mastered = all.filter(function (m) { return m.solved; });
     var groups = (typeof ReviewBook !== 'undefined' && ReviewBook.groupMistakes)
       ? ReviewBook.groupMistakes(list) : [];
 
@@ -1471,8 +1473,19 @@
       return lv ? (lv.title || id) : id;
     }
 
+    function itemHtml(m, g, masteredFlag) {
+      var meta = [m.zone, m.moveNo ? ('第 ' + m.moveNo + ' 手') : ''].filter(Boolean).join(' · ');
+      var action = masteredFlag
+        ? '<button class="chip" data-act="mistakes-unmastered" data-id="' + esc(m.id) + '">移回待练</button>'
+        : '<button class="chip" data-act="mistakes-mastered" data-id="' + esc(m.id) + '">标记已掌握</button>';
+      return '<div class="mistake-item' + (masteredFlag ? ' mastered' : '') + '">' +
+        '<div class="mistake-text">' + esc(m.text || (g && g.label) || '') + '</div>' +
+        (meta ? '<small class="mistake-meta">' + esc(meta) + '</small>' : '') +
+        '<div class="chip-row">' + action + '</div></div>';
+    }
+
     var body;
-    if (!groups.length) {
+    if (!groups.length && !mastered.length) {
       body = '<div class="mistakes-empty"><p>还没有记录错题。</p>' +
         '<small>对局复盘后，失分点会按类型分组放在这里，方便重练同类局面。</small></div>';
     } else {
@@ -1482,14 +1495,15 @@
         var levelBtns = ids.map(function (id) {
           return '<button class="chip" data-act="mistakes-replay" data-id="' + esc(id) + '">' + esc(levelTitle(id)) + '</button>';
         }).join('');
-        var items = g.items.map(function (m) {
-          var meta = [m.zone, m.moveNo ? ('第 ' + m.moveNo + ' 手') : ''].filter(Boolean).join(' · ');
-          return '<div class="mistake-item"><div class="mistake-text">' + esc(m.text || g.label) + '</div>' +
-            (meta ? '<small class="mistake-meta">' + esc(meta) + '</small>' : '') + '</div>';
-        }).join('');
+        var items = g.items.map(function (m) { return itemHtml(m, g, false); }).join('');
         return '<div class="mistake-group"><div class="mistake-head"><b>' + esc(g.label) + '</b><span>' + g.count + ' 条</span></div>' +
           items + (levelBtns ? '<div class="chip-row">' + levelBtns + '</div>' : '') + '</div>';
       }).join('');
+      if (mastered.length) {
+        var masteredItems = mastered.map(function (m) { return itemHtml(m, null, true); }).join('');
+        body += '<div class="mistake-group mastered-group"><div class="mistake-head"><b>已掌握</b><span>' +
+          mastered.length + ' 条</span></div>' + masteredItems + '</div>';
+      }
     }
 
     var trendHtml = '';
@@ -1516,7 +1530,7 @@
 
     return '<div class="screen has-tabbar">' +
       '<div class="topbar sticky"><button class="icon-btn" data-act="mistakes-back" aria-label="返回">' + ICONS.back + '</button>' +
-      '<div class="topbar-title">错题复习</div><div class="topbar-sub">' + list.length + ' 条</div></div>' +
+      '<div class="topbar-title">错题复习</div><div class="topbar-sub">' + all.length + ' 条</div></div>' +
       '<div class="mistakes-list">' + trendHtml + body + '</div></div>';
   }
   global.viewMistakes = viewMistakes;

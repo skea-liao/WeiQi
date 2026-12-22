@@ -36,11 +36,12 @@ t('错题合并：同关卡+类型+坐标去重，复习次数累加', function 
   assert.equal(list[0].at, 2);
 });
 
-t('错题合并：已清除(solved)条目不回写', function () {
-  var old = [{ levelId: 'p-escape', pattern: 'captured', coords: [0, 0], solved: true, at: 1 }];
+t('错题合并：手动已掌握(solved)条目保留，不被新记录顶回待练', function () {
+  var old = [{ id: 'm1', levelId: 'p-escape', pattern: 'captured', coords: [0, 0], solved: true, at: 1 }];
   var list = RB.mergeMistakes(old, [{ levelId: 'x', pattern: 'captured', coords: [2, 2], at: 2 }]);
-  assert.equal(list.length, 1);
-  assert.equal(list[0].levelId, 'x');
+  assert.equal(list.length, 2);
+  assert.equal(list[0].solved, true);
+  assert.equal(list[1].levelId, 'x');
 });
 
 t('分组：按模式聚合，数量降序，组内时间倒序', function () {
@@ -72,6 +73,28 @@ t('清除关卡错题：removeLevelMistakes 只删指定关卡', function () {
   var rest = RB.removeLevelMistakes(list, 'p-escape');
   assert.equal(rest.length, 1);
   assert.equal(rest[0].levelId, 'p-capture-one');
+});
+
+t('过关自动清除：按关卡或类型清除未掌握，手动已掌握保留', function () {
+  var list = [
+    { id: 'a', levelId: 'p-escape', pattern: 'tag:逃子', coords: [0, 0], solved: false },
+    { id: 'b', levelId: 'p-capture-one', pattern: 'missed-atari', coords: [1, 1], solved: false },
+    { id: 'c', levelId: 'p-escape', pattern: 'tag:逃子', coords: [2, 2], solved: true }
+  ];
+  var rest = RB.clearPassedMistakes(list, 'p-escape', 'tag:逃子');
+  assert.equal(rest.length, 2);
+  assert.equal(rest[0].id, 'b');
+  assert.equal(rest[1].id, 'c');
+});
+
+t('标记已掌握 / 取消掌握：只影响指定条目 id', function () {
+  var list = [{ id: 'a', solved: false }, { id: 'b', solved: false }];
+  var m = RB.setMastered(list, 'a', true);
+  assert.equal(m[0].solved, true);
+  assert.equal(m[1].solved, false);
+  var back = RB.setMastered(m, 'a', false);
+  assert.equal(back[0].solved, false);
+  assert.equal(back[1].solved, false);
 });
 
 function boardWith(stones, size) {

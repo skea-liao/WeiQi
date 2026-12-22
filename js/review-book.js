@@ -54,10 +54,11 @@
       !!a.coords && !!b.coords && a.coords[0] === b.coords[0] && a.coords[1] === b.coords[1];
   }
 
-  /* 合并新错题：同关卡 + 同类型 + 同坐标视为重复，累加复习次数；已清除的不再回写。 */
+  /* 合并新错题：同关卡 + 同类型 + 同坐标视为重复，累加复习次数；
+   * 手动标记已掌握（solved）的条目保留在列表，不被新合并覆盖或清除。 */
   function mergeMistakes(list, entries, cap) {
     cap = cap || 100;
-    var out = (list || []).filter(function (x) { return !x.solved; }).slice();
+    var out = (list || []).slice();
     (entries || []).forEach(function (raw) {
       var e = normalizeEntry(raw);
       if (!e) return;
@@ -66,6 +67,7 @@
         if (sameEntry(out[i], e)) { dup = i; break; }
       }
       if (dup >= 0) {
+        if (out[dup].solved) return; /* 已掌握条目不被新记录顶回待练 */
         out[dup].reviewCount = (out[dup].reviewCount || 0) + 1;
         out[dup].at = e.at;
         if (e.text) out[dup].text = e.text;
@@ -121,11 +123,35 @@
     return (list || []).filter(function (e) { return e.levelId !== levelId; });
   }
 
+  /* 过关自动清除（双保险之一）：按关卡 id 或错题类型清除未掌握条目；
+   * 手动标记已掌握（solved=true）的条目保留在列表，不被自动清除。 */
+  function clearPassedMistakes(list, levelId, pattern) {
+    return (list || []).filter(function (e) {
+      if (e.solved) return true;
+      if (levelId && e.levelId === levelId) return false;
+      if (pattern && e.pattern === pattern) return false;
+      return true;
+    });
+  }
+
+  /* 手动标记 / 取消已掌握（双保险之二：已掌握条目独立保留，不参与自动清除）。 */
+  function setMastered(list, id, mastered) {
+    return (list || []).map(function (e) {
+      if (e.id !== id) return e;
+      var copy = {};
+      for (var k in e) { if (Object.prototype.hasOwnProperty.call(e, k)) copy[k] = e[k]; }
+      copy.solved = mastered === true;
+      return copy;
+    });
+  }
+
   global.ReviewBook = {
     mergeMistakes: mergeMistakes,
     groupMistakes: groupMistakes,
     relatedLevelIds: relatedLevelIds,
     removeLevelMistakes: removeLevelMistakes,
+    clearPassedMistakes: clearPassedMistakes,
+    setMastered: setMastered,
     levelIdsByTag: levelIdsByTag,
     labelOf: labelOf,
     normalizeEntry: normalizeEntry

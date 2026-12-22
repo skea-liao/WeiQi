@@ -318,6 +318,8 @@ resetRuntimeState();
   var bootSyncPending = false;
   /* 进入复盘前暂存的实战对局，退出复盘时还原 */
   var liveGameBeforeReview = null;
+  /* 识谱编辑器草稿：matrix / original 基线 / 撤销栈 / 工具 / 移动选中点 */
+  var templateDraft = null;
 
   function exportSave() {
     var text = JSON.stringify(Store.buildExport(state, gameStore));
@@ -567,6 +569,223 @@ resetRuntimeState();
       '</div>';
   }
 
+  /* ---------------- 识谱模板编辑器 ---------------- */
+
+  function freshDraft(size) {
+    var matrix = BoardScan.emptyMatrix(size);
+    return {
+      templateId: null,
+      size: size,
+      matrix: matrix,
+      original: BoardScan.cloneMatrix(matrix),
+      history: [],
+      tool: 'black',
+      selected: null,
+      imageUrl: '',
+      name: '',
+      note: ''
+    };
+  }
+
+  function draftPushHistory() {
+    templateDraft.history.push(BoardScan.cloneMatrix(templateDraft.matrix));
+    if (templateDraft.history.length > 50) templateDraft.history.shift();
+  }
+
+  function draftApplyCell(x, y) {
+    var d = templateDraft;
+    var cell = d.matrix[y][x];
+    if (d.tool === 'move') {
+      if (d.selected) {
+        var sx = d.selected.x, sy = d.selected.y;
+        var src = d.matrix[sy][sx];
+        if (sx === x && sy === y) { d.selected = null; return; }
+        draftPushHistory();
+        d.matrix[y][x] = { color: src.color, pending: false, confidence: 1 };
+        d.matrix[sy][sx] = { color: 0, pending: false, confidence: 0 };
+        d.selected = null;
+      } else if (cell.color) {
+        d.selected = { x: x, y: y };
+      }
+      return;
+    }
+    draftPushHistory();
+    if (d.tool === 'black') {
+      cell.color = BLACK; cell.pending = false; cell.confidence = 1;
+    } else if (d.tool === 'white') {
+      cell.color = WHITE; cell.pending = false; cell.confidence = 1;
+    } else {
+      cell.color = 0; cell.pending = false; cell.confidence = 0;
+    }
+  }
+
+  function draftUndo() {
+    if (!templateDraft.history.length) { toast('没有可撤销的操作'); return; }
+    templateDraft.matrix = templateDraft.history.pop();
+    templateDraft.selected = null;
+  }
+
+  function draftReset() {
+    templateDraft.matrix = BoardScan.cloneMatrix(templateDraft.original);
+    templateDraft.history = [];
+    templateDraft.selected = null;
+  }
+
+  function draftClear() {
+    draftPushHistory();
+    templateDraft.matrix = BoardScan.emptyMatrix(templateDraft.size);
+    templateDraft.selected = null;
+  }
+
+  function cellHtml(cell, x, y) {
+    var inner, cls = 'template-cell';
+    if (cell.color === BLACK) inner = '<span class="stone-dot b">●</span>';
+    else if (cell.color === WHITE) inner = '<span class="stone-dot w">○</span>';
+    else if (cell.pending) inner = '<span class="stone-dot pending">？</span>';
+    else inner = '<span class="stone-dot empty">·</span>';
+    if (templateDraft.tool === 'move' && templateDraft.selected &&
+        templateDraft.selected.x === x && templateDraft.selected.y === y) cls += ' selected';
+    return '<button class="' + cls + '" data-act="template-cell" data-x="' + x + '" data-y="' + y + '">' + inner + '</button>';
+  }
+
+  function viewTemplateEdit() {
+    var d = templateDraft || freshDraft(9);
+    var sizeChips = Templates.SIZES.map(function (s) {
+      return '<button class="chip' + (d.size === s ? ' on' : '') + '" data-act="template-size" data-size="' + s + '">' + s + ' 路</button>';
+    }).join('');
+    var toolDefs = [['black', '黑子'], ['white', '白子'], ['erase', '删除'], ['move', '移动']];
+    var toolChips = toolDefs.map(function (t) {
+      return '<button class="chip' + (d.tool === t[0] ? ' on' : '') + '" data-act="template-tool" data-tool="' + t[0] + '">' + t[1] + '</button>';
+    }).join('');
+    var cells = [];
+    for (var y = 0; y < d.size; y++) {
+      for (var x = 0; x < d.size; x++) cells.push(cellHtml(d.matrix[y][x], x, y));
+    }
+    var photo = d.imageUrl ? '<img class="template-photo" src="' + esc(d.imageUrl) + '" alt="棋盘照片">' : '';
+    return '<div class="screen has-tabbar">' +
+      '<div class="topbar"><button class="icon-btn" data-act="template-back" aria-label="返回">' + ICONS.back + '</button>' +
+      '<div class="topbar-title">识谱摆棋</div></div>' +
+      '<div class="chip-row">' + sizeChips + '</div>' +
+      '<div class="chip-row">' + toolChips + '</div>' +
+      photo +
+      '<input type="file" id="template-image-file" accept="image/*" capture="environment" hidden>' +
+      '<div class="chip-row"><button class="chip" data-act="template-pick-image">拍照 / 上传照片</button></div>' +
+      '<div class="template-board" style="grid-template-columns:repeat(' + d.size + ',1fr)">' + cells.join('') + '</div>' +
+      '<div class="chip-row">' +
+      '<button class="chip" data-act="template-undo">撤销</button>' +
+      '<button class="chip" data-act="template-reset">恢复原始识别</button>' +
+      '<button class="chip" data-act="template-clear">清空棋盘</button>' +
+      '</div>' +
+      '<div class="template-form">' +
+      '<input id="template-name-input" class="name-input" maxlength="20" placeholder="模板名称" value="' + esc(d.name) + '">' +
+      '<textarea id="template-note-input" class="note-textarea" rows="3" maxlength="120" placeholder="备注（可选）">' + esc(d.note) + '</textarea>' +
+      '</div>' +
+      '<div class="sheet-actions"><button class="btn primary block" data-act="template-save">保存为固定模板</button></div>' +
+      '</div>';
+  }
+
+  function templateSectionHtml() {
+    var list = gameStore.templates || [];
+    if (!list.length) return '';
+    var cards = list.map(function (t) {
+      var black = [], white = [];
+      (t.setup || []).forEach(function (s) {
+        if (s[0] === BLACK) black.push([s[1] - 1, s[2] - 1]);
+        else white.push([s[1] - 1, s[2] - 1]);
+      });
+      var thumb = boardHTML({ size: t.size, black: black, white: white, fig: true, mini: true });
+      return '<div class="classic-card template-card">' +
+        '<button class="template-open-btn" data-act="template-open" data-id="' + esc(t.id) + '">' +
+        '<div class="classic-thumb">' + thumb + '</div>' +
+        '<div class="classic-info"><b>' + esc(t.name) + '</b>' +
+        (t.note ? '<small>' + esc(t.note) + '</small>' : '') +
+        '<span class="classic-meta">' + t.size + ' 路 · 自定义模板</span></div>' +
+        '<span class="classic-go">对弈</span></button>' +
+        '<div class="template-card-actions"><button class="chip" data-act="template-delete" data-id="' + esc(t.id) + '">删除</button></div>' +
+        '</div>';
+    }).join('');
+    return '<div class="section-title"><h2>我的模板</h2></div><div class="classic-list">' + cards + '</div>';
+  }
+  window.templateSectionHtml = templateSectionHtml;
+
+  function saveTemplate() {
+    var nameInput = $('#template-name-input');
+    var noteInput = $('#template-note-input');
+    var d = templateDraft;
+    d.name = nameInput ? nameInput.value : '';
+    d.note = noteInput ? noteInput.value : '';
+    var setup = BoardScan.matrixToSetup(d.matrix);
+    var res = Templates.validateTemplate({ name: d.name, note: d.note, size: d.size, setup: setup });
+    if (!res.ok) { toast(res.reason); return; }
+    var tpl = res.template;
+    var list = (gameStore.templates || []).slice();
+    if (d.templateId) {
+      var idx = -1;
+      for (var i = 0; i < list.length; i++) { if (list[i].id === d.templateId) { idx = i; break; } }
+      if (idx >= 0) list[idx] = tpl; else list.push(tpl);
+    } else {
+      list.push(tpl);
+    }
+    gameStore.templates = list;
+    saveGameStore();
+    templateDraft = null;
+    go('classic');
+    toast('模板已保存，可在经典页选择开局');
+  }
+
+  function startTemplateById(id) {
+    var tpl = null;
+    var list = gameStore.templates || [];
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { tpl = list[i]; break; } }
+    if (typeof window.startTemplateGame === 'function') window.startTemplateGame(tpl);
+    else go('classic');
+  }
+
+  function deleteTemplate(id) {
+    gameStore.templates = (gameStore.templates || []).filter(function (x) { return x.id !== id; });
+    saveGameStore();
+    render();
+    toast('模板已删除');
+  }
+
+  function recognizeTemplateImage(file) {
+    if (typeof FileReader === 'undefined' || typeof Image === 'undefined') { toast('当前环境不支持图片识别'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var S = 128;
+          var canvas = document.createElement('canvas');
+          canvas.width = S; canvas.height = S;
+          var ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, S, S);
+          var data = ctx.getImageData(0, 0, S, S).data;
+          var grid = [];
+          for (var y = 0; y < S; y++) {
+            var row = [];
+            for (var x = 0; x < S; x++) {
+              var i = (y * S + x) * 4;
+              row.push({ r: data[i], g: data[i + 1], b: data[i + 2] });
+            }
+            grid.push(row);
+          }
+          templateDraft.matrix = BoardScan.scanGrid(grid, templateDraft.size);
+          templateDraft.original = BoardScan.cloneMatrix(templateDraft.matrix);
+          templateDraft.history = [];
+          templateDraft.selected = null;
+          templateDraft.imageUrl = (typeof URL !== 'undefined' && URL.createObjectURL) ? URL.createObjectURL(file) : '';
+        } catch (err) {
+          toast('图片识别失败，请手动摆棋');
+        }
+        render();
+      };
+      img.onerror = function () { toast('图片读取失败，请手动摆棋'); };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
   /* ---------------- 渲染与事件 ---------------- */
 
   function renderTabbar() {
@@ -605,6 +824,7 @@ resetRuntimeState();
       case 'classic-game': html = viewClassicGame(); break;
       case 'me': html = viewMe(); break;
       case 'mistakes': html = typeof window.viewMistakes === 'function' ? window.viewMistakes() : ''; break;
+      case 'template-edit': html = viewTemplateEdit(); break;
       default: html = viewHome();
     }
     $('#app').innerHTML = html;
@@ -1256,6 +1476,55 @@ resetRuntimeState();
       case 'open-mistakes': go('mistakes'); break;
       case 'mistakes-back': go('me'); break;
       case 'mistakes-replay': openLevel(btn.dataset.id); break;
+      case 'mistakes-mastered':
+        if (typeof ReviewBook !== 'undefined') {
+          state.mistakes = ReviewBook.setMastered(state.mistakes || [], btn.dataset.id, true);
+          saveState(); render();
+        }
+        break;
+      case 'mistakes-unmastered':
+        if (typeof ReviewBook !== 'undefined') {
+          state.mistakes = ReviewBook.setMastered(state.mistakes || [], btn.dataset.id, false);
+          saveState(); render();
+        }
+        break;
+      case 'template-add':
+        templateDraft = freshDraft(9);
+        go('template-edit');
+        break;
+      case 'template-back':
+        templateDraft = null;
+        go('classic');
+        break;
+      case 'template-size': {
+        var newSize = Number(btn.dataset.size) || 9;
+        templateDraft.size = newSize;
+        templateDraft.matrix = BoardScan.emptyMatrix(newSize);
+        templateDraft.original = BoardScan.cloneMatrix(templateDraft.matrix);
+        templateDraft.history = [];
+        templateDraft.selected = null;
+        render();
+        break;
+      }
+      case 'template-tool':
+        templateDraft.tool = btn.dataset.tool;
+        render();
+        break;
+      case 'template-pick-image': {
+        var fileInput = $('#template-image-file');
+        if (fileInput) fileInput.click();
+        break;
+      }
+      case 'template-cell':
+        draftApplyCell(Number(btn.dataset.x), Number(btn.dataset.y));
+        render();
+        break;
+      case 'template-undo': draftUndo(); render(); break;
+      case 'template-reset': draftReset(); render(); break;
+      case 'template-clear': draftClear(); render(); break;
+      case 'template-save': saveTemplate(); break;
+      case 'template-open': startTemplateById(btn.dataset.id); break;
+      case 'template-delete': deleteTemplate(btn.dataset.id); break;
       case 'replay-level': replayLevel(btn.dataset.id); break;
       case 'play-back':
         closeDialog();
@@ -1593,6 +1862,13 @@ resetRuntimeState();
     if (!input) return;
     setReviewSearchQuery(input.value);
     render();
+  });
+
+  document.addEventListener('change', function (e) {
+    var fileInput = e.target && e.target.id === 'template-image-file' ? e.target : null;
+    if (fileInput && fileInput.files && fileInput.files[0] && templateDraft) {
+      recognizeTemplateImage(fileInput.files[0]);
+    }
   });
 
   document.addEventListener('keydown', function (e) {

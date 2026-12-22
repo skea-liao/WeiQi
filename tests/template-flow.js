@@ -1,0 +1,144 @@
+/* 模板识谱流程回归：node tests/template-flow.js
+ * DOM 仿真覆盖：经典页进入编辑器 → 手动摆子 → 空名校验拦截 → 保存模板 → 卡片开局 → 删除模板。 */
+'use strict';
+
+global.window = global;
+
+require('../js/store.js');
+require('../js/engine.js');
+require('../js/ai.js');
+require('../js/board.js');
+require('../js/lessons.js');
+require('../js/levels.js');
+require('../js/coach.js');
+require('../js/review-book.js');
+require('../js/mistake-trend.js');
+require('../js/sgf.js');
+require('../js/board-scan.js');
+require('../js/templates.js');
+require('../js/classics.js');
+
+var dom = require('./dom.js');
+var assert = require('assert');
+
+var STATE_KEY = 'weiqi-first-step:v1';
+var GAME_KEY = 'weiqi-game:v1';
+
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+var doc = null;
+var ls = null;
+var passed = 0, failed = 0;
+
+async function t(name, fn) {
+  try { await fn(); passed++; console.log('  ok  ' + name); }
+  catch (e) { failed++; console.log('  FAIL ' + name + ' :: ' + e.message); }
+}
+
+function boot() {
+  ls = dom.createLocalStorage();
+  doc = dom.createDocument();
+  var def = function (k, v) {
+    Object.defineProperty(global, k, { value: v, configurable: true, writable: true });
+  };
+  def('window', global);
+  def('document', doc);
+  def('navigator', { vibrate: function () {} });
+  def('localStorage', ls);
+  def('scrollTo', function () {});
+  ls.setItem(STATE_KEY, JSON.stringify({
+    v: 2, name: '模板测试', lessons: {}, levels: {}, stats: { moves: 0, captures: 0 },
+    weakness: {}, mistakes: []
+  }));
+  ls.setItem(GAME_KEY, JSON.stringify({
+    v: 1,
+    settings: { size: 9, difficulty: 'novice', coachMode: 'auto', coachStrict: false, coachAutoReview: false, dangerWarning: true, hintCoordHidden: true },
+    records: [], routes: [], notes: [], templates: []
+  }));
+  delete require.cache[require.resolve('../js/app.js')];
+  require('../js/core.js');
+  require('../js/tree.js');
+  require('../js/review.js');
+  require('../js/level.js');
+  require('../js/game.js');
+  require('../js/classic-ui.js');
+  require('../js/home-ui.js');
+  require('../js/app.js');
+}
+
+function $(sel) { return doc.querySelector(sel); }
+function clickSel(sel) {
+  var el = doc.querySelector(sel);
+  if (!el) throw new Error('找不到元素 ' + sel);
+  el.click();
+  return el;
+}
+function clickAct(act) { return clickSel('[data-act="' + act + '"]'); }
+
+async function main() {
+  boot();
+
+  await t('经典页显示模板入口；无模板时不渲染模板卡片', function () {
+    clickAct('tab-classic');
+    assert.strictEqual(global.route.screen, 'classic');
+    assert.ok($('[data-act="template-add"]'));
+    assert.strictEqual(doc.querySelector('[data-act="template-open"]'), null);
+  });
+
+  await t('进入编辑器：9 路棋盘格、工具与保存按钮渲染', function () {
+    clickAct('template-add');
+    assert.strictEqual(global.route.screen, 'template-edit');
+    var cells = doc.querySelectorAll('[data-act="template-cell"]');
+    assert.equal(cells.length, 81);
+    assert.ok($('[data-act="template-tool"]'));
+    assert.ok($('[data-act="template-save"]'));
+  });
+
+  await t('手动摆子：黑子 (2,2)、白子 (6,6)；空名称保存被拦截', function () {
+    clickSel('[data-act="template-cell"][data-x="1"][data-y="1"]');
+    clickSel('[data-act="template-tool"][data-tool="white"]');
+    clickSel('[data-act="template-cell"][data-x="5"][data-y="5"]');
+    clickAct('template-save');
+    assert.equal(global.gameStore.templates.length, 0);
+  });
+
+  await t('填写名称备注后保存：模板落库，返回经典页并渲染卡片', function () {
+    var nameInput = $('#template-name-input');
+    nameInput.value = '角部练习';
+    var noteInput = $('#template-note-input');
+    noteInput.value = '测试备注';
+    clickAct('template-save');
+    assert.strictEqual(global.route.screen, 'classic');
+    assert.equal(global.gameStore.templates.length, 1);
+    var tpl = global.gameStore.templates[0];
+    assert.equal(tpl.name, '角部练习');
+    assert.equal(tpl.note, '测试备注');
+    assert.equal(tpl.size, 9);
+    assert.ok($('[data-act="template-open"]'));
+    var openBtn = $('[data-act="template-open"]');
+    assert.ok(openBtn.innerHTML.indexOf('角部练习') >= 0);
+  });
+
+  await t('选择模板开局：进入经典对局页，初始摆子与编辑器一致', function () {
+    clickAct('template-open');
+    assert.strictEqual(global.route.screen, 'classic-game');
+    assert.equal(global.game.size, 9);
+    var stones = global.game.setup.stones;
+    assert.deepEqual(stones[0], [1, 2, 2]);
+    assert.deepEqual(stones[1], [2, 6, 6]);
+  });
+
+  await t('删除模板：卡片从列表移除', function () {
+    clickAct('classic-back');
+    assert.strictEqual(global.route.screen, 'classic');
+    clickAct('template-delete');
+    assert.equal(global.gameStore.templates.length, 0);
+    assert.strictEqual(doc.querySelector('[data-act="template-open"]'), null);
+  });
+
+  await sleep(60);
+  if (failed) { console.error('\n失败 ' + failed + ' 项'); process.exit(1); }
+  console.log('\n模板识谱流程全部通过。');
+}
+
+main();

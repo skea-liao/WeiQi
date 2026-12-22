@@ -1543,3 +1543,20 @@ h1, h2, h3, p { margin: 0; }
 .mistakes-empty { padding: 48px 20px; text-align: center; color: var(--ink-3); display: flex; flex-direction: column; gap: 8px; }
 .mistakes-empty p { font-size: 15px; font-weight: 700; color: var(--ink-2); }
 .mistakes-empty small { font-size: 12.5px; line-height: 1.6; }
+
+/* 识谱模板编辑器与模板卡片 */
+.template-add-btn { margin: 12px 14px 0; }
+.template-photo { width: 100%; border-radius: 16px; margin: 12px 0; object-fit: cover; }
+.template-board { display: grid; gap: 4px; margin: 12px 14px; }
+.template-cell { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 8px; background: var(--card); display: flex; align-items: center; justify-content: center; font-size: 16px; }
+.template-cell.selected { outline: 2px solid var(--accent); outline-offset: -1px; }
+.stone-dot.b { color: #222; }
+.stone-dot.w { color: #222; }
+.stone-dot.pending { color: var(--gold); font-weight: 700; }
+.stone-dot.empty { color: var(--ink-3); }
+.template-form { display: flex; flex-direction: column; gap: 10px; margin: 12px 14px; }
+.template-card { padding: 0; overflow: hidden; }
+.template-open-btn { display: flex; gap: 12px; width: 100%; background: none; border: 0; padding: 12px; text-align: left; }
+.template-card-actions { display: flex; justify-content: flex-end; padding: 0 12px 10px; }
+.mistake-item.mastered { opacity: 0.72; }
+.mastered-group { background: var(--jade-soft); }

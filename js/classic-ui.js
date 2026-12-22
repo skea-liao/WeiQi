@@ -102,6 +102,42 @@ function startClassic(id) {
   maybeAIMove();
 }
 
+/* 自定义模板开局：复用经典对局盘面，无目标判定（objective 为空 → unknown 态） */
+function startTemplateGame(tpl) {
+  if (!tpl) { go('classic'); return; }
+  cancelAI();
+  var setupStones = (tpl.setup || []).slice();
+  game = {
+    size: tpl.size,
+    difficulty: gameStore.settings.difficulty || 'novice',
+    gid: newGid(),
+    setup: { stones: setupStones },
+    classic: { id: tpl.id, setup: setupStones },
+    classicGame: { id: tpl.id, name: tpl.name, size: tpl.size, setup: setupStones, brief: tpl.note || '', objective: null },
+    board: null,
+    moves: [],
+    captures: { b: 0, w: 0 },
+    lastMove: null,
+    koPoint: null,
+    turn: 1,
+    over: false,
+    thinking: false,
+    passStreak: 0,
+    deadSet: {},
+    whiteControl: 'ai',
+    moveActors: []
+  };
+  game.board = baseBoardFromGame(game);
+  game.goalState = Classic.initGoal(null, game.board);
+  coachState.viewNo = 0; coachState.latestNo = 0; coachState.open = false;
+  coachState.ask = false; coachState.stuck = false; coachState.collapsed = false;
+  lastScoreMoves = null;
+  persistGame();
+  closeDialog();
+  go('classic-game');
+  maybeAIMove();
+}
+
 /* 路线记录：本盘结束存一条尝试（最近 50 条，超出丢最旧） */
 function pushClassicRoute() {
   if (!game || !game.classic) return;
@@ -331,13 +367,17 @@ function viewClassic() {
       '<p>换个棋盘看看。</p></div>';
   }
 
+  var templateHtml = (typeof global.templateSectionHtml === 'function') ? global.templateSectionHtml() : '';
+
   return '' +
     '<div class="screen has-tabbar classic-screen">' +
     '<div class="topbar"><div class="topbar-title">经典棋局</div>' +
     '<div class="topbar-sub">固定局面反复试走 · 同一盘棋，无数种下法</div></div>' +
+    '<button class="btn ghost block template-add-btn" data-act="template-add">拍照 / 上传棋盘生成模板</button>' +
     '<div class="chip-row classic-filter-row">' + sizes + '</div>' +
     '<div class="chip-row classic-filter-row">' + cats + '</div>' +
     '<div class="classic-list">' + cards + '</div>' +
+    templateHtml +
     '<p class="fade-note">做过的尝试和路线回放统一移到底部「复盘」。</p>' +
     '</div>';
 }
@@ -497,6 +537,7 @@ function openClassicRoute(idx, source) {
   global.classicInProgress = classicInProgress;
   global.classicOpenConfirmed = classicOpenConfirmed;
   global.startClassic = startClassic;
+  global.startTemplateGame = startTemplateGame;
   global.pushClassicRoute = pushClassicRoute;
   global.mapGoalResult = mapGoalResult;
   global.classicSettle = classicSettle;
