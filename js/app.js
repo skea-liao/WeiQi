@@ -662,16 +662,16 @@ resetRuntimeState();
       for (var x = 0; x < d.size; x++) cells.push(cellHtml(d.matrix[y][x], x, y));
     }
     var photo = d.imageUrl ? '<img class="template-photo" src="' + esc(d.imageUrl) + '" alt="棋盘照片">' : '';
-    return '<div class="screen has-tabbar">' +
+    return '<div class="screen has-tabbar template-screen">' +
       '<div class="topbar"><button class="icon-btn" data-act="template-back" aria-label="返回">' + ICONS.back + '</button>' +
       '<div class="topbar-title">识谱摆棋</div></div>' +
-      '<div class="chip-row">' + sizeChips + '</div>' +
-      '<div class="chip-row">' + toolChips + '</div>' +
+      '<div class="chip-row template-row">' + sizeChips + '</div>' +
+      '<div class="chip-row template-row">' + toolChips + '</div>' +
       photo +
-      '<input type="file" id="template-image-file" accept="image/*" capture="environment" hidden>' +
-      '<div class="chip-row"><button class="chip" data-act="template-pick-image">拍照 / 上传照片</button></div>' +
-      '<div class="template-board" style="grid-template-columns:repeat(' + d.size + ',1fr)">' + cells.join('') + '</div>' +
-      '<div class="chip-row">' +
+      '<input type="file" id="template-image-file" class="template-file-input" accept="image/*" aria-label="选择棋盘照片">' +
+      '<div class="chip-row template-row"><button class="chip template-pick-btn" data-act="template-pick-image">拍照 / 上传照片</button></div>' +
+      '<div class="template-board size-' + d.size + '" style="grid-template-columns:repeat(' + d.size + ',1fr)">' + cells.join('') + '</div>' +
+      '<div class="chip-row template-row template-actions">' +
       '<button class="chip" data-act="template-undo">撤销</button>' +
       '<button class="chip" data-act="template-reset">恢复原始识别</button>' +
       '<button class="chip" data-act="template-clear">清空棋盘</button>' +
@@ -1512,7 +1512,9 @@ resetRuntimeState();
         break;
       case 'template-pick-image': {
         var fileInput = $('#template-image-file');
-        if (fileInput) fileInput.click();
+        if (!fileInput) { toast('当前环境无法选择图片，请手动摆棋'); break; }
+        fileInput.value = '';
+        fileInput.click();
         break;
       }
       case 'template-cell':
@@ -1869,6 +1871,7 @@ resetRuntimeState();
     if (fileInput && fileInput.files && fileInput.files[0] && templateDraft) {
       recognizeTemplateImage(fileInput.files[0]);
     }
+    if (fileInput) fileInput.value = '';
   });
 
   document.addEventListener('keydown', function (e) {

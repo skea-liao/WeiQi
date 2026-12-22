@@ -85,13 +85,34 @@ async function main() {
     assert.strictEqual(doc.querySelector('[data-act="template-open"]'), null);
   });
 
-  await t('进入编辑器：9 路棋盘格、工具与保存按钮渲染', function () {
+  await t('进入编辑器：9 路棋盘格、工具、保存按钮与图片选择入口渲染', function () {
     clickAct('template-add');
     assert.strictEqual(global.route.screen, 'template-edit');
     var cells = doc.querySelectorAll('[data-act="template-cell"]');
     assert.equal(cells.length, 81);
     assert.ok($('[data-act="template-tool"]'));
     assert.ok($('[data-act="template-save"]'));
+    var fileInput = $('#template-image-file');
+    assert.ok(fileInput);
+    assert.equal(fileInput.getAttribute('accept'), 'image/*');
+    assert.strictEqual(fileInput.hasAttribute('capture'), false);
+    assert.ok($('[data-act="template-pick-image"]'));
+    clickAct('template-pick-image');
+    assert.ok($('#template-image-file'));
+  });
+
+  await t('路数切换：13 路 169 格、19 路 361 格，棋盘容器带对应尺寸类，窄视口不越界', function () {
+    clickSel('[data-act="template-size"][data-size="13"]');
+    var board13 = doc.querySelector('.template-board');
+    assert.ok(board13.classList.contains('size-13'));
+    assert.equal(doc.querySelectorAll('[data-act="template-cell"]').length, 169);
+    clickSel('[data-act="template-size"][data-size="19"]');
+    var board19 = doc.querySelector('.template-board');
+    assert.ok(board19.classList.contains('size-19'));
+    assert.equal(doc.querySelectorAll('[data-act="template-cell"]').length, 361);
+    clickSel('[data-act="template-size"][data-size="9"]');
+    assert.ok(doc.querySelector('.template-board').classList.contains('size-9'));
+    assert.equal(doc.querySelectorAll('[data-act="template-cell"]').length, 81);
   });
 
   await t('手动摆子：黑子 (2,2)、白子 (6,6)；空名称保存被拦截', function () {

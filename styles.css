@@ -38,6 +38,7 @@ html, body {
 
 body {
   min-height: 100dvh;
+  overflow-x: hidden;
   background-image:
     radial-gradient(circle at 12% 4%, rgba(196, 85, 58, 0.07), transparent 42%),
     radial-gradient(circle at 88% 12%, rgba(47, 125, 107, 0.07), transparent 38%);
@@ -1487,8 +1488,9 @@ h1, h2, h3, p { margin: 0; }
 .rs-analyzing { color: var(--ink-3); font-size: 12px; }
 .ai-note { color: var(--ink-3); font-size: 12px; }
 
-/* 导入存档：视觉隐藏但保持可点击（移动端 PWA 下 display:none 会令 input.click() 无法弹出文件选择器） */
-#import-file {
+/* 导入存档 / 识谱照片：视觉隐藏但保持可点击（移动端 PWA 下 display:none 会令 input.click() 无法弹出文件选择器） */
+#import-file,
+#template-image-file {
   position: absolute;
   width: 1px; height: 1px;
   padding: 0; margin: -1px;
@@ -1547,13 +1549,39 @@ h1, h2, h3, p { margin: 0; }
 /* 识谱模板编辑器与模板卡片 */
 .template-add-btn { margin: 12px 14px 0; }
 .template-photo { width: 100%; border-radius: 16px; margin: 12px 0; object-fit: cover; }
-.template-board { display: grid; gap: 4px; margin: 12px 14px; }
-.template-cell { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 8px; background: var(--card); display: flex; align-items: center; justify-content: center; font-size: 16px; }
+.template-row { margin: 0 14px 10px; }
+.template-pick-btn { width: 100%; }
+.template-board {
+  display: grid;
+  gap: 4px;
+  width: min(100%, calc(100vw - 36px));
+  aspect-ratio: 1 / 1;
+  margin: 12px auto;
+  min-width: 0;
+  min-height: 0;
+}
+.template-cell {
+  min-width: 0; min-height: 0;
+  aspect-ratio: 1;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px;
+}
+.template-board.size-13 { gap: 3px; }
+.template-board.size-13 .template-cell { border-radius: 6px; }
+.template-board.size-13 .stone-dot { font-size: 12px; }
+.template-board.size-19 { gap: 2px; }
+.template-board.size-19 .template-cell { border-radius: 5px; }
+.template-board.size-19 .stone-dot { font-size: 10px; }
 .template-cell.selected { outline: 2px solid var(--accent); outline-offset: -1px; }
 .stone-dot.b { color: #222; }
 .stone-dot.w { color: #222; }
 .stone-dot.pending { color: var(--gold); font-weight: 700; }
 .stone-dot.empty { color: var(--ink-3); }
+.template-actions { gap: 8px; }
+.template-actions .chip { flex: 1; min-width: 0; padding: 6px 8px; }
 .template-form { display: flex; flex-direction: column; gap: 10px; margin: 12px 14px; }
 .template-card { padding: 0; overflow: hidden; }
 .template-open-btn { display: flex; gap: 12px; width: 100%; background: none; border: 0; padding: 12px; text-align: left; }
