@@ -5,6 +5,14 @@
 
   var CHANGELOG = [
     {
+      v: '3.13.12', date: '2026-12-23', title: '改用手动视口滚动避免键盘遮挡输入框',
+      items: [
+        '模板名称与备注输入框不再依赖 scrollIntoView：基于 visualViewport 高度、顶部偏移和输入框 rect 计算目标位置，手动 scrollBy 抬到可视中部；备注框高于可视区域时滚动到顶部并保留边距',
+        '聚焦后按 0ms、80ms、180ms、300ms 分次重试，visualViewport resize 后再校正一次；前几次使用即时滚动，避免 smooth 滚动被 Android WebView 键盘重排打断',
+        '保留棋盘摆子、撤销、恢复识别、清空和保存逻辑；补充 mock 视口高度、偏移、rect 与 scrollBy 偏移断言；npm test 全部通过',
+      ]
+    },
+    {
       v: '3.13.11', date: '2026-12-23', title: '修复编辑器输入框被手机键盘遮挡',
       items: [
         '模板名称与备注输入框聚焦后，经 requestAnimationFrame 和短延时滚动到可视区域中部；监听 visualViewport resize，焦点仍在输入框时再次校正位置，兼容 Android WebView 键盘撑开滞后导致的首次滚动不准',

@@ -650,13 +650,39 @@ resetRuntimeState();
   var templateKeyboardViewportBound = false;
 
   function scrollTemplateFieldIntoView(input) {
-    if (!input || typeof input.scrollIntoView !== 'function') return;
-    var move = function () {
-      input.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    };
-    var afterRaf = function () { move(); setTimeout(move, 120); };
-    if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(afterRaf);
-    else afterRaf();
+    if (!input || !input.parentNode || typeof input.getBoundingClientRect !== 'function') return;
+    var rect = input.getBoundingClientRect();
+    var vp = window.visualViewport;
+    var vpTop = 0;
+    var vpHeight = window.innerHeight ||
+      (document.documentElement && document.documentElement.clientHeight) || 0;
+    if (vp) {
+      vpHeight = vp.height || vpHeight;
+      vpTop = vp.offsetTop || vp.pageTopOffset || 0;
+    } else {
+      vpTop = window.pageYOffset || window.scrollY || 0;
+    }
+    if (!vpHeight) return;
+
+    var gap = 12;
+    var fieldHeight = rect.height || 0;
+    var available = Math.max(vpHeight - gap * 2, fieldHeight);
+    var targetTop = fieldHeight >= available
+      ? vpTop + gap
+      : vpTop + gap + (available - fieldHeight) / 2;
+    var dy = rect.top - targetTop;
+    if (Math.abs(dy) <= 4) return;
+    if (typeof window.scrollBy === 'function') window.scrollBy(0, dy);
+    else if (typeof window.scrollTo === 'function') {
+      window.scrollTo(0, (window.pageYOffset || window.scrollY || 0) + dy);
+    }
+  }
+
+  function liftTemplateField(input) {
+    [0, 80, 180, 300].forEach(function (delay) {
+      if (delay === 0) scrollTemplateFieldIntoView(input);
+      else setTimeout(function () { scrollTemplateFieldIntoView(input); }, delay);
+    });
   }
 
   function bindTemplateViewportLift() {
@@ -676,7 +702,7 @@ resetRuntimeState();
       var input = document.getElementById(id);
       if (!input) return;
       input.addEventListener('focus', function () {
-        scrollTemplateFieldIntoView(input);
+        liftTemplateField(input);
       });
     });
     bindTemplateViewportLift();

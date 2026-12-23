@@ -152,37 +152,57 @@ async function main() {
     assert.equal(doc.querySelectorAll('[data-act="template-save"]').length, 1);
   });
 
-  await t('编辑器输入框聚焦与视口 resize 时滚动到可视中部', function () {
+  await t('编辑器输入框聚焦与视口 resize 时按手动视口偏移滚动', function () {
+    var vpHeight = 500;
+    var vpTop = 20;
+    var gap = 12;
+    var rects = {
+      name: { top: 360, height: 64, bottom: 424, left: 0, right: 64, width: 64 },
+      note: { top: 420, height: 120, bottom: 540, left: 0, right: 120, width: 120 }
+    };
+    function expectedDy(rect) {
+      var available = Math.max(vpHeight - gap * 2, rect.height);
+      var targetTop = rect.height >= available
+        ? vpTop + gap
+        : vpTop + gap + (available - rect.height) / 2;
+      return rect.top - targetTop;
+    }
     var vpListeners = { resize: [] };
     global.visualViewport = {
+      height: vpHeight,
+      offsetTop: vpTop,
+      pageTopOffset: 0,
       addEventListener: function (type, fn) {
         (vpListeners[type] = vpListeners[type] || []).push(fn);
       }
     };
+    var scrollDy = [];
+    global.scrollBy = function (x, y) {
+      assert.equal(x, 0);
+      scrollDy.push(y);
+    };
     global.render();
+
     var nameInput = $('#template-name-input');
     var noteInput = $('#template-note-input');
     assert.ok(nameInput);
     assert.ok(noteInput);
-    var scrolled = [];
-    [nameInput, noteInput].forEach(function (input) {
-      input.scrollIntoView = function (opts) { scrolled.push({ el: input, opts: opts }); };
-    });
+    nameInput.getBoundingClientRect = function () { return rects.name; };
+    noteInput.getBoundingClientRect = function () { return rects.note; };
 
     nameInput.focus();
-    assert.equal(scrolled[0].el, nameInput);
-    assert.deepEqual(scrolled[0].opts, { block: 'center', behavior: 'smooth' });
+    assert.equal(scrollDy[0], expectedDy(rects.name));
 
     noteInput.focus();
-    assert.equal(scrolled[1].el, noteInput);
+    assert.equal(scrollDy[1], expectedDy(rects.note));
 
     doc.activeElement = noteInput;
     vpListeners.resize.forEach(function (fn) { fn(); });
-    assert.equal(scrolled[scrolled.length - 1].el, noteInput);
+    assert.equal(scrollDy[scrollDy.length - 1], expectedDy(rects.note));
 
     doc.activeElement = nameInput;
     vpListeners.resize.forEach(function (fn) { fn(); });
-    assert.equal(scrolled[scrolled.length - 1].el, nameInput);
+    assert.equal(scrollDy[scrollDy.length - 1], expectedDy(rects.name));
   });
 
   await t('残留旧视图被清空：二次 render 后编辑器 screen、输入框与按钮仍各只有一个', function () {
