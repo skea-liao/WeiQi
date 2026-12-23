@@ -15,10 +15,6 @@ var CLASSIC_FILTER_CATEGORIES = (typeof Classic !== 'undefined' && Classic.CLASS
   return { id: c, name: c };
 });
 
-/* 目标卡展开状态：仅前端局部控制，不写入存档；每次开局重置为收起 */
-var goalExpanded = false;
-function toggleClassicGoal() { goalExpanded = !goalExpanded; }
-
 function classicMatchesFilter(g, f) {
   if (f.size !== 'all' && String(g.size) !== f.size) return false;
   if (f.category && f.category !== 'all' && (g.category || '') !== f.category) return false;
@@ -99,7 +95,6 @@ function startClassic(id) {
   game.goalState = Classic.initGoal(g.objective, game.board);
   coachState.viewNo = 0; coachState.latestNo = 0; coachState.open = false;
   coachState.ask = false; coachState.stuck = false; coachState.collapsed = false;
-  goalExpanded = false;
   lastScoreMoves = null;
   persistGame();
   closeDialog();
@@ -136,7 +131,6 @@ function startTemplateGame(tpl) {
   game.goalState = Classic.initGoal(null, game.board);
   coachState.viewNo = 0; coachState.latestNo = 0; coachState.open = false;
   coachState.ask = false; coachState.stuck = false; coachState.collapsed = false;
-  goalExpanded = false;
   lastScoreMoves = null;
   persistGame();
   closeDialog();
@@ -391,27 +385,36 @@ function viewClassic() {
     '</div>';
 }
 
-/* 目标卡：经典对弈页显示当前目标与达成状态（5 态） */
-function classicGoalCardHtml() {
-  if (!game || !game.classicGame || !game.classicGame.objective) return '';
-  var g = game.classicGame;
-  var o = g.objective || {};
+/* 目标弹窗信息：仅内置经典题（objective 非空）存在 */
+function goalDialogInfo() {
+  if (!game || !game.classicGame || !game.classicGame.objective) return null;
+  var o = game.classicGame.objective || {};
   var st = (game.goalState && game.goalState.state) || 'unknown';
   var label = Classic.GOAL_LABELS[st] || '未知';
   var cls = st === 'achieved' ? 'goal-achieved' : (st === 'failed' ? 'goal-failed' : (st === 'pending' ? 'goal-pending' : 'goal-unknown'));
   var fact = Classic.goalFactText(game.board, o, game.goalState);
-  var expandedCls = goalExpanded ? ' expanded' : '';
-  return '<div class="goal-card collapsible ' + cls + expandedCls + '">' +
-    '<button type="button" class="goal-toggle" data-act="classic-goal-toggle" aria-expanded="' + goalExpanded + '">' +
-    '<span class="goal-toggle-title">目标</span>' +
-    '<span class="goal-state">' + esc(label) + '</span>' +
-    '<span class="goal-arrow" aria-hidden="true">▾</span>' +
-    '</button>' +
-    '<div class="goal-body">' +
-    '<div class="goal-text">' + esc(o.title || '未定义目标') + '</div>' +
-    '<div class="goal-fact">' + esc(fact) + '</div>' +
+  return { objective: o, state: st, label: label, cls: cls, fact: fact };
+}
+
+function goalMoreButtonHtml() {
+  if (!goalDialogInfo()) return '';
+  return '<button type="button" class="icon-btn goal-more-btn" data-act="classic-goal-dialog" aria-label="目标" title="目标">⋯</button>';
+}
+
+function showClassicGoalDialog() {
+  var info = goalDialogInfo();
+  if (!info) return;
+  var title = info.objective.title || '未定义目标';
+  showDialog(
+    '<div class="sheet">' +
+    '<h2>目标</h2>' +
+    '<div class="goal-card ' + info.cls + '">' +
+    '<div class="goal-head"><b>' + esc(title) + '</b><span class="goal-state">' + esc(info.label) + '</span></div>' +
+    '<div class="goal-fact">' + esc(info.fact) + '</div>' +
     '</div>' +
-    '</div>';
+    '<div class="sheet-actions"><button class="btn ghost block" data-act="close-dialog">关闭</button></div>' +
+    '</div>'
+  );
 }
 
 function viewClassicGame() {
@@ -438,9 +441,9 @@ function viewClassicGame() {
     '<button class="icon-btn" data-act="classic-back" aria-label="返回列表">' + ICONS.back + '</button>' +
     '<div class="topbar-title">' + esc(g.name) + '</div>' +
     '<span class="pill">' + g.size + ' 路</span>' +
+    goalMoreButtonHtml() +
     '</div>' +
     '<p class="classic-brief">' + esc(g.brief || '') + '</p>' +
-    classicGoalCardHtml() +
     '<div class="chip-row compact">' + diffChips + '</div>' +
     '<div class="board-scroll" id="classic-board-wrap"><div id="classic-board-holder"></div></div>' +
     '<div id="classic-coach-slot">' + classicCoachBarHtml() + '</div>' +
@@ -566,8 +569,7 @@ function openClassicRoute(idx, source) {
   global.classicCoachBarHtml = classicCoachBarHtml;
   global.goalShortText = goalShortText;
   global.viewClassic = viewClassic;
-  global.classicGoalCardHtml = classicGoalCardHtml;
-  global.toggleClassicGoal = toggleClassicGoal;
+  global.showClassicGoalDialog = showClassicGoalDialog;
   global.viewClassicGame = viewClassicGame;
   global.showClassicResultDialog = showClassicResultDialog;
   global.openClassicRoute = openClassicRoute;

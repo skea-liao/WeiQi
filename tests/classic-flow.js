@@ -686,29 +686,27 @@ async function main() {
     assert.strictEqual(ev2.state, 'failed', '锚点被提应 failed');
   });
 
-  await t('目标卡：对弈页显示当前目标与达成状态；内置题难度区同样紧凑', function () {
+  await t('目标入口：topbar 三点打开目标弹窗；页面不保留整行目标卡片', function () {
     boot(baseSeed());
     clickAct('tab-classic');
     clickAct('classic-open');
-    var card = $('.goal-card');
-    assert.ok(card, '对弈页应有目标卡');
-    assert.ok(card.textContent.indexOf('目标') >= 0, '目标卡应含「目标」');
-    assert.ok(card.querySelector('.goal-state'), '目标卡应含状态标签');
-    assert.ok(card.textContent.indexOf('进行中') >= 0, '开局目标态应为进行中');
+    var more = $('[data-act="classic-goal-dialog"]');
+    assert.ok(more, 'topbar 右侧应有三点目标按钮');
+    assert.strictEqual(more.getAttribute('aria-label'), '目标');
+    assert.strictEqual(doc.querySelector('.goal-card'), null, '对局页不保留整行目标卡片');
+    assert.strictEqual(doc.querySelector('.goal-toggle'), null, '对局页不保留折叠切换按钮');
+    assert.strictEqual(doc.querySelector('.goal-body'), null, '对局页不保留目标详情主体');
+    assert.ok(doc.body.innerHTML.indexOf('提掉角部直三中间的白子做活') < 0, '对局页不显示目标标题');
 
-    var toggle = card.querySelector('.goal-toggle');
-    var body = card.querySelector('.goal-body');
-    assert.ok(toggle, '目标卡应有折叠入口按钮');
-    assert.ok(body, '目标卡应有详情主体容器');
-    assert.ok(card.className.indexOf('expanded') < 0, '目标卡默认收起');
-    assert.strictEqual(toggle.getAttribute('aria-expanded'), 'false');
-    assert.strictEqual(toggle.querySelector('.goal-text'), null, '收起入口行不显示目标标题');
-
-    clickAct('classic-goal-toggle');
-    var expandedCard = $('.goal-card');
-    assert.ok(expandedCard.className.indexOf('expanded') >= 0, '点击后目标卡展开');
-    assert.ok(expandedCard.querySelector('.goal-body'), '展开后详情主体存在');
-    assert.strictEqual(expandedCard.querySelector('.goal-toggle').getAttribute('aria-expanded'), 'true');
+    clickAct('classic-goal-dialog');
+    var sheet = $('.sheet');
+    assert.ok(sheet, '点击三点后应打开目标弹窗');
+    assert.ok(sheet.textContent.indexOf('目标') >= 0, '弹窗标题应为「目标」');
+    assert.ok(sheet.textContent.indexOf('进行中') >= 0, '弹窗应显示当前目标状态');
+    assert.ok(sheet.textContent.indexOf('提掉角部直三中间的白子做活') >= 0, '弹窗应显示目标标题');
+    var fact = sheet.querySelector('.goal-fact');
+    assert.ok(fact && fact.textContent.trim(), '弹窗应显示目标说明');
+    assert.ok($('[data-act="close-dialog"]'), '弹窗应有关闭按钮');
 
     assert.strictEqual(doc.querySelector('.section-title'), null);
     assert.ok(doc.body.innerHTML.indexOf('入门最友好') < 0);
@@ -721,6 +719,7 @@ async function main() {
   });
 
   await t('结果页双区块：目标结果 + 数子参考并列', function () {
+    clickAct('close-dialog');
     clickAct('classic-end');
     clickAct('classic-end-yes');
     var sheet = $('.sheet');

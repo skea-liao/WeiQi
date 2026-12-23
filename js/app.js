@@ -1277,9 +1277,8 @@ resetRuntimeState();
         render();
         break;
       }
-      case 'classic-goal-toggle':
-        toggleClassicGoal();
-        render();
+      case 'classic-goal-dialog':
+        showClassicGoalDialog();
         break;
       case 'classic-coach-mode':
         classicCoachMode = btn.dataset.mode === 'answer' ? 'answer'
