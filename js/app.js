@@ -658,6 +658,13 @@ resetRuntimeState();
     return '<button class="' + cls + '" data-act="template-cell" data-x="' + x + '" data-y="' + y + '">' + inner + '</button>';
   }
 
+  function isStandaloneMode() {
+    try {
+      if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
+    } catch (e) {}
+    return !!(navigator.standalone === true);
+  }
+
   function viewTemplateEdit() {
     var d = templateDraft || freshDraft(9);
     var sizeChips = Templates.SIZES.map(function (s) {
@@ -672,14 +679,19 @@ resetRuntimeState();
       for (var x = 0; x < d.size; x++) cells.push(cellHtml(d.matrix[y][x], x, y));
     }
     var photo = d.imageUrl ? '<img class="template-photo" src="' + esc(d.imageUrl) + '" alt="棋盘照片">' : '';
+    var standaloneHint = isStandaloneMode()
+      ? '<p class="template-pick-hint template-pick-warn">安装到桌面后若打不开相册，请用浏览器打开本页，或直接手动摆子。</p>'
+      : '';
+    var pasteHint = '<p class="template-pick-hint">也可直接粘贴棋盘截图（⌘ / Ctrl + V）。</p>';
     return '<div class="screen has-tabbar template-screen">' +
       '<div class="topbar"><button class="icon-btn" data-act="template-back" aria-label="返回">' + ICONS.back + '</button>' +
       '<div class="topbar-title">识谱摆棋</div></div>' +
       '<div class="chip-row template-row">' + sizeChips + '</div>' +
       '<div class="chip-row template-row">' + toolChips + '</div>' +
       photo +
-      '<input type="file" id="template-image-file" class="template-file-input" accept="image/*" aria-label="选择棋盘照片">' +
-      '<div class="chip-row template-row"><label class="chip template-pick-btn" for="template-image-file">拍照 / 上传照片</label></div>' +
+      '<div class="chip-row template-row"><label class="chip template-pick-btn" for="template-image-file">' +
+      '<input type="file" id="template-image-file" class="template-file-input" accept="image/*" aria-label="选择棋盘照片">拍照 / 上传照片</label></div>' +
+      standaloneHint + pasteHint +
       '<div class="template-board size-' + d.size + '" style="grid-template-columns:repeat(' + d.size + ',1fr);grid-template-rows:repeat(' + d.size + ',1fr)">' + cells.join('') + '</div>' +
       '<div class="chip-row template-row template-actions">' +
       '<button class="chip" data-act="template-undo">撤销</button>' +
@@ -1880,6 +1892,24 @@ resetRuntimeState();
       recognizeTemplateImage(fileInput.files[0]);
     }
     if (fileInput) fileInput.value = '';
+  });
+
+  document.addEventListener('paste', function (e) {
+    if (!templateDraft) return;
+    var cd = e.clipboardData;
+    if (!cd || !cd.items) return;
+    var items = cd.items;
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      if (item && item.kind === 'file' && typeof item.type === 'string' && item.type.indexOf('image/') === 0) {
+        var file = item.getAsFile ? item.getAsFile() : null;
+        if (file) {
+          recognizeTemplateImage(file);
+          if (e.preventDefault) e.preventDefault();
+          return;
+        }
+      }
+    }
   });
 
   document.addEventListener('keydown', function (e) {

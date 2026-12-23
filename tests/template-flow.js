@@ -87,7 +87,8 @@ async function main() {
     assert.strictEqual(doc.querySelector('[data-act="template-open"]'), null);
   });
 
-  await t('图片选择入口：label 原生关联隐藏 input，accept 图片且无强制相机', function () {
+  await t('图片选择入口：label 内嵌 file input，standalone 与粘贴提示渲染', function () {
+    global.matchMedia = function () { return { matches: true, media: 'display-mode: standalone' }; };
     clickAct('template-add');
     assert.strictEqual(global.route.screen, 'template-edit');
     var cells = doc.querySelectorAll('[data-act="template-cell"]');
@@ -96,16 +97,18 @@ async function main() {
     assert.ok($('[data-act="template-save"]'));
     var label = doc.querySelector('label[for="template-image-file"]');
     assert.ok(label);
-    assert.equal(label.getAttribute('for'), 'template-image-file');
-    var fileInput = $('#template-image-file');
+    var fileInput = label.querySelector('#template-image-file');
     assert.ok(fileInput);
+    assert.strictEqual(fileInput.parentNode, label);
     assert.equal(fileInput.id, 'template-image-file');
     assert.equal(fileInput.getAttribute('accept'), 'image/*');
     assert.strictEqual(fileInput.hasAttribute('capture'), false);
     assert.strictEqual(doc.querySelector('[data-act="template-pick-image"]'), null);
+    assert.ok(doc.querySelector('.template-pick-warn'));
+    assert.ok(doc.querySelector('.template-pick-hint'));
   });
 
-  await t('选择文件后进入识别流程：change 监听把文件交给识别入口', function () {
+  await t('粘贴图片 Blob 进入识别；非图片粘贴被忽略', function () {
     var received = null;
     global.FileReader = function () {
       this.readAsDataURL = function (file) {
@@ -115,9 +118,17 @@ async function main() {
     };
     global.Image = function () {};
     var fakeFile = { name: 'board.png', size: 1 };
-    assert.strictEqual(typeof global.recognizeTemplateImage, 'function');
-    global.recognizeTemplateImage(fakeFile);
+    doc.__emit('paste', {
+      clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: function () { return fakeFile; } }] },
+      preventDefault: function () {}
+    });
     assert.strictEqual(received, fakeFile);
+    var before = received;
+    doc.__emit('paste', {
+      clipboardData: { items: [{ kind: 'string', type: 'text/plain', getAsFile: null }] },
+      preventDefault: function () {}
+    });
+    assert.strictEqual(received, before);
     var fileInput = $('#template-image-file');
     fileInput.files = { 0: fakeFile, length: 1 };
     doc.__emit('change', { target: fileInput });
