@@ -1563,6 +1563,14 @@ h1, h2, h3, p { margin: 0; }
 .template-form { display: flex; flex-direction: column; gap: 10px; margin: 12px 14px; }
 .template-card { padding: 0; overflow: hidden; }
 .template-open-btn { display: flex; gap: 12px; width: 100%; background: none; border: 0; padding: 12px; text-align: left; }
-.template-card-actions { display: flex; justify-content: flex-end; padding: 0 12px 10px; }
+.template-card-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 10px; }
+.template-card-actions .chip { min-height: 36px; padding: 6px 10px; font-size: 12.5px; }
+.chip.danger { color: #c0392b; background: #fdf0ee; }
+.template-trash-link {
+  margin-left: auto; border: 0; background: none;
+  font-size: 12px; font-weight: 700; color: var(--ink-2);
+  padding: 4px 8px; border-radius: 10px;
+}
+.template-trash-link:active { opacity: 0.65; }
 .mistake-item.mastered { opacity: 0.72; }
 .mastered-group { background: var(--jade-soft); }

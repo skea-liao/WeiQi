@@ -53,6 +53,7 @@
         routes: Array.isArray(game.routes) ? game.routes : [],
         notes: Array.isArray(game.notes) ? game.notes : [],
         templates: Array.isArray(game.templates) ? game.templates : [],
+        templateTrash: Array.isArray(game.templateTrash) ? game.templateTrash : [],
         settings: game.settings && typeof game.settings === 'object' ? game.settings : {},
         current: game.current || null
       }

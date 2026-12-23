@@ -53,7 +53,7 @@ function boot() {
   ls.setItem(GAME_KEY, JSON.stringify({
     v: 1,
     settings: { size: 9, difficulty: 'novice', coachMode: 'auto', coachStrict: false, coachAutoReview: false, dangerWarning: true, hintCoordHidden: true },
-    records: [], routes: [], notes: [], templates: []
+    records: [], routes: [], notes: [], templates: [], templateTrash: []
   }));
   delete require.cache[require.resolve('../js/app.js')];
   require('../js/core.js');
@@ -85,6 +85,16 @@ function tapBoard(x, y, size) {
   var clientY = rect.top + ((y + 0.5 + m) / span) * rect.height;
   doc.__emit('click', { target: board, clientX: clientX, clientY: clientY });
 }
+
+function templateCards() { return doc.querySelectorAll('.template-card'); }
+function cardByName(name) {
+  var cards = templateCards();
+  for (var i = 0; i < cards.length; i++) {
+    if (cards[i].innerHTML.indexOf(name) >= 0) return cards[i];
+  }
+  return null;
+}
+function actionButton(card, act) { return card.querySelector('[data-act="' + act + '"]'); }
 
 async function main() {
   boot();
@@ -224,12 +234,98 @@ async function main() {
     assert.deepEqual(stones[1], [2, 6, 6]);
   });
 
-  await t('删除模板：卡片从列表移除', function () {
+  await t('删除模板先进入回收站：活跃列表清空，回收站保留完整模板与原始序号', function () {
     clickAct('classic-back');
     assert.strictEqual(global.route.screen, 'classic');
+    var old = global.gameStore.templates[0];
     clickAct('template-delete');
     assert.equal(global.gameStore.templates.length, 0);
+    assert.equal(global.gameStore.templateTrash.length, 1);
+    var entry = global.gameStore.templateTrash[0];
+    assert.equal(entry.template.id, old.id);
+    assert.equal(entry.template.name, old.name);
+    assert.equal(entry.template.setup.length, 2);
+    assert.equal(entry.originalIndex, 0);
     assert.strictEqual(doc.querySelector('[data-act="template-open"]'), null);
+  });
+
+  await t('回收站恢复：模板回到活跃列表，回收站清空', function () {
+    clickAct('template-trash');
+    assert.ok($('[data-act="template-trash-restore"]'));
+    assert.ok($('[data-act="template-trash-purge"]'));
+    clickAct('template-trash-restore');
+    assert.equal(global.gameStore.templates.length, 1);
+    assert.equal(global.gameStore.templateTrash.length, 0);
+    assert.equal(global.gameStore.templates[0].name, '角部练习');
+  });
+
+  await t('新增第二个模板后上下移动：相邻顺序交换并持久化', function () {
+    clickAct('template-add');
+    tapBoard(2, 2, 9);
+    clickSel('[data-act="template-tool"][data-tool="white"]');
+    tapBoard(6, 6, 9);
+    var nameInput = $('#template-name-input');
+    nameInput.value = '边角练习';
+    var noteInput = $('#template-note-input');
+    noteInput.value = '第二个模板';
+    clickAct('template-save');
+    assert.equal(global.gameStore.templates.length, 2);
+    assert.deepEqual(global.gameStore.templates.map(function (t) { return t.name; }), ['角部练习', '边角练习']);
+
+    var firstCard = cardByName('角部练习');
+    actionButton(firstCard, 'template-down').click();
+    assert.deepEqual(global.gameStore.templates.map(function (t) { return t.name; }), ['边角练习', '角部练习']);
+
+    var editedCard = cardByName('角部练习');
+    actionButton(editedCard, 'template-up').click();
+    assert.deepEqual(global.gameStore.templates.map(function (t) { return t.name; }), ['角部练习', '边角练习']);
+  });
+
+  await t('编辑模板：回填名称备注与棋盘，保存更新原卡片且不新增重复', function () {
+    var old = global.gameStore.templates[0];
+    var oldId = old.id;
+    var card = cardByName('角部练习');
+    actionButton(card, 'template-edit').click();
+    assert.strictEqual(global.route.screen, 'template-edit');
+    var draft = global.getTemplateDraft();
+    assert.equal(draft.templateId, oldId);
+    assert.equal(draft.name, old.name);
+    assert.equal(draft.note, old.note);
+    assert.equal(draft.size, 9);
+    assert.equal(draft.matrix[1][1].color, global.BLACK);
+    assert.equal(draft.matrix[5][5].color, global.WHITE);
+
+    $('#template-name-input').value = '角部练习-改';
+    $('#template-note-input').value = '备注改';
+    clickAct('template-save');
+    assert.equal(global.gameStore.templates.length, 2);
+    var updated = global.gameStore.templates.find(function (t) { return t.id === oldId; });
+    assert.ok(updated);
+    assert.equal(updated.name, '角部练习-改');
+    assert.equal(updated.note, '备注改');
+    var ids = global.gameStore.templates.map(function (t) { return t.id; });
+    assert.equal(new Set(ids).size, 2);
+  });
+
+  await t('导出再导入：活跃模板顺序与回收站记录不丢失', function () {
+    var second = global.gameStore.templates[1];
+    actionButton(cardByName(second.name), 'template-delete').click();
+    assert.equal(global.gameStore.templates.length, 1);
+    assert.equal(global.gameStore.templateTrash.length, 1);
+
+    var payload = Store.buildExport(global.state, global.gameStore);
+    var reloaded = global.loadGameStore(payload.game, { dropUnreviewable: false });
+    assert.deepEqual(reloaded.templates.map(function (t) { return t.name; }), ['角部练习-改']);
+    assert.equal(reloaded.templateTrash.length, 1);
+    assert.equal(reloaded.templateTrash[0].template.name, second.name);
+    assert.equal(reloaded.templateTrash[0].originalIndex, 1);
+  });
+
+  await t('彻底删除：回收站条目消失，活跃模板不受影响', function () {
+    clickAct('template-trash');
+    clickAct('template-trash-purge');
+    assert.equal(global.gameStore.templates.length, 1);
+    assert.equal(global.gameStore.templateTrash.length, 0);
   });
 
   await sleep(60);

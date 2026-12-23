@@ -68,4 +68,20 @@ t('名称与备注截断到长度上限', function () {
   assert.equal(tpl.note.length, 120);
 });
 
+t('回收站条目保留完整模板、删除时间与原始序号；非法模板被清洗', function () {
+  var list = T.sanitizeTrashList([
+    { template: { name: '回收站模板', size: 9, setup: SETUP }, deletedAt: 1700000000000, originalIndex: 2 },
+    null,
+    { name: '裸模板记录', size: 13, setup: [[T.BLACK, 1, 1]] },
+    { template: { size: 19, setup: SETUP } }
+  ]);
+  assert.equal(list.length, 2);
+  assert.equal(list[0].template.name, '回收站模板');
+  assert.equal(list[0].deletedAt, 1700000000000);
+  assert.equal(list[0].originalIndex, 2);
+  assert.equal(list[1].template.name, '裸模板记录');
+  assert.equal(typeof list[1].deletedAt, 'number');
+  assert.equal(list[1].originalIndex, 2);
+});
+
 process.exit(failed ? 1 : 0);

@@ -718,7 +718,7 @@ resetRuntimeState();
 
   function templateSectionHtml() {
     var list = gameStore.templates || [];
-    if (!list.length) return '';
+    var trash = gameStore.templateTrash || [];
     var cards = list.map(function (t) {
       var black = [], white = [];
       (t.setup || []).forEach(function (s) {
@@ -726,17 +726,27 @@ resetRuntimeState();
         else white.push([s[1] - 1, s[2] - 1]);
       });
       var thumb = boardHTML({ size: t.size, black: black, white: white, fig: true, mini: true });
+      var id = esc(t.id);
       return '<div class="classic-card template-card">' +
-        '<button class="template-open-btn" data-act="template-open" data-id="' + esc(t.id) + '">' +
+        '<button class="template-open-btn" data-act="template-open" data-id="' + id + '">' +
         '<div class="classic-thumb">' + thumb + '</div>' +
         '<div class="classic-info"><b>' + esc(t.name) + '</b>' +
         (t.note ? '<small>' + esc(t.note) + '</small>' : '') +
         '<span class="classic-meta">' + t.size + ' 路 · 自定义模板</span></div>' +
         '<span class="classic-go">对弈</span></button>' +
-        '<div class="template-card-actions"><button class="chip" data-act="template-delete" data-id="' + esc(t.id) + '">删除</button></div>' +
-        '</div>';
+        '<div class="template-card-actions">' +
+        '<button class="chip" data-act="template-edit" data-id="' + id + '">编辑</button>' +
+        '<button class="chip" data-act="template-up" data-id="' + id + '">上移</button>' +
+        '<button class="chip" data-act="template-down" data-id="' + id + '">下移</button>' +
+        '<button class="chip danger" data-act="template-delete" data-id="' + id + '">删除</button>' +
+        '</div></div>';
     }).join('');
-    return '<div class="section-title"><h2>我的模板</h2></div><div class="classic-list">' + cards + '</div>';
+    var body = list.length
+      ? '<div class="classic-list">' + cards + '</div>'
+      : '<p class="fade-note">还没有自定义模板。</p>';
+    return '<div class="section-title"><h2>我的模板</h2>' +
+      '<button class="template-trash-link" data-act="template-trash">回收站' +
+      (trash.length ? ' (' + trash.length + ')' : '') + '</button></div>' + body;
   }
   window.templateSectionHtml = templateSectionHtml;
   window.recognizeTemplateImage = recognizeTemplateImage;
@@ -745,6 +755,14 @@ resetRuntimeState();
   window.checkUpdate = checkUpdate;
   window.bindSWUpdate = bindSWUpdate;
   window.setupSWUpdate = setupSWUpdate;
+
+  function activeTemplateList() { return Array.isArray(gameStore.templates) ? gameStore.templates : []; }
+  function trashTemplateList() { return Array.isArray(gameStore.templateTrash) ? gameStore.templateTrash : []; }
+  function cloneTemplate(tpl) { return JSON.parse(JSON.stringify(tpl)); }
+  function findTemplateIndex(list, id) {
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) return i; }
+    return -1;
+  }
 
   function saveTemplate() {
     var nameInput = $('#template-name-input');
@@ -756,10 +774,15 @@ resetRuntimeState();
     var res = Templates.validateTemplate({ name: d.name, note: d.note, size: d.size, setup: setup });
     if (!res.ok) { toast(res.reason); return; }
     var tpl = res.template;
-    var list = (gameStore.templates || []).slice();
+    var list = activeTemplateList().slice();
     if (d.templateId) {
+      var old = null;
       var idx = -1;
-      for (var i = 0; i < list.length; i++) { if (list[i].id === d.templateId) { idx = i; break; } }
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === d.templateId) { old = list[i]; idx = i; break; }
+      }
+      tpl.id = d.templateId;
+      if (old) tpl.at = old.at;
       if (idx >= 0) list[idx] = tpl; else list.push(tpl);
     } else {
       list.push(tpl);
@@ -773,17 +796,114 @@ resetRuntimeState();
 
   function startTemplateById(id) {
     var tpl = null;
-    var list = gameStore.templates || [];
+    var list = activeTemplateList();
     for (var i = 0; i < list.length; i++) { if (list[i].id === id) { tpl = list[i]; break; } }
     if (typeof window.startTemplateGame === 'function') window.startTemplateGame(tpl);
     else go('classic');
   }
 
+  function editTemplate(id) {
+    var list = activeTemplateList();
+    var idx = findTemplateIndex(list, id);
+    if (idx < 0) return;
+    var tpl = list[idx];
+    var matrix = BoardScan.setupToMatrix(tpl.setup, tpl.size);
+    templateDraft = {
+      templateId: tpl.id,
+      size: tpl.size,
+      matrix: matrix,
+      original: BoardScan.cloneMatrix(matrix),
+      history: [],
+      tool: 'black',
+      selected: null,
+      imageUrl: '',
+      name: tpl.name,
+      note: tpl.note
+    };
+    go('template-edit');
+  }
+
   function deleteTemplate(id) {
-    gameStore.templates = (gameStore.templates || []).filter(function (x) { return x.id !== id; });
+    var list = activeTemplateList();
+    var idx = findTemplateIndex(list, id);
+    if (idx < 0) return;
+    var tpl = list[idx];
+    var trash = trashTemplateList().slice();
+    trash.push({
+      template: cloneTemplate(tpl),
+      deletedAt: Date.now(),
+      originalIndex: idx
+    });
+    gameStore.templates = list.filter(function (x) { return x.id !== id; });
+    gameStore.templateTrash = trash;
     saveGameStore();
     render();
-    toast('模板已删除');
+    toast('模板已移入回收站，可在回收站恢复');
+  }
+
+  function restoreTemplate(id) {
+    var trash = trashTemplateList();
+    var idx = trash.findIndex(function (x) { return x.template && x.template.id === id; });
+    if (idx < 0) return;
+    var entry = trash[idx];
+    trash.splice(idx, 1);
+    var list = activeTemplateList().slice();
+    var pos = typeof entry.originalIndex === 'number' && Number.isInteger(entry.originalIndex) && entry.originalIndex >= 0
+      ? entry.originalIndex : list.length;
+    if (pos > list.length) pos = list.length;
+    list.splice(pos, 0, cloneTemplate(entry.template));
+    gameStore.templates = list;
+    gameStore.templateTrash = trash;
+    saveGameStore();
+  }
+
+  function purgeTemplate(id) {
+    var trash = trashTemplateList().slice();
+    var idx = trash.findIndex(function (x) { return x.template && x.template.id === id; });
+    if (idx < 0) return;
+    trash.splice(idx, 1);
+    gameStore.templateTrash = trash;
+    saveGameStore();
+  }
+
+  function moveTemplate(id, dir) {
+    var list = activeTemplateList().slice();
+    var idx = findTemplateIndex(list, id);
+    var next = idx + dir;
+    if (idx < 0 || next < 0 || next >= list.length) return;
+    var tpl = list[idx];
+    list[idx] = list[next];
+    list[next] = tpl;
+    gameStore.templates = list;
+    saveGameStore();
+    render();
+  }
+
+  function showTemplateTrashDialog() {
+    var trash = trashTemplateList();
+    var rows = trash.map(function (entry) {
+      var tpl = entry.template;
+      return '<div class="trash-row">' +
+        '<div class="trash-row-main">' +
+        '<span class="rv-note-tag">' + tpl.size + ' 路</span>' +
+        '<span class="trash-row-text">' + esc(tpl.name) + '</span>' +
+        (tpl.note ? '<small>' + esc(tpl.note) + '</small>' : '') +
+        '<time>' + fmtDateTime(entry.deletedAt) + '</time>' +
+        '</div>' +
+        '<div class="trash-row-actions">' +
+        '<button class="btn ghost" data-act="template-trash-restore" data-id="' + esc(tpl.id) + '">恢复</button>' +
+        '<button class="btn danger" data-act="template-trash-purge" data-id="' + esc(tpl.id) + '">彻底删除</button>' +
+        '</div></div>';
+    }).join('');
+    if (!rows) rows = '<p class="fade-note">模板回收站是空的。</p>';
+    showDialog(
+      '<div class="sheet">' +
+      '<h2>模板回收站</h2>' +
+      '<p>恢复会放回原来的位置；彻底删除后无法找回。</p>' +
+      '<div class="trash-list">' + rows + '</div>' +
+      '<div class="sheet-actions"><button class="btn ghost block" data-act="template-trash-close">关闭</button></div>' +
+      '</div>'
+    );
   }
 
   function recognizeTemplateImage(file) {
@@ -1569,7 +1689,24 @@ resetRuntimeState();
       case 'template-clear': draftClear(); render(); break;
       case 'template-save': saveTemplate(); break;
       case 'template-open': startTemplateById(btn.dataset.id); break;
+      case 'template-edit': editTemplate(btn.dataset.id); break;
+      case 'template-up': moveTemplate(btn.dataset.id, -1); break;
+      case 'template-down': moveTemplate(btn.dataset.id, 1); break;
       case 'template-delete': deleteTemplate(btn.dataset.id); break;
+      case 'template-trash': showTemplateTrashDialog(); break;
+      case 'template-trash-restore':
+        restoreTemplate(btn.dataset.id);
+        render();
+        showTemplateTrashDialog();
+        toast('模板已恢复');
+        break;
+      case 'template-trash-purge':
+        purgeTemplate(btn.dataset.id);
+        render();
+        showTemplateTrashDialog();
+        toast('模板已彻底删除');
+        break;
+      case 'template-trash-close': closeDialog(); break;
       case 'replay-level': replayLevel(btn.dataset.id); break;
       case 'play-back':
         closeDialog();

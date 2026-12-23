@@ -59,6 +59,22 @@
       .slice(0, MAX_TEMPLATES);
   }
 
+  function sanitizeTrashList(list) {
+    return (Array.isArray(list) ? list : [])
+      .map(function (raw, i) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        var template = normalizeTemplate(raw.template || raw, i);
+        if (!template) return null;
+        var deletedAt = typeof raw.deletedAt === 'number' && isFinite(raw.deletedAt) && raw.deletedAt > 0
+          ? Math.round(raw.deletedAt) : Date.now();
+        var originalIndex = typeof raw.originalIndex === 'number' && Number.isInteger(raw.originalIndex) && raw.originalIndex >= 0
+          ? raw.originalIndex : i;
+        return { template: template, deletedAt: deletedAt, originalIndex: originalIndex };
+      })
+      .filter(Boolean)
+      .slice(0, MAX_TEMPLATES);
+  }
+
   /* 保存前校验：返回 { ok, reason, template }；失败时 reason 为用户可读提示。 */
   function validateTemplate(input) {
     var t = normalizeTemplate(input);
@@ -75,6 +91,7 @@
     sanitizeSetup: sanitizeSetup,
     normalizeTemplate: normalizeTemplate,
     sanitizeList: sanitizeList,
+    sanitizeTrashList: sanitizeTrashList,
     validateTemplate: validateTemplate
   };
 })(typeof window !== 'undefined' ? window : globalThis);
