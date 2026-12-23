@@ -629,6 +629,18 @@ resetRuntimeState();
     }
   }
 
+  function handleTemplateBoardTap(e, boardEl) {
+    if (!templateDraft) return;
+    var rect = boardEl.getBoundingClientRect();
+    var size = Number(boardEl.dataset.size) || templateDraft.size;
+    var hit = BoardHit.hitPoint(rect, size, e.clientX, e.clientY, {
+      margin: Number(boardEl.dataset.margin) || 0
+    });
+    if (!hit.valid) return;
+    draftApplyCell(hit.x, hit.y);
+    render();
+  }
+
   function draftUndo() {
     if (!templateDraft.history.length) { toast('没有可撤销的操作'); return; }
     templateDraft.matrix = templateDraft.history.pop();
@@ -647,17 +659,6 @@ resetRuntimeState();
     templateDraft.selected = null;
   }
 
-  function cellHtml(cell, x, y) {
-    var inner, cls = 'template-cell';
-    if (cell.color === BLACK) inner = '<span class="stone-dot b">●</span>';
-    else if (cell.color === WHITE) inner = '<span class="stone-dot w">○</span>';
-    else if (cell.pending) inner = '<span class="stone-dot pending">？</span>';
-    else inner = '<span class="stone-dot empty">·</span>';
-    if (templateDraft.tool === 'move' && templateDraft.selected &&
-        templateDraft.selected.x === x && templateDraft.selected.y === y) cls += ' selected';
-    return '<button class="' + cls + '" data-act="template-cell" data-x="' + x + '" data-y="' + y + '">' + inner + '</button>';
-  }
-
   function isStandaloneMode() {
     try {
       if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
@@ -674,10 +675,19 @@ resetRuntimeState();
     var toolChips = toolDefs.map(function (t) {
       return '<button class="chip' + (d.tool === t[0] ? ' on' : '') + '" data-act="template-tool" data-tool="' + t[0] + '">' + t[1] + '</button>';
     }).join('');
-    var cells = [];
-    for (var y = 0; y < d.size; y++) {
-      for (var x = 0; x < d.size; x++) cells.push(cellHtml(d.matrix[y][x], x, y));
+    var black = [], white = [], marks = [];
+    for (var my = 0; my < d.size; my++) {
+      for (var mx = 0; mx < d.size; mx++) {
+        var cell = d.matrix[my][mx];
+        if (cell.color === BLACK) black.push([mx, my]);
+        else if (cell.color === WHITE) white.push([mx, my]);
+        else if (cell.pending) marks.push({ x: mx, y: my, kind: 'cross', label: '？' });
+      }
     }
+    var board = boardHTML({
+      size: d.size, black: black, white: white, marks: marks,
+      coords: true, play: true
+    });
     var photo = d.imageUrl ? '<img class="template-photo" src="' + esc(d.imageUrl) + '" alt="棋盘照片">' : '';
     var standaloneHint = isStandaloneMode()
       ? '<p class="template-pick-hint template-pick-warn">安装到桌面后若打不开相册，请用浏览器打开本页，或直接手动摆子。</p>'
@@ -692,7 +702,7 @@ resetRuntimeState();
       '<div class="chip-row template-row"><label class="chip template-pick-btn" for="template-image-file">' +
       '<input type="file" id="template-image-file" class="template-file-input" accept="image/*" aria-label="选择棋盘照片">拍照 / 上传照片</label></div>' +
       standaloneHint + pasteHint +
-      '<div class="template-board size-' + d.size + '" style="grid-template-columns:repeat(' + d.size + ',1fr);grid-template-rows:repeat(' + d.size + ',1fr)">' + cells.join('') + '</div>' +
+      '<div class="template-board" data-act="template-board" data-size="' + d.size + '">' + board + '</div>' +
       '<div class="chip-row template-row template-actions">' +
       '<button class="chip" data-act="template-undo">撤销</button>' +
       '<button class="chip" data-act="template-reset">恢复原始识别</button>' +
@@ -730,6 +740,7 @@ resetRuntimeState();
   }
   window.templateSectionHtml = templateSectionHtml;
   window.recognizeTemplateImage = recognizeTemplateImage;
+  window.getTemplateDraft = function () { return templateDraft; };
   window.swReg = swReg;
   window.checkUpdate = checkUpdate;
   window.bindSWUpdate = bindSWUpdate;
@@ -911,7 +922,8 @@ resetRuntimeState();
   document.addEventListener('click', function (e) {
     var boardEl = e.target.closest ? e.target.closest('.board[data-play]') : null;
     if (boardEl) {
-      if (route.screen === 'game' || route.screen === 'classic-game') handleGameTap(e);
+      if (route.screen === 'template-edit') handleTemplateBoardTap(e, boardEl);
+      else if (route.screen === 'game' || route.screen === 'classic-game') handleGameTap(e);
       else handleBoardTap(e);
       return;
     }
@@ -1550,10 +1562,6 @@ resetRuntimeState();
       }
       case 'template-tool':
         templateDraft.tool = btn.dataset.tool;
-        render();
-        break;
-      case 'template-cell':
-        draftApplyCell(Number(btn.dataset.x), Number(btn.dataset.y));
         render();
         break;
       case 'template-undo': draftUndo(); render(); break;

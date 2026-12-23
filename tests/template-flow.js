@@ -75,6 +75,17 @@ function clickSel(sel) {
 }
 function clickAct(act) { return clickSel('[data-act="' + act + '"]'); }
 
+function tapBoard(x, y, size) {
+  var board = doc.querySelector('.board[data-play]');
+  if (!board) throw new Error('找不到编辑器棋盘');
+  var m = Number(board.dataset.margin) || 0;
+  var span = size + 2 * m;
+  var rect = board.getBoundingClientRect();
+  var clientX = rect.left + ((x + 0.5 + m) / span) * rect.width;
+  var clientY = rect.top + ((y + 0.5 + m) / span) * rect.height;
+  doc.__emit('click', { target: board, clientX: clientX, clientY: clientY });
+}
+
 async function main() {
   boot();
 
@@ -91,8 +102,16 @@ async function main() {
     global.matchMedia = function () { return { matches: true, media: 'display-mode: standalone' }; };
     clickAct('template-add');
     assert.strictEqual(global.route.screen, 'template-edit');
-    var cells = doc.querySelectorAll('[data-act="template-cell"]');
-    assert.equal(cells.length, 81);
+    var board = doc.querySelector('.board[data-play]');
+    assert.ok(board);
+    assert.equal(board.dataset.size, '9');
+    assert.strictEqual(doc.querySelector('.template-cell'), null);
+    assert.equal(doc.querySelectorAll('.stone').length, 0);
+    assert.equal(doc.querySelectorAll('.mark').length, 0);
+    var draft = global.getTemplateDraft();
+    draft.matrix[3][3] = { color: 0, pending: true, confidence: 0.2 };
+    global.render();
+    assert.equal(doc.querySelectorAll('.mark').length, 1);
     assert.ok($('[data-act="template-tool"]'));
     assert.ok($('[data-act="template-save"]'));
     var label = doc.querySelector('label[for="template-image-file"]');
@@ -156,24 +175,25 @@ async function main() {
     assert.strictEqual(received, fakeFile);
   });
 
-  await t('路数切换：13 路 169 格、19 路 361 格，棋盘容器带对应尺寸类，窄视口不越界', function () {
+  await t('路数切换：13 / 19 / 9 路棋盘 data-size 正确，旧方格按钮不再出现', function () {
     clickSel('[data-act="template-size"][data-size="13"]');
-    var board13 = doc.querySelector('.template-board');
-    assert.ok(board13.classList.contains('size-13'));
-    assert.equal(doc.querySelectorAll('[data-act="template-cell"]').length, 169);
+    var board13 = doc.querySelector('.board[data-play]');
+    assert.equal(board13.dataset.size, '13');
+    assert.strictEqual(doc.querySelector('.template-cell'), null);
     clickSel('[data-act="template-size"][data-size="19"]');
-    var board19 = doc.querySelector('.template-board');
-    assert.ok(board19.classList.contains('size-19'));
-    assert.equal(doc.querySelectorAll('[data-act="template-cell"]').length, 361);
+    var board19 = doc.querySelector('.board[data-play]');
+    assert.equal(board19.dataset.size, '19');
+    assert.strictEqual(doc.querySelector('.template-cell'), null);
     clickSel('[data-act="template-size"][data-size="9"]');
-    assert.ok(doc.querySelector('.template-board').classList.contains('size-9'));
-    assert.equal(doc.querySelectorAll('[data-act="template-cell"]').length, 81);
+    var board9 = doc.querySelector('.board[data-play]');
+    assert.equal(board9.dataset.size, '9');
+    assert.strictEqual(doc.querySelector('.template-cell'), null);
   });
 
-  await t('手动摆子：黑子 (2,2)、白子 (6,6)；空名称保存被拦截', function () {
-    clickSel('[data-act="template-cell"][data-x="1"][data-y="1"]');
+  await t('棋盘点击按命中换算落子：黑子 (2,2)、白子 (6,6)；空名称保存被拦截', function () {
+    tapBoard(1, 1, 9);
     clickSel('[data-act="template-tool"][data-tool="white"]');
-    clickSel('[data-act="template-cell"][data-x="5"][data-y="5"]');
+    tapBoard(5, 5, 9);
     clickAct('template-save');
     assert.equal(global.gameStore.templates.length, 0);
   });
