@@ -106,6 +106,27 @@ async function main() {
     assert.strictEqual(doc.querySelector('[data-act="template-pick-image"]'), null);
     assert.ok(doc.querySelector('.template-pick-warn'));
     assert.ok(doc.querySelector('.template-pick-hint'));
+    assert.equal(doc.querySelectorAll('.template-screen').length, 1);
+    assert.equal(doc.querySelectorAll('#template-image-file').length, 1);
+    assert.equal(doc.querySelectorAll('.template-pick-btn').length, 1);
+    assert.equal(doc.querySelectorAll('[data-act="template-save"]').length, 1);
+    global.render();
+    assert.equal(doc.querySelectorAll('.template-screen').length, 1);
+    assert.equal(doc.querySelectorAll('#template-image-file').length, 1);
+    assert.equal(doc.querySelectorAll('.template-pick-btn').length, 1);
+    assert.equal(doc.querySelectorAll('[data-act="template-save"]').length, 1);
+  });
+
+  await t('残留旧视图被清空：二次 render 后编辑器 screen、输入框与按钮仍各只有一个', function () {
+    var app = doc.querySelector('#app');
+    var stale = doc.createElement('div');
+    stale.className = 'template-screen';
+    app.appendChild(stale);
+    global.render();
+    assert.equal(doc.querySelectorAll('.template-screen').length, 1);
+    assert.equal(doc.querySelectorAll('#template-image-file').length, 1);
+    assert.equal(doc.querySelectorAll('.template-pick-btn').length, 1);
+    assert.equal(doc.querySelectorAll('[data-act="template-save"]').length, 1);
   });
 
   await t('粘贴图片 Blob 进入识别；非图片粘贴被忽略', function () {

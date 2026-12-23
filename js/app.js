@@ -860,7 +860,13 @@ resetRuntimeState();
       case 'classic-game': html = viewClassicGame(); break;
       case 'me': html = viewMe(); break;
       case 'mistakes': html = typeof window.viewMistakes === 'function' ? window.viewMistakes() : ''; break;
-      case 'template-edit': html = viewTemplateEdit(); break;
+      case 'template-edit': {
+        /* 极端情况下（旧缓存视图残留 / 重复挂载）先清空同名 screen，避免编辑器叠加堆叠 */
+        var appEl = $('#app');
+        if (appEl && appEl.querySelector('.template-screen')) appEl.innerHTML = '';
+        html = viewTemplateEdit();
+        break;
+      }
       default: html = viewHome();
     }
     $('#app').innerHTML = html;
