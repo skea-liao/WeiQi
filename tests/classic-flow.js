@@ -696,6 +696,20 @@ async function main() {
     assert.ok(card.querySelector('.goal-state'), '目标卡应含状态标签');
     assert.ok(card.textContent.indexOf('进行中') >= 0, '开局目标态应为进行中');
 
+    var toggle = card.querySelector('.goal-toggle');
+    var body = card.querySelector('.goal-body');
+    assert.ok(toggle, '目标卡应有折叠入口按钮');
+    assert.ok(body, '目标卡应有详情主体容器');
+    assert.ok(card.className.indexOf('expanded') < 0, '目标卡默认收起');
+    assert.strictEqual(toggle.getAttribute('aria-expanded'), 'false');
+    assert.strictEqual(toggle.querySelector('.goal-text'), null, '收起入口行不显示目标标题');
+
+    clickAct('classic-goal-toggle');
+    var expandedCard = $('.goal-card');
+    assert.ok(expandedCard.className.indexOf('expanded') >= 0, '点击后目标卡展开');
+    assert.ok(expandedCard.querySelector('.goal-body'), '展开后详情主体存在');
+    assert.strictEqual(expandedCard.querySelector('.goal-toggle').getAttribute('aria-expanded'), 'true');
+
     assert.strictEqual(doc.querySelector('.section-title'), null);
     assert.ok(doc.body.innerHTML.indexOf('入门最友好') < 0);
     var diffButtons = doc.querySelectorAll('.chip.diff-compact');

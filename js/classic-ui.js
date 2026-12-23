@@ -15,6 +15,10 @@ var CLASSIC_FILTER_CATEGORIES = (typeof Classic !== 'undefined' && Classic.CLASS
   return { id: c, name: c };
 });
 
+/* 目标卡展开状态：仅前端局部控制，不写入存档；每次开局重置为收起 */
+var goalExpanded = false;
+function toggleClassicGoal() { goalExpanded = !goalExpanded; }
+
 function classicMatchesFilter(g, f) {
   if (f.size !== 'all' && String(g.size) !== f.size) return false;
   if (f.category && f.category !== 'all' && (g.category || '') !== f.category) return false;
@@ -95,6 +99,7 @@ function startClassic(id) {
   game.goalState = Classic.initGoal(g.objective, game.board);
   coachState.viewNo = 0; coachState.latestNo = 0; coachState.open = false;
   coachState.ask = false; coachState.stuck = false; coachState.collapsed = false;
+  goalExpanded = false;
   lastScoreMoves = null;
   persistGame();
   closeDialog();
@@ -131,6 +136,7 @@ function startTemplateGame(tpl) {
   game.goalState = Classic.initGoal(null, game.board);
   coachState.viewNo = 0; coachState.latestNo = 0; coachState.open = false;
   coachState.ask = false; coachState.stuck = false; coachState.collapsed = false;
+  goalExpanded = false;
   lastScoreMoves = null;
   persistGame();
   closeDialog();
@@ -394,10 +400,17 @@ function classicGoalCardHtml() {
   var label = Classic.GOAL_LABELS[st] || '未知';
   var cls = st === 'achieved' ? 'goal-achieved' : (st === 'failed' ? 'goal-failed' : (st === 'pending' ? 'goal-pending' : 'goal-unknown'));
   var fact = Classic.goalFactText(game.board, o, game.goalState);
-  return '<div class="goal-card ' + cls + '">' +
-    '<div class="goal-head"><b>目标</b><span class="goal-state">' + esc(label) + '</span></div>' +
+  var expandedCls = goalExpanded ? ' expanded' : '';
+  return '<div class="goal-card collapsible ' + cls + expandedCls + '">' +
+    '<button type="button" class="goal-toggle" data-act="classic-goal-toggle" aria-expanded="' + goalExpanded + '">' +
+    '<span class="goal-toggle-title">目标</span>' +
+    '<span class="goal-state">' + esc(label) + '</span>' +
+    '<span class="goal-arrow" aria-hidden="true">▾</span>' +
+    '</button>' +
+    '<div class="goal-body">' +
     '<div class="goal-text">' + esc(o.title || '未定义目标') + '</div>' +
     '<div class="goal-fact">' + esc(fact) + '</div>' +
+    '</div>' +
     '</div>';
 }
 
@@ -554,6 +567,7 @@ function openClassicRoute(idx, source) {
   global.goalShortText = goalShortText;
   global.viewClassic = viewClassic;
   global.classicGoalCardHtml = classicGoalCardHtml;
+  global.toggleClassicGoal = toggleClassicGoal;
   global.viewClassicGame = viewClassicGame;
   global.showClassicResultDialog = showClassicResultDialog;
   global.openClassicRoute = openClassicRoute;

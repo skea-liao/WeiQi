@@ -953,6 +953,19 @@ h1, h2, h3, p { margin: 0; }
 .goal-card.goal-unknown { background: #f4f3f1; border-color: #e2e0db; }
 .goal-card.goal-unknown .goal-state { background: #e2e0db; color: var(--ink-3); }
 
+.goal-card.collapsible { padding: 0; background: transparent; border: none; margin: 10px 2px 0; }
+.goal-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 10px 12px; border: 1px solid var(--line, #ece6db); border-radius: 12px;
+  background: #f7f5f0; color: inherit; font: inherit;
+}
+.goal-toggle-title { font-weight: 700; font-size: 13px; }
+.goal-toggle .goal-state { margin-left: auto; }
+.goal-arrow { font-size: 13px; transition: transform 0.15s ease; }
+.goal-card.expanded .goal-arrow { transform: rotate(180deg); }
+.goal-body { display: none; margin: 8px 2px 0; }
+.goal-card.expanded .goal-body { display: block; }
+
 .sheet-block {
   margin-top: 14px; padding: 12px 14px;
   border-radius: 14px; background: #f7f5f0;

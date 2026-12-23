@@ -324,6 +324,7 @@ async function main() {
     assert.deepEqual(stones[1], [2, 6, 6]);
 
     assert.strictEqual(doc.querySelector('.goal-card'), null);
+    assert.strictEqual(doc.querySelector('.goal-toggle'), null);
     assert.ok(doc.body.innerHTML.indexOf('未定义目标') < 0);
     assert.strictEqual(doc.querySelector('.section-title'), null);
     assert.equal(doc.querySelector('.classic-brief').textContent, '测试备注');
