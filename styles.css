@@ -1020,6 +1020,8 @@ h1, h2, h3, p { margin: 0; }
 .chip.size { min-height: 38px; padding: 0 10px; font-size: 12.5px; }
 .lobby-level-row { flex-wrap: nowrap; }
 .chip.diff { flex: 1; min-width: 0; min-height: 38px; padding: 0 8px; flex-direction: row; font-size: 12.5px; }
+.chip.diff-compact { min-height: 34px; padding: 0 6px; flex-direction: row; font-size: 12.5px; white-space: nowrap; }
+.chip-row.compact { margin: 0 0 10px; gap: 8px; }
 .lobby-start { margin-top: 14px; }
 
 .game-players { display: flex; gap: 10px; margin-bottom: 12px; }

@@ -315,17 +315,39 @@ async function main() {
     assert.ok(menuItem('template-delete').className.indexOf('danger') >= 0);
   });
 
-  await t('选择模板开局：进入经典对局页，初始摆子与编辑器一致', function () {
+  await t('选择模板开局：进入经典对局页，初始摆子与编辑器一致；无目标卡与紧凑难度区', function () {
     clickAct('template-open');
     assert.strictEqual(global.route.screen, 'classic-game');
     assert.equal(global.game.size, 9);
     var stones = global.game.setup.stones;
     assert.deepEqual(stones[0], [1, 2, 2]);
     assert.deepEqual(stones[1], [2, 6, 6]);
+
+    assert.strictEqual(doc.querySelector('.goal-card'), null);
+    assert.ok(doc.body.innerHTML.indexOf('未定义目标') < 0);
+    assert.strictEqual(doc.querySelector('.section-title'), null);
+    assert.equal(doc.querySelector('.classic-brief').textContent, '测试备注');
+
+    var diffButtons = doc.querySelectorAll('.chip.diff-compact');
+    assert.equal(diffButtons.length, 3);
+    ['初级', '中级', '高级'].forEach(function (name, i) {
+      assert.equal(diffButtons[i].textContent, name);
+      assert.strictEqual(diffButtons[i].querySelector('small'), null);
+    });
+
+    clickAct('classic-end');
+    clickAct('classic-end-yes');
+    var sheet = doc.querySelector('.sheet');
+    assert.ok(sheet);
+    assert.ok(sheet.textContent.indexOf('目标结果') < 0);
+    assert.strictEqual(sheet.querySelector('.goal-card'), null);
+    assert.equal(sheet.querySelectorAll('.sheet-block').length, 1);
+    assert.ok(sheet.textContent.indexOf('数子参考') >= 0);
+    clickAct('classic-switch');
+    assert.strictEqual(global.route.screen, 'classic');
   });
 
   await t('删除模板先进入回收站：活跃列表清空，回收站保留完整模板与原始序号', function () {
-    clickAct('classic-back');
     assert.strictEqual(global.route.screen, 'classic');
     var old = global.gameStore.templates[0];
     openCardMenu(cardByName(old.name));

@@ -387,7 +387,7 @@ function viewClassic() {
 
 /* 目标卡：经典对弈页显示当前目标与达成状态（5 态） */
 function classicGoalCardHtml() {
-  if (!game || !game.classicGame) return '';
+  if (!game || !game.classicGame || !game.classicGame.objective) return '';
   var g = game.classicGame;
   var o = g.objective || {};
   var st = (game.goalState && game.goalState.state) || 'unknown';
@@ -405,8 +405,14 @@ function viewClassicGame() {
   if (!game || !game.classicGame) { go('classic'); return ''; }
   var g = game.classicGame;
   var v = gameViewAt(coachState.viewNo);
+  var hasObjective = !!(g && g.objective);
   var diffChips = GAME_LEVELS.map(function (l) {
-    return '<button class="chip diff' + (game.difficulty === l.id ? ' on' : '') +
+    var active = game.difficulty === l.id ? ' on' : '';
+    if (!hasObjective) {
+      return '<button class="chip diff diff-compact' + active +
+        '" data-act="classic-diff" data-level="' + l.id + '">' + l.name + '</button>';
+    }
+    return '<button class="chip diff' + active +
       '" data-act="classic-diff" data-level="' + l.id + '">' +
       '<b>' + l.name + '</b><small>' + l.desc + '</small></button>';
   }).join('');
@@ -428,8 +434,8 @@ function viewClassicGame() {
     '</div>' +
     '<p class="classic-brief">' + esc(g.brief || '') + '</p>' +
     classicGoalCardHtml() +
-    '<div class="section-title"><h2>难度</h2><span>入门最友好</span></div>' +
-    '<div class="chip-row">' + diffChips + '</div>' +
+    (hasObjective ? '<div class="section-title"><h2>难度</h2><span>入门最友好</span></div>' : '') +
+    '<div class="chip-row' + (hasObjective ? '' : ' compact') + '">' + diffChips + '</div>' +
     '<div class="board-scroll" id="classic-board-wrap"><div id="classic-board-holder"></div></div>' +
     '<div id="classic-coach-slot">' + classicCoachBarHtml() + '</div>' +
     '<div class="play-status"><span class="dot' + (v.turn === WHITE ? ' white-dot' : '') + '"></span>' +
@@ -474,17 +480,21 @@ function showClassicResultDialog() {
     detail = '共 ' + r.moveCount + ' 手。';
   }
 
-  /* 目标结果区块：5 态，未决/未知与达成/未达成严格区分 */
-  var gst = (game.goalState && game.goalState.state) || 'unknown';
-  var gLabel = Classic.GOAL_LABELS[gst] || '未知';
-  var gCls = gst === 'achieved' ? 'goal-achieved' : (gst === 'failed' ? 'goal-failed' : (gst === 'pending' ? 'goal-pending' : 'goal-unknown'));
-  var gTitle = (game.classicGame && game.classicGame.objective && game.classicGame.objective.title) || '目标';
-  var goalBlock = '<div class="sheet-block">' +
-    '<div class="block-title">目标结果</div>' +
-    '<div class="goal-card ' + gCls + '">' +
-    '<div class="goal-head"><b>' + esc(gTitle) + '</b><span class="goal-state">' + esc(gLabel) + '</span></div>' +
-    '<div class="goal-fact">' + esc(Classic.goalFactText(game.board, game.classicGame.objective, game.goalState)) + '</div>' +
-    '</div></div>';
+  /* 目标结果区块：5 态，未决/未知与达成/未达成严格区分；自定义模板无目标时不渲染 */
+  var objective = game.classicGame && game.classicGame.objective;
+  var goalBlock = '';
+  if (objective) {
+    var gst = (game.goalState && game.goalState.state) || 'unknown';
+    var gLabel = Classic.GOAL_LABELS[gst] || '未知';
+    var gCls = gst === 'achieved' ? 'goal-achieved' : (gst === 'failed' ? 'goal-failed' : (gst === 'pending' ? 'goal-pending' : 'goal-unknown'));
+    var gTitle = objective.title || '目标';
+    goalBlock = '<div class="sheet-block">' +
+      '<div class="block-title">目标结果</div>' +
+      '<div class="goal-card ' + gCls + '">' +
+      '<div class="goal-head"><b>' + esc(gTitle) + '</b><span class="goal-state">' + esc(gLabel) + '</span></div>' +
+      '<div class="goal-fact">' + esc(Classic.goalFactText(game.board, objective, game.goalState)) + '</div>' +
+      '</div></div>';
+  }
 
   /* 数子参考区块：与目标并列展示，不再只有数子 */
   var scoreBlock = '<div class="sheet-block">' +

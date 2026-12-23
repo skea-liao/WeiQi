@@ -686,7 +686,7 @@ async function main() {
     assert.strictEqual(ev2.state, 'failed', '锚点被提应 failed');
   });
 
-  await t('目标卡：对弈页显示当前目标与达成状态', function () {
+  await t('目标卡：对弈页显示当前目标与达成状态；内置题保留难度标题与描述', function () {
     boot(baseSeed());
     clickAct('tab-classic');
     clickAct('classic-open');
@@ -695,6 +695,16 @@ async function main() {
     assert.ok(card.textContent.indexOf('目标') >= 0, '目标卡应含「目标」');
     assert.ok(card.querySelector('.goal-state'), '目标卡应含状态标签');
     assert.ok(card.textContent.indexOf('进行中') >= 0, '开局目标态应为进行中');
+
+    var diffTitle = $('.section-title');
+    assert.ok(diffTitle, '内置经典题应保留难度标题区');
+    assert.ok(diffTitle.textContent.indexOf('难度') >= 0, '难度标题应保留');
+    assert.ok(diffTitle.textContent.indexOf('入门最友好') >= 0, '难度副标题应保留');
+    var diffButtons = doc.querySelectorAll('.chip.diff');
+    assert.equal(diffButtons.length, 3);
+    diffButtons.forEach(function (btn) {
+      assert.ok(btn.querySelector('small'), '内置题难度按钮应保留描述句');
+    });
   });
 
   await t('结果页双区块：目标结果 + 数子参考并列', function () {
