@@ -81,7 +81,9 @@ async function main() {
   await t('经典页显示模板入口；无模板时不渲染模板卡片', function () {
     clickAct('tab-classic');
     assert.strictEqual(global.route.screen, 'classic');
-    assert.ok($('[data-act="template-add"]'));
+    var addBtn = $('[data-act="template-add"]');
+    assert.ok(addBtn);
+    assert.ok(addBtn.classList.contains('block'));
     assert.strictEqual(doc.querySelector('[data-act="template-open"]'), null);
   });
 
