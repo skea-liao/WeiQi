@@ -786,7 +786,16 @@ resetRuntimeState();
           var canvas = document.createElement('canvas');
           canvas.width = S; canvas.height = S;
           var ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, S, S);
+          var iw = img.naturalWidth || img.width || S;
+          var ih = img.naturalHeight || img.height || S;
+          var scale = Math.min(S / iw, S / ih);
+          var dw = Math.max(1, Math.round(iw * scale));
+          var dh = Math.max(1, Math.round(ih * scale));
+          var dx = Math.round((S - dw) / 2);
+          var dy = Math.round((S - dh) / 2);
+          ctx.fillStyle = '#ebdcc4';
+          ctx.fillRect(0, 0, S, S);
+          ctx.drawImage(img, dx, dy, dw, dh);
           var data = ctx.getImageData(0, 0, S, S).data;
           var grid = [];
           for (var y = 0; y < S; y++) {
