@@ -1566,12 +1566,13 @@ h1, h2, h3, p { margin: 0; }
 .template-form .note-textarea { min-height: 104px; height: auto; }
 .template-list { margin-top: 16px; }
 .template-card {
-  display: flex; flex-direction: column; gap: 10px;
+  display: flex; flex-direction: row; align-items: center; gap: 10px;
   padding: 12px; overflow: hidden;
 }
 .template-open-btn {
+  flex: 1 1 auto; min-width: 0;
   display: flex; align-items: center; gap: 10px;
-  width: 100%; min-width: 0; background: none; border: 0; padding: 0; text-align: left;
+  background: none; border: 0; padding: 0; text-align: left;
 }
 .template-card .classic-thumb { flex: none; width: 72px; height: 72px; }
 .template-card .classic-info { flex: 1 1 auto; min-width: 0; }
@@ -1583,9 +1584,22 @@ h1, h2, h3, p { margin: 0; }
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .template-card .classic-go { flex: none; align-self: center; padding: 6px 10px; }
-.template-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.template-card-actions .chip { flex: 1 1 calc(50% - 4px); min-width: 0; min-height: 36px; padding: 6px 8px; font-size: 12.5px; justify-content: center; }
-.chip.danger { color: #c0392b; background: #fdf0ee; }
+.template-more-btn {
+  flex: none; width: 36px; height: 36px; border: 0; border-radius: 12px;
+  background: var(--card-2); color: var(--ink-2);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px; line-height: 1; padding: 0;
+}
+.template-more-btn:active { opacity: 0.65; }
+.template-menu-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.template-menu-item {
+  width: 100%; min-height: 44px; border: 0; border-radius: 14px;
+  background: var(--card-2); color: var(--ink-2);
+  font: inherit; font-size: 15px; font-weight: 700; text-align: left;
+  padding: 10px 14px;
+}
+.template-menu-item.danger { color: var(--accent-2); background: #fdf0ee; }
+.template-menu-item:disabled { opacity: 0.45; }
 .template-trash-link {
   margin-left: auto; border: 0; background: none;
   font-size: 12px; font-weight: 700; color: var(--ink-2);

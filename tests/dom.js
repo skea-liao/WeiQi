@@ -98,6 +98,14 @@ Object.defineProperty(Element.prototype, 'value', {
   set: function (v) { this.setAttribute('value', v == null ? '' : String(v)); }
 });
 
+Object.defineProperty(Element.prototype, 'disabled', {
+  get: function () { return this.attributes.disabled != null; },
+  set: function (v) {
+    if (v) this.setAttribute('disabled', '');
+    else this.removeAttribute('disabled');
+  }
+});
+
 Object.defineProperty(Element.prototype, 'textContent', {
   get: function () {
     return this.childNodes.map(function (n) {

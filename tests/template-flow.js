@@ -96,6 +96,13 @@ function cardByName(name) {
   return null;
 }
 function actionButton(card, act) { return card.querySelector('[data-act="' + act + '"]'); }
+function openCardMenu(card) {
+  var more = actionButton(card, 'template-more');
+  assert.ok(more);
+  more.click();
+  return more;
+}
+function menuItem(act) { return $('[data-act="' + act + '"]'); }
 
 async function main() {
   boot();
@@ -284,17 +291,28 @@ async function main() {
     assert.ok(openBtn.innerHTML.indexOf('角部练习') >= 0);
     var card = doc.querySelector('.template-card');
     var openRow = card.querySelector('.template-open-btn');
-    var actionRow = card.querySelector('.template-card-actions');
     assert.equal(openRow.parentNode, card);
-    assert.equal(actionRow.parentNode, card);
+    assert.strictEqual(card.querySelector('.template-card-actions'), null);
+    var moreBtn = card.querySelector('.template-more-btn');
+    assert.ok(moreBtn);
+    assert.equal(moreBtn.getAttribute('aria-label'), '模板操作');
+    var directActs = ['template-edit', 'template-up', 'template-down', 'template-delete'];
+    directActs.forEach(function (act) {
+      assert.strictEqual(card.querySelector('[data-act="' + act + '"]'), null);
+    });
     assert.ok(openRow.querySelector('.classic-thumb'));
     assert.ok(openRow.querySelector('.classic-info'));
     assert.ok(openRow.querySelector('.classic-go'));
     assert.strictEqual(openRow.querySelector('.classic-info .classic-go'), null);
     assert.ok(openRow.querySelector('.classic-thumb .board'));
-    ['template-edit', 'template-up', 'template-down', 'template-delete'].forEach(function (act) {
-      assert.ok(actionRow.querySelector('[data-act="' + act + '"]'));
-    });
+
+    moreBtn.click();
+    var menuItems = doc.querySelectorAll('.template-menu-item');
+    assert.equal(menuItems.length, 4);
+    assert.equal(menuItem('template-edit').dataset.id, moreBtn.dataset.id);
+    assert.ok(menuItem('template-up').disabled);
+    assert.ok(menuItem('template-down').disabled);
+    assert.ok(menuItem('template-delete').className.indexOf('danger') >= 0);
   });
 
   await t('选择模板开局：进入经典对局页，初始摆子与编辑器一致', function () {
@@ -310,7 +328,8 @@ async function main() {
     clickAct('classic-back');
     assert.strictEqual(global.route.screen, 'classic');
     var old = global.gameStore.templates[0];
-    clickAct('template-delete');
+    openCardMenu(cardByName(old.name));
+    menuItem('template-delete').click();
     assert.equal(global.gameStore.templates.length, 0);
     assert.equal(global.gameStore.templateTrash.length, 1);
     var entry = global.gameStore.templateTrash[0];
@@ -345,11 +364,23 @@ async function main() {
     assert.deepEqual(global.gameStore.templates.map(function (t) { return t.name; }), ['角部练习', '边角练习']);
 
     var firstCard = cardByName('角部练习');
-    actionButton(firstCard, 'template-down').click();
+    openCardMenu(firstCard);
+    assert.ok(menuItem('template-up').disabled);
+    assert.ok(!menuItem('template-down').disabled);
+    menuItem('template-down').click();
     assert.deepEqual(global.gameStore.templates.map(function (t) { return t.name; }), ['边角练习', '角部练习']);
 
-    var editedCard = cardByName('角部练习');
-    actionButton(editedCard, 'template-up').click();
+    var topCard = cardByName('边角练习');
+    openCardMenu(topCard);
+    assert.ok(menuItem('template-up').disabled);
+    assert.ok(!menuItem('template-down').disabled);
+    clickAct('close-dialog');
+
+    var bottomCard = cardByName('角部练习');
+    openCardMenu(bottomCard);
+    assert.ok(!menuItem('template-up').disabled);
+    assert.ok(menuItem('template-down').disabled);
+    menuItem('template-up').click();
     assert.deepEqual(global.gameStore.templates.map(function (t) { return t.name; }), ['角部练习', '边角练习']);
   });
 
@@ -357,7 +388,8 @@ async function main() {
     var old = global.gameStore.templates[0];
     var oldId = old.id;
     var card = cardByName('角部练习');
-    actionButton(card, 'template-edit').click();
+    openCardMenu(card);
+    menuItem('template-edit').click();
     assert.strictEqual(global.route.screen, 'template-edit');
     var draft = global.getTemplateDraft();
     assert.equal(draft.templateId, oldId);
@@ -381,7 +413,8 @@ async function main() {
 
   await t('导出再导入：活跃模板顺序与回收站记录不丢失', function () {
     var second = global.gameStore.templates[1];
-    actionButton(cardByName(second.name), 'template-delete').click();
+    openCardMenu(cardByName(second.name));
+    menuItem('template-delete').click();
     assert.equal(global.gameStore.templates.length, 1);
     assert.equal(global.gameStore.templateTrash.length, 1);
 

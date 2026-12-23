@@ -780,7 +780,7 @@ resetRuntimeState();
   function templateSectionHtml() {
     var list = gameStore.templates || [];
     var trash = gameStore.templateTrash || [];
-    var cards = list.map(function (t) {
+    var cards = list.map(function (t, idx) {
       var black = [], white = [];
       (t.setup || []).forEach(function (s) {
         if (s[0] === BLACK) black.push([s[1] - 1, s[2] - 1]);
@@ -788,6 +788,8 @@ resetRuntimeState();
       });
       var thumb = boardHTML({ size: t.size, black: black, white: white, fig: true, mini: true });
       var id = esc(t.id);
+      var isFirst = idx === 0;
+      var isLast = idx === list.length - 1;
       return '<div class="classic-card template-card">' +
         '<button class="template-open-btn" data-act="template-open" data-id="' + id + '">' +
         '<div class="classic-thumb">' + thumb + '</div>' +
@@ -795,12 +797,8 @@ resetRuntimeState();
         (t.note ? '<small>' + esc(t.note) + '</small>' : '') +
         '<span class="classic-meta">' + t.size + ' 路 · 自定义模板</span></div>' +
         '<span class="classic-go">对弈</span></button>' +
-        '<div class="template-card-actions">' +
-        '<button class="chip" data-act="template-edit" data-id="' + id + '">编辑</button>' +
-        '<button class="chip" data-act="template-up" data-id="' + id + '">上移</button>' +
-        '<button class="chip" data-act="template-down" data-id="' + id + '">下移</button>' +
-        '<button class="chip danger" data-act="template-delete" data-id="' + id + '">删除</button>' +
-        '</div></div>';
+        '<button class="template-more-btn" type="button" data-act="template-more" data-id="' + id + '" aria-label="模板操作" title="模板操作">⋯</button>' +
+        '</div>';
     }).join('');
     var body = list.length
       ? '<div class="classic-list">' + cards + '</div>'
@@ -939,6 +937,28 @@ resetRuntimeState();
     gameStore.templates = list;
     saveGameStore();
     render();
+  }
+
+  function showTemplateMenu(id) {
+    var list = activeTemplateList();
+    var idx = findTemplateIndex(list, id);
+    if (idx < 0) return;
+    var tpl = list[idx];
+    var first = idx === 0;
+    var last = idx === list.length - 1;
+    function menuItem(act, label, danger, disabled) {
+      return '<button class="template-menu-item' + (danger ? ' danger' : '') + '" data-act="' + act + '" data-id="' + id + '"' +
+        (disabled ? ' disabled' : '') + '>' + label + '</button>';
+    }
+    var items = menuItem('template-edit', '编辑', false, false) +
+      menuItem('template-up', '上移', false, first) +
+      menuItem('template-down', '下移', false, last) +
+      menuItem('template-delete', '删除', true, false);
+    showDialog(
+      '<div class="sheet"><h2>' + esc(tpl.name) + '</h2>' +
+      '<div class="template-menu-list">' + items + '</div>' +
+      '<div class="sheet-actions"><button class="btn ghost block" data-act="close-dialog">关闭</button></div></div>'
+    );
   }
 
   function showTemplateTrashDialog() {
@@ -1757,10 +1777,11 @@ resetRuntimeState();
         if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
         break;
       }
-      case 'template-edit': editTemplate(btn.dataset.id); break;
-      case 'template-up': moveTemplate(btn.dataset.id, -1); break;
-      case 'template-down': moveTemplate(btn.dataset.id, 1); break;
-      case 'template-delete': deleteTemplate(btn.dataset.id); break;
+      case 'template-more': showTemplateMenu(btn.dataset.id); break;
+      case 'template-edit': closeDialog(); editTemplate(btn.dataset.id); break;
+      case 'template-up': closeDialog(); moveTemplate(btn.dataset.id, -1); break;
+      case 'template-down': closeDialog(); moveTemplate(btn.dataset.id, 1); break;
+      case 'template-delete': closeDialog(); deleteTemplate(btn.dataset.id); break;
       case 'template-trash': showTemplateTrashDialog(); break;
       case 'template-trash-restore':
         restoreTemplate(btn.dataset.id);
