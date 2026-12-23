@@ -405,16 +405,10 @@ function viewClassicGame() {
   if (!game || !game.classicGame) { go('classic'); return ''; }
   var g = game.classicGame;
   var v = gameViewAt(coachState.viewNo);
-  var hasObjective = !!(g && g.objective);
   var diffChips = GAME_LEVELS.map(function (l) {
     var active = game.difficulty === l.id ? ' on' : '';
-    if (!hasObjective) {
-      return '<button class="chip diff diff-compact' + active +
-        '" data-act="classic-diff" data-level="' + l.id + '">' + l.name + '</button>';
-    }
-    return '<button class="chip diff' + active +
-      '" data-act="classic-diff" data-level="' + l.id + '">' +
-      '<b>' + l.name + '</b><small>' + l.desc + '</small></button>';
+    return '<button class="chip diff diff-compact' + active +
+      '" data-act="classic-diff" data-level="' + l.id + '">' + l.name + '</button>';
   }).join('');
 
   var coachChips = '' +
@@ -434,8 +428,7 @@ function viewClassicGame() {
     '</div>' +
     '<p class="classic-brief">' + esc(g.brief || '') + '</p>' +
     classicGoalCardHtml() +
-    (hasObjective ? '<div class="section-title"><h2>难度</h2><span>入门最友好</span></div>' : '') +
-    '<div class="chip-row' + (hasObjective ? '' : ' compact') + '">' + diffChips + '</div>' +
+    '<div class="chip-row compact">' + diffChips + '</div>' +
     '<div class="board-scroll" id="classic-board-wrap"><div id="classic-board-holder"></div></div>' +
     '<div id="classic-coach-slot">' + classicCoachBarHtml() + '</div>' +
     '<div class="play-status"><span class="dot' + (v.turn === WHITE ? ' white-dot' : '') + '"></span>' +
