@@ -373,7 +373,10 @@ function viewClassic() {
     '<div class="screen has-tabbar classic-screen">' +
     '<div class="topbar"><div class="topbar-title">经典棋局</div>' +
     '<div class="topbar-sub">固定局面反复试走 · 同一盘棋，无数种下法</div></div>' +
-    '<button class="btn ghost block template-add-btn" data-act="template-add">拍照 / 上传棋盘生成模板</button>' +
+    '<div class="template-entry-row">' +
+    '<button class="btn ghost block" data-act="template-add">生成模板</button>' +
+    '<button class="btn ghost block" data-act="template-my-list">我的模板</button>' +
+    '</div>' +
     '<div class="chip-row classic-filter-row">' + sizes + '</div>' +
     '<div class="chip-row classic-filter-row">' + cats + '</div>' +
     '<div class="classic-list">' + cards + '</div>' +

@@ -744,9 +744,10 @@ resetRuntimeState();
     var body = list.length
       ? '<div class="classic-list">' + cards + '</div>'
       : '<p class="fade-note">还没有自定义模板。</p>';
-    return '<div class="section-title"><h2>我的模板</h2>' +
+    return '<div id="my-templates" class="template-list">' +
+      '<div class="section-title"><h2>我的模板</h2>' +
       '<button class="template-trash-link" data-act="template-trash">回收站' +
-      (trash.length ? ' (' + trash.length + ')' : '') + '</button></div>' + body;
+      (trash.length ? ' (' + trash.length + ')' : '') + '</button></div>' + body + '</div>';
   }
   window.templateSectionHtml = templateSectionHtml;
   window.recognizeTemplateImage = recognizeTemplateImage;
@@ -1689,6 +1690,11 @@ resetRuntimeState();
       case 'template-clear': draftClear(); render(); break;
       case 'template-save': saveTemplate(); break;
       case 'template-open': startTemplateById(btn.dataset.id); break;
+      case 'template-my-list': {
+        var target = $('#my-templates');
+        if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
+        break;
+      }
       case 'template-edit': editTemplate(btn.dataset.id); break;
       case 'template-up': moveTemplate(btn.dataset.id, -1); break;
       case 'template-down': moveTemplate(btn.dataset.id, 1); break;

@@ -99,13 +99,18 @@ function actionButton(card, act) { return card.querySelector('[data-act="' + act
 async function main() {
   boot();
 
-  await t('经典页显示模板入口；无模板时不渲染模板卡片', function () {
+  await t('经典页显示两个模板入口；空模板区块可定位到 #my-templates', function () {
     clickAct('tab-classic');
     assert.strictEqual(global.route.screen, 'classic');
-    var addBtn = $('[data-act="template-add"]');
-    assert.ok(addBtn);
-    assert.ok(addBtn.classList.contains('block'));
+    var entries = doc.querySelectorAll('.template-entry-row .btn');
+    assert.equal(entries.length, 2);
+    assert.equal(entries[0].dataset.act, 'template-add');
+    assert.equal(entries[1].dataset.act, 'template-my-list');
+    var section = $('#my-templates.template-list');
+    assert.ok(section);
     assert.strictEqual(doc.querySelector('[data-act="template-open"]'), null);
+    entries[1].click();
+    assert.ok(section);
   });
 
   await t('图片选择入口：label 内嵌 file input，standalone 与粘贴提示渲染', function () {
@@ -223,6 +228,19 @@ async function main() {
     assert.ok($('[data-act="template-open"]'));
     var openBtn = $('[data-act="template-open"]');
     assert.ok(openBtn.innerHTML.indexOf('角部练习') >= 0);
+    var card = doc.querySelector('.template-card');
+    var openRow = card.querySelector('.template-open-btn');
+    var actionRow = card.querySelector('.template-card-actions');
+    assert.equal(openRow.parentNode, card);
+    assert.equal(actionRow.parentNode, card);
+    assert.ok(openRow.querySelector('.classic-thumb'));
+    assert.ok(openRow.querySelector('.classic-info'));
+    assert.ok(openRow.querySelector('.classic-go'));
+    assert.strictEqual(openRow.querySelector('.classic-info .classic-go'), null);
+    assert.ok(openRow.querySelector('.classic-thumb .board'));
+    ['template-edit', 'template-up', 'template-down', 'template-delete'].forEach(function (act) {
+      assert.ok(actionRow.querySelector('[data-act="' + act + '"]'));
+    });
   });
 
   await t('选择模板开局：进入经典对局页，初始摆子与编辑器一致', function () {

@@ -1547,7 +1547,8 @@ h1, h2, h3, p { margin: 0; }
 .mistakes-empty small { font-size: 12.5px; line-height: 1.6; }
 
 /* 识谱模板编辑器与模板卡片 */
-.template-add-btn { margin: 12px 0 0; width: 100%; text-align: center; }
+.template-entry-row { display: flex; gap: 10px; margin-top: 14px; }
+.template-entry-row .btn { flex: 1 1 0; min-width: 0; padding: 0 12px; white-space: nowrap; font-size: 15px; }
 .template-photo { width: 100%; border-radius: 16px; margin: 12px 0; object-fit: cover; }
 .template-row { margin: 0 14px 10px; }
 .template-pick-btn { width: 100%; cursor: pointer; }
@@ -1561,10 +1562,27 @@ h1, h2, h3, p { margin: 0; }
 .template-actions { gap: 8px; }
 .template-actions .chip { flex: 1; min-width: 0; padding: 6px 8px; }
 .template-form { display: flex; flex-direction: column; gap: 10px; margin: 12px 14px; }
-.template-card { padding: 0; overflow: hidden; }
-.template-open-btn { display: flex; gap: 12px; width: 100%; background: none; border: 0; padding: 12px; text-align: left; }
-.template-card-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 10px; }
-.template-card-actions .chip { min-height: 36px; padding: 6px 10px; font-size: 12.5px; }
+.template-list { margin-top: 16px; }
+.template-card {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 12px; overflow: hidden;
+}
+.template-open-btn {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; min-width: 0; background: none; border: 0; padding: 0; text-align: left;
+}
+.template-card .classic-thumb { flex: none; width: 72px; height: 72px; }
+.template-card .classic-info { flex: 1 1 auto; min-width: 0; }
+.template-card .classic-info b {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; line-height: 1.35;
+}
+.template-card .classic-info small {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.template-card .classic-go { flex: none; align-self: center; padding: 6px 10px; }
+.template-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.template-card-actions .chip { flex: 1 1 calc(50% - 4px); min-width: 0; min-height: 36px; padding: 6px 8px; font-size: 12.5px; justify-content: center; }
 .chip.danger { color: #c0392b; background: #fdf0ee; }
 .template-trash-link {
   margin-left: auto; border: 0; background: none;
