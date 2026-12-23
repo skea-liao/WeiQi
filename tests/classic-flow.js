@@ -354,8 +354,19 @@ async function main() {
     var first = doc.querySelector('[data-act="classic-route"][data-index="' + withMove + '"]');
     assert.ok(first, '排序后仍应能按原下标定位到目标路线');
     var idx = withMove;
+    var capturedRecord = null;
+    var originalRecordGame = global.recordGame;
+    global.recordGame = function (rec, options) {
+      capturedRecord = rec;
+      return originalRecordGame(rec, options);
+    };
     first.click();
     await sleep(60);
+    global.recordGame = originalRecordGame;
+    var sourceRoute = readGameStore().routes[idx];
+    assert.ok(capturedRecord, '复盘记录应传入 recordGame');
+    assert.equal(capturedRecord.name, sourceRoute.name, '复盘记录应携带路线名称');
+    assert.equal(capturedRecord.brief, sourceRoute.brief, '复盘记录应携带路线说明');
     assert.ok($('.review-screen'), '应进入复盘页');
     var routes = readGameStore().routes;
     assert.strictEqual(doc.querySelectorAll('.rv-pill').length, routes[idx].moves.length,
@@ -729,19 +740,32 @@ async function main() {
     assert.strictEqual(sheet.querySelectorAll('.sheet-block').length, 2, '应为双区块');
   });
 
-  await t('路线新字段：结算后 route 含 endKind/goal/goalAt/difficulty/score', function () {
+  await t('路线新字段：结算后 route 含 endKind/goal/goalAt/difficulty/score 与经典题名称', function () {
     var gs = readGameStore();
     var r = gs.routes[gs.routes.length - 1];
+    var classic = Classic.getById(CLASSIC_ID);
     assert.strictEqual(r.result.endKind, 'manual', 'endKind 字段');
     assert.ok(r.result.goal, '应有 goal 字段');
     assert.ok(Classic.GOAL_STATES.indexOf(r.result.goal.state) >= 0, 'goal.state 应为合法态');
     assert.ok('goalAt' in r.result, '应有 goalAt 字段');
     assert.ok(r.result.difficulty, '应有 difficulty 字段');
     assert.ok(r.result.score && typeof r.result.score.black === 'number', '应有 score 字段');
+    assert.equal(r.name, classic.name, '内置经典路线应保存题目标题');
+    assert.equal(r.brief, classic.brief, '内置经典路线应保存题目说明');
+    assert.strictEqual(r.isTemplate, false, '内置经典路线不应标记为模板');
     var sc = r.result.score;
     assert.ok(sc.stones && typeof sc.stones.b === 'number' && typeof sc.stones.w === 'number', '路线 score 应保留活子明细');
     assert.ok(sc.territory && typeof sc.territory.b === 'number' && typeof sc.territory.w === 'number', '路线 score 应保留围空明细');
     assert.ok(sc.dead && typeof sc.dead.b === 'number' && typeof sc.dead.w === 'number', '路线 score 应保留死子明细');
+
+    var items = global.buildReviewItems();
+    var item = null;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].kind === 'classic') { item = items[i]; break; }
+    }
+    assert.ok(item, '复盘列表应有经典路线项');
+    assert.equal(item.classicName, classic.name, '复盘标题名称应来自内置题库');
+    assert.equal(item.title, classic.name + ' · ' + classic.size + ' 路', '复盘卡片标题应使用解析后的经典题名称');
   });
 
   await t('未决目标映射：结算时未达成目标态为 unresolved，非死活结论', function () {

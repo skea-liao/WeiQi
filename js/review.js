@@ -689,6 +689,40 @@
     return g && g.name ? g.name : '';
   }
 
+  function findTemplateById(id) {
+    if (!id) return null;
+    var active = gameStore.templates || [];
+    for (var i = 0; i < active.length; i++) {
+      var tpl = active[i];
+      if (tpl && tpl.id === id) return tpl;
+    }
+    var trash = gameStore.templateTrash || [];
+    for (var j = 0; j < trash.length; j++) {
+      var entry = trash[j];
+      var trashed = entry && entry.template;
+      if (trashed && trashed.id === id) return trashed;
+    }
+    return null;
+  }
+
+  function classicMetaForRoute(routeRec) {
+    var id = routeRec.classicId;
+    var tpl = findTemplateById(id);
+    var classic = (typeof Classic !== 'undefined' && Classic.getById) ? Classic.getById(id) : null;
+    var name = String(routeRec.name || '').trim() || (tpl && tpl.name ? tpl.name : '') || (classic && classic.name ? classic.name : '');
+    var brief = String(routeRec.brief || '').trim() || (tpl && tpl.note ? tpl.note : '') || (classic && classic.brief ? classic.brief : '');
+    var category = String(routeRec.category || '').trim() || (classic && classic.category ? classic.category : '');
+    return {
+      id: id,
+      name: name || '经典棋局（题目已不在题库）',
+      brief: brief,
+      category: category,
+      template: tpl,
+      classic: classic,
+      isTemplate: routeRec.isTemplate === true || (!classic && !!tpl)
+    };
+  }
+
   function buildReviewItems() {
     var items = [];
     gameStore.records.forEach(function (rec, index) {
@@ -712,21 +746,17 @@
     gameStore.routes.forEach(function (routeRec, index) {
       if (!routeRec || typeof routeRec !== 'object' || !routeRec.classicId) return;
       var at = reviewTimeAt(routeRec.at);
-      var name = classicNameForId(routeRec.classicId) || '经典棋局（题目已不在题库）';
-      var category = '';
-      if (typeof Classic !== 'undefined' && Classic.getById) {
-        var classic = Classic.getById(routeRec.classicId);
-        category = classic && classic.category ? classic.category : '';
-      }
+      var meta = classicMetaForRoute(routeRec);
       var result = routeRec.result || {};
       items.push({
         kind: 'classic', kindLabel: '经典', index: index, gid: routeRec.gid || '',
         at: at, size: routeRec.size, outcome: reviewOutcome(result.outcome),
         moves: reviewMoveCount(routeRec, routeRec.moves),
         noteCount: noteCountForGame(routeRec.gid || ''),
-        classicId: routeRec.classicId, classicName: name, category: category,
+        classicId: routeRec.classicId, classicName: meta.name, category: meta.category,
+        brief: meta.brief, isTemplate: meta.isTemplate,
         archived: routeRec.archived === true, memo: memoText(routeRec),
-        title: name + ' · ' + (routeRec.size || '?') + ' 路',
+        title: meta.name + ' · ' + (routeRec.size || '?') + ' 路',
         timeText: at ? fmtDateTime(at) : '时间未知',
         summary: gameScoreSummary(routeRec, true),
         canReview: Array.isArray(routeRec.moves),

@@ -382,6 +382,13 @@
       size: rec.size,
       difficulty: rec.difficulty || 'novice',
       gid: rec.gid || ('g' + rec.at),
+      classicId: rec.classicId || null,
+      classicMeta: {
+        name: rec.name || '',
+        brief: rec.brief || '',
+        category: rec.category || '',
+        isTemplate: rec.isTemplate === true
+      },
       setup: sanitizeSetupObj(rec.setup),
       baseLine: sanitizeMoveList(rec.baseLine),
       startMoveNo: sanitizeStartMoveNo(rec.startMoveNo),

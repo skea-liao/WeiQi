@@ -142,10 +142,15 @@ function startTemplateGame(tpl) {
 function pushClassicRoute() {
   if (!game || !game.classic) return;
   var goal = mapGoalResult(game.goalState);
+  var classicMeta = game.classicGame || {};
   gameStore.routes.push({
     gid: game.gid || ('g' + Date.now()),
     classicId: game.classic.id,
     size: game.size,
+    name: classicMeta.name || '',
+    brief: classicMeta.brief || '',
+    category: classicMeta.category || '',
+    isTemplate: classicMeta.objective == null,
     setup: game.classic.setup,
     moves: game.moves.slice(),
     moveActors: (game.moveActors || []).slice(),
@@ -534,6 +539,11 @@ function openClassicRoute(idx, source) {
   var rec = {
     gid: r.gid || ('g' + r.at),
     size: r.size,
+    classicId: r.classicId,
+    name: r.name || '',
+    brief: r.brief || '',
+    category: r.category || '',
+    isTemplate: r.isTemplate === true,
     line: r.moves.slice(),
     setup: { stones: r.setup },
     reason: r.result.reason,
