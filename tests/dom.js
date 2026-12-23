@@ -361,6 +361,9 @@ Document.prototype.querySelector = function (sel) {
   var all = this.querySelectorAll(sel);
   return all.length ? all[0] : null;
 };
+Document.prototype.getElementById = function (id) {
+  return this.querySelector('#' + id);
+};
 Document.prototype.addEventListener = function (type, fn) {
   (this._listeners[type] = this._listeners[type] || []).push(fn);
 };

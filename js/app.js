@@ -165,16 +165,22 @@ resetRuntimeState();
     return 0;
   }
 
+  var swRegistrationPromise = null;
+
   function swReg() {
     try {
-      if (window.__weiqiSW) return window.__weiqiSW;
+      if (window.__weiqiSW) return Promise.resolve(window.__weiqiSW);
       if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
-        navigator.serviceWorker.getRegistration().then(function (reg) {
-          if (reg) window.__weiqiSW = reg;
-        }).catch(function () {});
+        if (!swRegistrationPromise) {
+          swRegistrationPromise = navigator.serviceWorker.getRegistration().then(function (reg) {
+            if (reg) window.__weiqiSW = reg;
+            return reg || null;
+          }).catch(function () { return null; });
+        }
+        return swRegistrationPromise;
       }
     } catch (e) {}
-    return window.__weiqiSW || null;
+    return Promise.resolve(null);
   }
 
   var pendingUpdate = null;
@@ -223,37 +229,38 @@ resetRuntimeState();
     toast('正在更新，稍候…');
   }
 
-  /* 手动检查更新：强制浏览器比对 sw.js，有新版本由事件监听自动提示 */
+  /* 手动检查更新：等待注册就绪后强制浏览器比对 sw.js，有新版本由事件监听自动提示 */
   function checkUpdate() {
-    var reg = swReg();
-    if (!reg || !navigator.onLine) { toast('当前无法检查更新，稍后再试'); return; }
-    toast('正在检查更新…');
-    var done = false;
-    function settle() {
-      if (done) return;
-      done = true;
-      /* update() 完成后新 SW 已进入 waiting（updatefound 事件同步触发），
-       * 有等待版本时交给底部提示条，不报「已是最新版本」 */
-      if (pendingUpdate || (reg && reg.waiting)) {
-        if (!pendingUpdate && reg.waiting) { pendingUpdate = reg.waiting; showUpdateBar(); }
-        return;
+    swReg().then(function (reg) {
+      if (!reg || !navigator.onLine) { toast('当前无法检查更新，稍后再试'); return; }
+      toast('正在检查更新…');
+      var done = false;
+      function settle() {
+        if (done) return;
+        done = true;
+        /* update() 完成后新 SW 已进入 waiting（updatefound 事件同步触发），
+         * 有等待版本时交给底部提示条，不报「已是最新版本」 */
+        if (pendingUpdate || (reg && reg.waiting)) {
+          if (!pendingUpdate && reg.waiting) { pendingUpdate = reg.waiting; showUpdateBar(); }
+          return;
+        }
+        toast('已是最新版本');
       }
-      toast('已是最新版本');
-    }
-    var timer = setTimeout(settle, 3000);
-    try {
-      reg.update().then(function () {
-        clearTimeout(timer);
-        /* 留一小段宽限，等 updatefound/statechange 事件落地再下结论 */
-        setTimeout(settle, 200);
-      }, function () {
+      var timer = setTimeout(settle, 3000);
+      try {
+        reg.update().then(function () {
+          clearTimeout(timer);
+          /* 留一小段宽限，等 updatefound/statechange 事件落地再下结论 */
+          setTimeout(settle, 200);
+        }, function () {
+          clearTimeout(timer);
+          settle();
+        });
+      } catch (e) {
         clearTimeout(timer);
         settle();
-      });
-    } catch (e) {
-      clearTimeout(timer);
-      settle();
-    }
+      }
+    });
   }
 
   function bindSWUpdate(reg) {
@@ -285,15 +292,18 @@ resetRuntimeState();
       swReloaded = true;
       window.location.reload();
     });
-    var reg = swReg();
-    if (reg) {
+    swReg().then(function (reg) {
+      if (!reg) return;
       bindSWUpdate(reg);
       /* 每次启动强制重新比对 sw.js：iOS 主屏 PWA 的自动检查可能延迟，
        * 显式 update() 保证每次打开都拿到最新版本号 */
       try { reg.update().catch(function () {}); } catch (e) {}
-      return;
-    }
-    window.__weiqiSWReady = function (r) { bindSWUpdate(r); };
+    });
+    window.__weiqiSWReady = function (r) {
+      window.__weiqiSW = r;
+      bindSWUpdate(r);
+      try { r.update().catch(function () {}); } catch (e) {}
+    };
   }
 
   /* 进入应用时，若内容版本比上次看到的新，弹一次更新说明 */
@@ -708,6 +718,10 @@ resetRuntimeState();
   }
   window.templateSectionHtml = templateSectionHtml;
   window.recognizeTemplateImage = recognizeTemplateImage;
+  window.swReg = swReg;
+  window.checkUpdate = checkUpdate;
+  window.bindSWUpdate = bindSWUpdate;
+  window.setupSWUpdate = setupSWUpdate;
 
   function saveTemplate() {
     var nameInput = $('#template-name-input');

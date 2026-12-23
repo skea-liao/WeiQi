@@ -1,6 +1,6 @@
 /* 发版约定：每次发布需同步递增 CACHE_VERSION（与 js/app.js 的 APP_VERSION、
  * js/changelog.js 最新条目保持一致），旧缓存会在 activate 时清理。 */
-const CACHE_VERSION = 'v152';
+const CACHE_VERSION = 'v153';
 const CACHE_NAME = 'weiqi-first-step-' + CACHE_VERSION;
 const ASSETS = [
   './',
@@ -15,19 +15,40 @@ const ASSETS = [
   'js/lessons.js',
   'js/levels.js',
   'js/coach.js',
+  'js/review-book.js',
+  'js/mistake-trend.js',
+  'js/sgf.js',
+  'js/board-scan.js',
+  'js/templates.js',
   'js/changelog.js',
   'js/proverbs.js',
   'js/classics.js',
+  'js/core.js',
+  'js/tree.js',
+  'js/review.js',
+  'js/level.js',
+  'js/game.js',
+  'js/classic-ui.js',
+  'js/home-ui.js',
   'js/app.js',
   'icons/icon.svg',
   'icons/icon-192.png',
-  'icons/icon-512.png'
+  'icons/icon-512.png',
+  'icons/icon-maskable-512.png',
+  'icons/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {
+  /* 逐文件预缓存：单个资源失败不阻断安装，缺失项运行时再走网络；
+   * 安装整体失败时浏览器保留旧 SW，天然回退。 */
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
-  );
+    caches.open(CACHE_NAME).then((cache) => Promise.all(
+      ASSETS.map((asset) => fetch(asset).then((res) => {
+        if (res && res.status === 200) cache.put(asset, res.clone());
+      }).catch(() => {})
+    ))
+  ).then(() => self.skipWaiting())
+);
 });
 
 self.addEventListener('activate', (event) => {
