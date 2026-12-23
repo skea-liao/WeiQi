@@ -1550,19 +1550,22 @@ h1, h2, h3, p { margin: 0; }
 .template-add-btn { margin: 12px 14px 0; }
 .template-photo { width: 100%; border-radius: 16px; margin: 12px 0; object-fit: cover; }
 .template-row { margin: 0 14px 10px; }
-.template-pick-btn { width: 100%; }
+.template-pick-btn { width: 100%; cursor: pointer; }
 .template-board {
   display: grid;
   gap: 4px;
   width: min(100%, calc(100vw - 36px));
+  max-width: 100%;
   aspect-ratio: 1 / 1;
   margin: 12px auto;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 .template-cell {
   min-width: 0; min-height: 0;
   aspect-ratio: 1;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--card);

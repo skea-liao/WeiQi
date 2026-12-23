@@ -669,8 +669,8 @@ resetRuntimeState();
       '<div class="chip-row template-row">' + toolChips + '</div>' +
       photo +
       '<input type="file" id="template-image-file" class="template-file-input" accept="image/*" aria-label="选择棋盘照片">' +
-      '<div class="chip-row template-row"><button class="chip template-pick-btn" data-act="template-pick-image">拍照 / 上传照片</button></div>' +
-      '<div class="template-board size-' + d.size + '" style="grid-template-columns:repeat(' + d.size + ',1fr)">' + cells.join('') + '</div>' +
+      '<div class="chip-row template-row"><label class="chip template-pick-btn" for="template-image-file">拍照 / 上传照片</label></div>' +
+      '<div class="template-board size-' + d.size + '" style="grid-template-columns:repeat(' + d.size + ',1fr);grid-template-rows:repeat(' + d.size + ',1fr)">' + cells.join('') + '</div>' +
       '<div class="chip-row template-row template-actions">' +
       '<button class="chip" data-act="template-undo">撤销</button>' +
       '<button class="chip" data-act="template-reset">恢复原始识别</button>' +
@@ -707,6 +707,7 @@ resetRuntimeState();
     return '<div class="section-title"><h2>我的模板</h2></div><div class="classic-list">' + cards + '</div>';
   }
   window.templateSectionHtml = templateSectionHtml;
+  window.recognizeTemplateImage = recognizeTemplateImage;
 
   function saveTemplate() {
     var nameInput = $('#template-name-input');
@@ -1510,13 +1511,6 @@ resetRuntimeState();
         templateDraft.tool = btn.dataset.tool;
         render();
         break;
-      case 'template-pick-image': {
-        var fileInput = $('#template-image-file');
-        if (!fileInput) { toast('当前环境无法选择图片，请手动摆棋'); break; }
-        fileInput.value = '';
-        fileInput.click();
-        break;
-      }
       case 'template-cell':
         draftApplyCell(Number(btn.dataset.x), Number(btn.dataset.y));
         render();

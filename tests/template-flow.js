@@ -85,20 +85,41 @@ async function main() {
     assert.strictEqual(doc.querySelector('[data-act="template-open"]'), null);
   });
 
-  await t('进入编辑器：9 路棋盘格、工具、保存按钮与图片选择入口渲染', function () {
+  await t('图片选择入口：label 原生关联隐藏 input，accept 图片且无强制相机', function () {
     clickAct('template-add');
     assert.strictEqual(global.route.screen, 'template-edit');
     var cells = doc.querySelectorAll('[data-act="template-cell"]');
     assert.equal(cells.length, 81);
     assert.ok($('[data-act="template-tool"]'));
     assert.ok($('[data-act="template-save"]'));
+    var label = doc.querySelector('label[for="template-image-file"]');
+    assert.ok(label);
+    assert.equal(label.getAttribute('for'), 'template-image-file');
     var fileInput = $('#template-image-file');
     assert.ok(fileInput);
+    assert.equal(fileInput.id, 'template-image-file');
     assert.equal(fileInput.getAttribute('accept'), 'image/*');
     assert.strictEqual(fileInput.hasAttribute('capture'), false);
-    assert.ok($('[data-act="template-pick-image"]'));
-    clickAct('template-pick-image');
-    assert.ok($('#template-image-file'));
+    assert.strictEqual(doc.querySelector('[data-act="template-pick-image"]'), null);
+  });
+
+  await t('选择文件后进入识别流程：change 监听把文件交给识别入口', function () {
+    var received = null;
+    global.FileReader = function () {
+      this.readAsDataURL = function (file) {
+        received = file;
+        if (this.onload) this.onload({ target: { result: 'data:image/png;base64,x' } });
+      };
+    };
+    global.Image = function () {};
+    var fakeFile = { name: 'board.png', size: 1 };
+    assert.strictEqual(typeof global.recognizeTemplateImage, 'function');
+    global.recognizeTemplateImage(fakeFile);
+    assert.strictEqual(received, fakeFile);
+    var fileInput = $('#template-image-file');
+    fileInput.files = { 0: fakeFile, length: 1 };
+    doc.__emit('change', { target: fileInput });
+    assert.strictEqual(received, fakeFile);
   });
 
   await t('路数切换：13 路 169 格、19 路 361 格，棋盘容器带对应尺寸类，窄视口不越界', function () {
