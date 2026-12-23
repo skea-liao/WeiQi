@@ -647,6 +647,41 @@ resetRuntimeState();
     templateDraft.selected = null;
   }
 
+  var templateKeyboardViewportBound = false;
+
+  function scrollTemplateFieldIntoView(input) {
+    if (!input || typeof input.scrollIntoView !== 'function') return;
+    var move = function () {
+      input.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    };
+    var afterRaf = function () { move(); setTimeout(move, 120); };
+    if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(afterRaf);
+    else afterRaf();
+  }
+
+  function bindTemplateViewportLift() {
+    if (templateKeyboardViewportBound) return;
+    var vp = window.visualViewport;
+    if (!vp || typeof vp.addEventListener !== 'function') return;
+    templateKeyboardViewportBound = true;
+    vp.addEventListener('resize', function () {
+      var active = document.activeElement;
+      if (!active || (active.id !== 'template-name-input' && active.id !== 'template-note-input')) return;
+      scrollTemplateFieldIntoView(active);
+    });
+  }
+
+  function bindTemplateEditorFields() {
+    ['template-name-input', 'template-note-input'].forEach(function (id) {
+      var input = document.getElementById(id);
+      if (!input) return;
+      input.addEventListener('focus', function () {
+        scrollTemplateFieldIntoView(input);
+      });
+    });
+    bindTemplateViewportLift();
+  }
+
   function draftReset() {
     templateDraft.matrix = BoardScan.cloneMatrix(templateDraft.original);
     templateDraft.history = [];
@@ -1002,6 +1037,7 @@ resetRuntimeState();
       default: html = viewHome();
     }
     $('#app').innerHTML = html;
+    if (route.screen === 'template-edit') bindTemplateEditorFields();
     if (route.screen === 'review' && !reviewState.active) restoreReviewSearchFocus();
 
     /* 经典对弈页：棋盘与教练形势条在视图渲染后补一次 */

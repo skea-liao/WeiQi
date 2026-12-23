@@ -46,6 +46,7 @@ function boot() {
   def('navigator', { vibrate: function () {} });
   def('localStorage', ls);
   def('scrollTo', function () {});
+  if (typeof global.requestAnimationFrame !== 'function') global.requestAnimationFrame = function (cb) { cb(); };
   ls.setItem(STATE_KEY, JSON.stringify({
     v: 2, name: '模板测试', lessons: {}, levels: {}, stats: { moves: 0, captures: 0 },
     weakness: {}, mistakes: []
@@ -149,6 +150,39 @@ async function main() {
     assert.equal(doc.querySelectorAll('#template-image-file').length, 1);
     assert.equal(doc.querySelectorAll('.template-pick-btn').length, 1);
     assert.equal(doc.querySelectorAll('[data-act="template-save"]').length, 1);
+  });
+
+  await t('编辑器输入框聚焦与视口 resize 时滚动到可视中部', function () {
+    var vpListeners = { resize: [] };
+    global.visualViewport = {
+      addEventListener: function (type, fn) {
+        (vpListeners[type] = vpListeners[type] || []).push(fn);
+      }
+    };
+    global.render();
+    var nameInput = $('#template-name-input');
+    var noteInput = $('#template-note-input');
+    assert.ok(nameInput);
+    assert.ok(noteInput);
+    var scrolled = [];
+    [nameInput, noteInput].forEach(function (input) {
+      input.scrollIntoView = function (opts) { scrolled.push({ el: input, opts: opts }); };
+    });
+
+    nameInput.focus();
+    assert.equal(scrolled[0].el, nameInput);
+    assert.deepEqual(scrolled[0].opts, { block: 'center', behavior: 'smooth' });
+
+    noteInput.focus();
+    assert.equal(scrolled[1].el, noteInput);
+
+    doc.activeElement = noteInput;
+    vpListeners.resize.forEach(function (fn) { fn(); });
+    assert.equal(scrolled[scrolled.length - 1].el, noteInput);
+
+    doc.activeElement = nameInput;
+    vpListeners.resize.forEach(function (fn) { fn(); });
+    assert.equal(scrolled[scrolled.length - 1].el, nameInput);
   });
 
   await t('残留旧视图被清空：二次 render 后编辑器 screen、输入框与按钮仍各只有一个', function () {

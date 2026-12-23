@@ -1561,7 +1561,9 @@ h1, h2, h3, p { margin: 0; }
 }
 .template-actions { gap: 8px; }
 .template-actions .chip { flex: 1; min-width: 0; padding: 6px 8px; }
-.template-form { display: flex; flex-direction: column; gap: 10px; margin: 12px 14px; }
+.template-screen { padding-bottom: calc(152px + env(safe-area-inset-bottom)); }
+.template-form { display: flex; flex-direction: column; gap: 10px; margin: 12px 14px; padding-bottom: 28px; }
+.template-form .note-textarea { min-height: 104px; height: auto; }
 .template-list { margin-top: 16px; }
 .template-card {
   display: flex; flex-direction: column; gap: 10px;

@@ -154,7 +154,16 @@ Element.prototype.removeChild = function (node) {
   node.parentNode = null;
   return node;
 };
-Element.prototype.focus = function () {};
+Element.prototype.addEventListener = function (type, fn) {
+  (this._listeners[type] = this._listeners[type] || []).push(fn);
+};
+Element.prototype.__emit = function (type, ev) {
+  ev = ev || {};
+  ev.type = type;
+  ev.target = this;
+  (this._listeners[type] || []).slice().forEach(function (fn) { fn(ev); });
+};
+Element.prototype.focus = function () { this.__emit('focus'); };
 Element.prototype.select = function () {};
 Element.prototype.click = function () {
   document.__emit('click', { target: this });
