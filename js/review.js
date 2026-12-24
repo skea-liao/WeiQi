@@ -689,6 +689,23 @@
     return g && g.name ? g.name : '';
   }
 
+  function setupStones(setup) {
+    if (Array.isArray(setup)) return setup;
+    if (setup && Array.isArray(setup.stones)) return setup.stones;
+    return [];
+  }
+
+  function setupSignature(setup) {
+    return setupStones(setup)
+      .map(function (stone) {
+        if (!Array.isArray(stone) || stone.length < 3) return '';
+        return stone[0] + ',' + stone[1] + ',' + stone[2];
+      })
+      .filter(Boolean)
+      .sort()
+      .join('|');
+  }
+
   function findTemplateById(id) {
     if (!id) return null;
     var active = gameStore.templates || [];
@@ -705,21 +722,44 @@
     return null;
   }
 
+  function findTemplateBySetup(size, setup) {
+    var signature = setupSignature(setup);
+    if (!signature) return null;
+    var active = gameStore.templates || [];
+    for (var i = 0; i < active.length; i++) {
+      var tpl = active[i];
+      if (tpl && Number(tpl.size) === Number(size) && setupSignature(tpl.setup) === signature) return tpl;
+    }
+    var trash = gameStore.templateTrash || [];
+    for (var j = 0; j < trash.length; j++) {
+      var entry = trash[j];
+      var trashed = entry && entry.template;
+      if (trashed && Number(trashed.size) === Number(size) && setupSignature(trashed.setup) === signature) return trashed;
+    }
+    return null;
+  }
+
+  function findTemplateForRoute(routeRec) {
+    var byId = findTemplateById(routeRec && routeRec.classicId);
+    if (byId) return byId;
+    return findTemplateBySetup(routeRec && routeRec.size, routeRec && routeRec.setup);
+  }
+
   function classicMetaForRoute(routeRec) {
-    var id = routeRec.classicId;
-    var tpl = findTemplateById(id);
+    var id = routeRec && routeRec.classicId;
     var classic = (typeof Classic !== 'undefined' && Classic.getById) ? Classic.getById(id) : null;
-    var name = String(routeRec.name || '').trim() || (tpl && tpl.name ? tpl.name : '') || (classic && classic.name ? classic.name : '');
-    var brief = String(routeRec.brief || '').trim() || (tpl && tpl.note ? tpl.note : '') || (classic && classic.brief ? classic.brief : '');
-    var category = String(routeRec.category || '').trim() || (classic && classic.category ? classic.category : '');
+    var tpl = classic ? null : findTemplateForRoute(routeRec);
+    var name = String((routeRec && routeRec.name) || '').trim() || (tpl && tpl.name ? tpl.name : '') || (classic && classic.name ? classic.name : '');
+    var brief = String((routeRec && routeRec.brief) || '').trim() || (tpl && tpl.note ? tpl.note : '') || (classic && classic.brief ? classic.brief : '');
+    var category = String((routeRec && routeRec.category) || '').trim() || (classic && classic.category ? classic.category : '');
     return {
       id: id,
-      name: name || '经典棋局（题目已不在题库）',
+      name: name || '',
       brief: brief,
       category: category,
       template: tpl,
       classic: classic,
-      isTemplate: routeRec.isTemplate === true || (!classic && !!tpl)
+      isTemplate: routeRec && routeRec.isTemplate === true || (!classic && !!tpl)
     };
   }
 
@@ -748,15 +788,16 @@
       var at = reviewTimeAt(routeRec.at);
       var meta = classicMetaForRoute(routeRec);
       var result = routeRec.result || {};
+      var displayName = meta.name || '经典棋局（题目已不在题库）';
       items.push({
         kind: 'classic', kindLabel: '经典', index: index, gid: routeRec.gid || '',
         at: at, size: routeRec.size, outcome: reviewOutcome(result.outcome),
         moves: reviewMoveCount(routeRec, routeRec.moves),
         noteCount: noteCountForGame(routeRec.gid || ''),
-        classicId: routeRec.classicId, classicName: meta.name, category: meta.category,
+        classicId: routeRec.classicId, classicName: displayName, category: meta.category,
         brief: meta.brief, isTemplate: meta.isTemplate,
         archived: routeRec.archived === true, memo: memoText(routeRec),
-        title: meta.name + ' · ' + (routeRec.size || '?') + ' 路',
+        title: displayName + ' · ' + (routeRec.size || '?') + ' 路',
         timeText: at ? fmtDateTime(at) : '时间未知',
         summary: gameScoreSummary(routeRec, true),
         canReview: Array.isArray(routeRec.moves),
@@ -1253,6 +1294,8 @@
         '</div>'
       : '';
     var scoreButtonHtml = reviewScoreButtonHtml();
+    var reviewMeta = (reviewState.record && reviewState.record.classicMeta) || (game && game.classicMeta) || null;
+    var reviewNamePill = reviewMeta && reviewMeta.name ? '<span class="pill">' + esc(reviewMeta.name) + '</span>' : '';
     var moveNotesHtml = reviewMoveNotesHtml();
     var allNotesHtml = reviewAllNotesHtml();
     var notesEmptyHtml = (!moveNotesHtml && !allNotesHtml) ? reviewNotesEmptyHtml() : '';
@@ -1261,6 +1304,7 @@
       '<div class="topbar">' +
       '<button class="icon-btn" data-act="review-close" aria-label="返回">' + ICONS.back + '</button>' +
       '<div class="topbar-title">复盘</div>' +
+      reviewNamePill +
       '<span class="pill">' + (baseMoveNo > 1 ? '第 ' + baseMoveNo + '–' + (baseMoveNo + total - 1) + ' 手' : '共 ' + total + ' 手') + '</span>' +
       scoreButtonHtml +
       '</div>' +
@@ -1573,6 +1617,7 @@
   global.reviewMoveCount = reviewMoveCount;
   global.gameScoreSummary = gameScoreSummary;
   global.classicNameForId = classicNameForId;
+  global.classicMetaForRoute = classicMetaForRoute;
   global.buildReviewItems = buildReviewItems;
   global.reviewStableCompare = reviewStableCompare;
   global.sortReviewItems = sortReviewItems;

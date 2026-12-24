@@ -321,7 +321,7 @@ async function main() {
     assert.ok(menuItem('template-delete').className.indexOf('danger') >= 0);
   });
 
-  await t('选择模板开局：进入经典对局页，初始摆子与编辑器一致；无目标卡与紧凑难度区', function () {
+  await t('选择模板开局：进入经典对局页，初始摆子与编辑器一致；无目标卡与紧凑难度区', async function () {
     clickAct('template-open');
     assert.strictEqual(global.route.screen, 'classic-game');
     assert.equal(global.game.size, 9);
@@ -356,15 +356,35 @@ async function main() {
     assert.equal(route.name, '角部练习', '模板路线应保存模板名称');
     assert.equal(route.brief, '测试备注', '模板路线应保存模板备注');
     assert.strictEqual(route.isTemplate, true, '模板路线应标记为模板');
-    /* 模拟旧记录：路线本身未保存名称，渲染时再从当前模板补查 */
-    route.name = '';
-    route.brief = '';
+    /* 模拟旧记录：路线本身未保存名称、模板 id 也已变化，渲染时按开局棋子序列补查 */
+    route.classicId = 'missing-template-id';
+    delete route.name;
+    delete route.brief;
+    delete route.isTemplate;
     var activeItem = classicReviewItem(global.buildReviewItems());
     assert.ok(activeItem, '复盘列表应有模板路线项');
     assert.equal(activeItem.classicName, '角部练习', '活跃模板名称应用于复盘卡片标题');
     assert.equal(activeItem.title, '角部练习 · 9 路', '复盘卡片标题应显示模板名与路数');
+    assert.equal(activeItem.brief, '测试备注', '活跃模板备注应随名称兜底回填');
+    assert.strictEqual(activeItem.isTemplate, true, 'setup 匹配到的路线应标记为模板');
 
-    clickAct('classic-switch');
+    var builtin = Classic.list()[0];
+    var builtinRoute = {
+      classicId: builtin.id, size: builtin.size,
+      setup: global.gameStore.templates[0].setup,
+      moves: [], result: {}, at: Date.now()
+    };
+    var builtinMeta = global.classicMetaForRoute(builtinRoute);
+    assert.equal(builtinMeta.name, builtin.name, '内置经典题不应被模板 setup 匹配覆盖');
+    assert.strictEqual(builtinMeta.isTemplate, false, '内置经典题不应被标记为模板');
+
+    global.openClassicRoute(0, 'classic');
+    await sleep(60);
+    assert.strictEqual(global.route.screen, 'classic');
+    assert.equal(global.game.classicMeta.name, '角部练习', '进入复盘后的对局元信息应携带解析出的模板名');
+    assert.ok(doc.body.innerHTML.indexOf('角部练习') >= 0, '复盘页顶部上下文应显示模板名');
+    global.closeReview();
+    clickAct('tab-classic');
     assert.strictEqual(global.route.screen, 'classic');
   });
 
@@ -382,11 +402,17 @@ async function main() {
     assert.equal(entry.originalIndex, 0);
     assert.strictEqual(doc.querySelector('[data-act="template-open"]'), null);
 
-    global.gameStore.routes[0].name = '';
-    global.gameStore.routes[0].brief = '';
+
+    var oldRoute = global.gameStore.routes[0];
+    oldRoute.classicId = 'missing-template-id';
+    delete oldRoute.name;
+    delete oldRoute.brief;
+    delete oldRoute.isTemplate;
     var trashItem = classicReviewItem(global.buildReviewItems());
     assert.ok(trashItem, '模板进入回收站后复盘列表仍应有路线项');
     assert.equal(trashItem.classicName, '角部练习', '回收站模板名称应兜底用于复盘卡片标题');
+    assert.equal(trashItem.brief, '测试备注', '回收站模板备注应随名称兜底回填');
+    assert.strictEqual(trashItem.isTemplate, true, '回收站 setup 匹配到的路线应标记为模板');
   });
 
   await t('回收站恢复：模板回到活跃列表，回收站清空', function () {

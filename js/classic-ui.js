@@ -536,14 +536,15 @@ function openClassicRoute(idx, source) {
   var r = gameStore.routes[idx];
   if (!r) { toast('这条尝试已经不在了'); return; }
   var score = (r.result && r.result.score) || null;
+  var resolved = typeof classicMetaForRoute === 'function' ? classicMetaForRoute(r) : null;
   var rec = {
     gid: r.gid || ('g' + r.at),
     size: r.size,
     classicId: r.classicId,
-    name: r.name || '',
-    brief: r.brief || '',
-    category: r.category || '',
-    isTemplate: r.isTemplate === true,
+    name: resolved && resolved.name ? resolved.name : (r.name || ''),
+    brief: resolved && resolved.brief ? resolved.brief : (r.brief || ''),
+    category: resolved && resolved.category ? resolved.category : (r.category || ''),
+    isTemplate: resolved ? resolved.isTemplate : (r.isTemplate === true),
     line: r.moves.slice(),
     setup: { stones: r.setup },
     reason: r.result.reason,
